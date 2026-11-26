@@ -1,9 +1,22 @@
 [workspace]
 resolver = "3"
-members = ["crates/everlight"]
+members = [
+    "crates/main",
+    "crates/backend",
+    "crates/shared",
+    "crates/helper",
+    "crates/installer",
+    "crates/updater",
+    "crates/everlight",
+]
 
-[patch.crates-io]
-i-slint-renderer-femtovg = { path = "vendor/i-slint-renderer-femtovg" }
+[workspace.dependencies]
+slint = { version = "1.19.0", default-features = false, features = [
+    "backend-winit",
+    "compat-1-2",
+    "renderer-femtovg",
+] }
+slint-build = "1.19.0"
 
 [profile.dev]
 debug = "line-tables-only"

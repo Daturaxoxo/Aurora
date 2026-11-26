@@ -1,6 +1,6 @@
-cargo build -p Aurora
+cargo build -p aurora
 if ($LASTEXITCODE -eq 0) {
-    $exePath = ".\target\debug\Aurora.exe"
+    $exePath = ".\target\debug\aurora.exe"
 
     if (Get-Command gsudo -ErrorAction SilentlyContinue) {
         gsudo $exePath
