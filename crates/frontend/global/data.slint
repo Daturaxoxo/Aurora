@@ -1,0 +1,66 @@
+// data that the app fills in from rust (changelog, links, etc.). the defaults here are placeholders.
+
+export enum ChangeKind {
+    added,
+    improved,
+    fixed,
+    removed,
+}
+
+export struct Change {
+    kind: ChangeKind,
+    text: string,
+}
+
+export struct Release {
+    version: string,
+    date: string,
+    changes: [Change],
+}
+
+export global Build {
+    in-out property <string> id;
+}
+
+export global Changelog {
+    in-out property <[Release]> releases: [
+        {
+            version: "3.0.2",
+            date: "Nov 26",
+            changes: [
+                { kind: ChangeKind.added, text: "Placeholder change one" },
+                { kind: ChangeKind.improved, text: "Placeholder change two" },
+                { kind: ChangeKind.fixed, text: "Placeholder change three" },
+                { kind: ChangeKind.fixed, text: "Placeholder change four" },
+            ],
+        },
+        {
+            version: "3.0.1",
+            date: "Nov 18",
+            changes: [
+                { kind: ChangeKind.improved, text: "Placeholder change one" },
+                { kind: ChangeKind.fixed, text: "Placeholder change two" },
+            ],
+        },
+        {
+            version: "3.0.0",
+            date: "Nov 10",
+            changes: [
+                { kind: ChangeKind.added, text: "Placeholder change one" },
+                { kind: ChangeKind.added, text: "Placeholder change two" },
+                { kind: ChangeKind.removed, text: "Placeholder change three" },
+                { kind: ChangeKind.improved, text: "Placeholder change four" },
+                { kind: ChangeKind.fixed, text: "Placeholder change five" },
+            ],
+        },
+    ];
+    callback open(int);
+}
+
+export global Links {
+    in-out property <string> website;
+    in-out property <string> discord;
+    in-out property <string> x;
+    in-out property <string> gamebanana;
+    callback open(string);
+}

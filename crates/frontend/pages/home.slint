@@ -1,0 +1,265 @@
+import { Theme } from "../global/theme.slint";
+import { Motion, Preferences, HomeLayout } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Changelog, Links, Release, ChangeKind } from "../global/data.slint";
+import { PillSwitch } from "../library/controls.slint";
+import { FrostedPanel } from "../library/effects.slint";
+
+component ChangelogCard inherits Rectangle {
+    in property <Release> release;
+    in property <bool> latest;
+    callback clicked();
+
+    property <length> row-height: 20px;
+    property <int> visible-rows: 3;
+
+    pure function kind-text(kind: ChangeKind) -> string {
+        if kind == ChangeKind.added { return Strings.change-added; }
+        if kind == ChangeKind.improved { return Strings.change-improved; }
+        if kind == ChangeKind.fixed { return Strings.change-fixed; }
+        return Strings.change-removed;
+    }
+
+    pure function row-brush(base: color, index: int) -> brush {
+        return index == root.visible-rows - 1 && root.release.changes.length > root.visible-rows
+            ? @linear-gradient(180deg, base 0%, base.with-alpha(0) 100%)
+            : base;
+    }
+
+    border-radius: 10px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: root.release.version;
+                    color: Theme.primary-text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.release.date;
+                    color: Theme.tertiary-text;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+
+            if root.latest: VerticalLayout {
+                alignment: start;
+
+                Rectangle {
+                    width: ceil((badge.preferred-width + 12px) / 1phx) * 1phx;
+                    height: 20px;
+                    border-radius: 6px;
+                    background: Theme.pressed;
+
+                    badge := Text {
+                        x: 6px;
+                        height: parent.height;
+                        text: Strings.home-latest;
+                        color: Theme.primary-text;
+                        font-size: 11px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: root.row-height * root.visible-rows;
+            clip: true;
+
+            for change[index] in root.release.changes: HorizontalLayout {
+                y: index * root.row-height;
+                height: root.row-height;
+                spacing: 8px;
+
+                Text {
+                    width: 60px;
+                    text: root.kind-text(change.kind);
+                    color: root.row-brush(Theme.tertiary-text, index);
+                    font-size: 12px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: change.text;
+                    color: root.row-brush(Theme.secondary-text, index);
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+component ChangelogBox inherits FrostedPanel {
+    in property <length> card-width;
+    property <length> inset: 10px;
+    property <length> gap: 8px;
+    property <int> count: min(3, Changelog.releases.length);
+
+    width: root.card-width * root.count + root.gap * max(0, root.count - 1) + root.inset * 2;
+    height: content.preferred-height;
+    border-radius: 12px;
+
+    content := VerticalLayout {
+        padding: root.inset;
+        spacing: 8px;
+
+        HorizontalLayout {
+            height: 20px;
+            padding-left: 4px;
+            spacing: 8px;
+
+            Rectangle {
+                width: 16px;
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                    source: Icons.home-changelog;
+                    colorize: Theme.secondary-text;
+                }
+            }
+            Text {
+                text: Strings.home-changelog;
+                color: Theme.primary-text;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: root.gap;
+
+            for index in root.count: ChangelogCard {
+                width: root.card-width;
+                release: Changelog.releases[index];
+                latest: index == 0;
+                clicked => { Changelog.open(index); }
+            }
+        }
+    }
+}
+
+component LinkButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: 18px;
+        height: 18px;
+        source: root.icon;
+        image-fit: contain;
+        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        animate colorize { duration: Motion.hover; }
+    }
+}
+
+component LinksBox inherits FrostedPanel {
+    width: row.preferred-width;
+    height: row.preferred-height;
+    border-radius: 12px;
+
+    row := HorizontalLayout {
+        padding: 6px;
+        spacing: 4px;
+
+        LinkButton {
+            icon: Icons.home-website;
+            clicked => { Links.open(Links.website); }
+        }
+        LinkButton {
+            icon: Icons.home-discord;
+            clicked => { Links.open(Links.discord); }
+        }
+        LinkButton {
+            icon: Icons.home-x;
+            clicked => { Links.open(Links.x); }
+        }
+        LinkButton {
+            icon: Icons.home-gamebanana;
+            clicked => { Links.open(Links.gamebanana); }
+        }
+    }
+}
+
+export component HomePage inherits Rectangle {
+    property <bool> shown;
+    property <bool> spacious: Preferences.home-layout == HomeLayout.spacious;
+    property <bool> spacious-shown: root.shown && root.spacious;
+    property <length> margin: 16px;
+    property <length> rise: 12px;
+
+    init => { root.shown = true; }
+
+    PillSwitch {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: 16px;
+        first-icon: Icons.home-compact;
+        first-text: Strings.home-compact;
+        second-icon: Icons.home-spacious;
+        second-text: Strings.home-spacious;
+        selected: root.spacious ? 1 : 0;
+        selection-changed(index) => {
+            Preferences.home-layout = index == 0 ? HomeLayout.compact : HomeLayout.spacious;
+        }
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    changelog := ChangelogBox {
+        x: root.margin;
+        y: root.height - self.height - root.margin + (root.spacious-shown ? 0 : root.rise);
+        card-width: floor(min(200px, (root.width - links.width - root.margin * 3 - 36px) / 3) / 1phx) * 1phx;
+        opacity: root.spacious-shown ? 1 : 0;
+        visible: root.spacious || self.opacity > 0;
+        animate y, opacity { duration: Motion.toggle; easing: ease-out-quart; delay: 60ms; }
+    }
+
+    links := LinksBox {
+        x: root.width - self.width - root.margin;
+        y: root.height - self.height - root.margin + (root.spacious-shown ? 0 : root.rise);
+        opacity: root.spacious-shown ? 1 : 0;
+        visible: root.spacious || self.opacity > 0;
+        animate y, opacity { duration: Motion.toggle; easing: ease-out-quart; delay: 120ms; }
+    }
+}

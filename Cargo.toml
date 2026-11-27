@@ -11,13 +11,14 @@ members = [
 ]
 
 [workspace.dependencies]
-slint = { version = "1.19.0", default-features = false, features = [
+slint = { version = "1.19.1", default-features = false, features = [
     "backend-winit",
     "compat-1-2",
     "renderer-femtovg",
     "unstable-fontique-012",
 ] }
-slint-build = "1.19.0"
+slint-build = "1.19.1"
+open = "5"
 
 [profile.dev]
 debug = "line-tables-only"

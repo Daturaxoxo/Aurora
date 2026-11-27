@@ -6,6 +6,7 @@ default-run = "aurora"
 
 [dependencies]
 slint = { workspace = true }
+open = { workspace = true }
 
 [build-dependencies]
 slint-build = { workspace = true }

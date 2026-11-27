@@ -1,9 +1,11 @@
 import { Theme } from "global/theme.slint";
-import { Sizes, Typography, Motion, Preferences } from "global/global.slint";
+import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop } from "global/global.slint";
 import { Icons } from "global/icons.slint";
 import { Strings } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-export { Theme, Preferences, Typography, Navigation, Page }
+import { Build, Changelog, Links } from "global/data.slint";
+import { HomePage } from "pages/home.slint";
+export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -161,6 +163,10 @@ export component MainWindow inherits Window {
     property <color> chrome-mid: Theme.background-top.mix(Theme.background-bottom, 1 - Sizes.topbar-height / max(root.height, 1px));
     property <brush> sidebar-glass: @linear-gradient(180deg, root.chrome-mid 0%, Theme.background-bottom 100%);
     property <bool> frosted: Preferences.background-whole-window && Preferences.frosted-glass && Theme.image-frosted.width > 0;
+
+    init => { Backdrop.width = root.width; Backdrop.height = root.height; }
+    changed width => { Backdrop.width = root.width; }
+    changed height => { Backdrop.height = root.height; }
 
     Rectangle {
         border-radius: root.edge-to-edge ? 0px : Sizes.window-radius;
@@ -419,6 +425,8 @@ export component MainWindow inherits Window {
                         border-width: 1px;
                         border-color: Theme.glass-border;
                     }
+
+                    if Navigation.current == Page.home: HomePage { }
                 }
             }
         }

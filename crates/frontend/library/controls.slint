@@ -1,0 +1,97 @@
+import { Theme } from "../global/theme.slint";
+import { Motion } from "../global/global.slint";
+
+component PillSegment inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    out property <length> content-width: ceil(row.preferred-width / 1phx) * 1phx;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        x: round((parent.width - root.content-width) / 2 / 1phx) * 1phx;
+        width: root.content-width;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+
+        Rectangle {
+            width: 16px;
+            Image {
+                width: 16px;
+                height: 16px;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                source: root.icon;
+                colorize: root.selected ? Theme.accent
+                    : touch.has-hover ? Theme.primary-text
+                    : Theme.secondary-text;
+                animate colorize { duration: Motion.hover; }
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.selected || touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+            font-size: 13px;
+            font-weight: root.selected ? 600 : 500;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+    }
+}
+
+export component PillSwitch inherits Rectangle {
+    in property <image> first-icon;
+    in property <string> first-text;
+    in property <image> second-icon;
+    in property <string> second-text;
+    in property <int> selected;
+    callback selection-changed(int);
+
+    property <length> inset: 3px;
+    property <length> segment-width: max(first.content-width, second.content-width);
+
+    width: root.segment-width * 2 + root.inset * 2;
+    height: 34px;
+    border-radius: 10px;
+    background: Theme.glass-background;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+
+    Rectangle {
+        x: root.inset + root.selected * root.segment-width;
+        y: root.inset;
+        width: root.segment-width;
+        height: parent.height - root.inset * 2;
+        border-radius: 7px;
+        background: Theme.accent-soft;
+        animate x { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    first := PillSegment {
+        x: root.inset;
+        y: root.inset;
+        width: root.segment-width;
+        height: parent.height - root.inset * 2;
+        icon: root.first-icon;
+        text: root.first-text;
+        selected: root.selected == 0;
+        clicked => { root.selection-changed(0); }
+    }
+
+    second := PillSegment {
+        x: root.inset + root.segment-width;
+        y: root.inset;
+        width: root.segment-width;
+        height: parent.height - root.inset * 2;
+        icon: root.second-icon;
+        text: root.second-text;
+        selected: root.selected == 1;
+        clicked => { root.selection-changed(1); }
+    }
+}

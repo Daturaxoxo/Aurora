@@ -1,18 +1,21 @@
 mod handlers {
     pub mod fonts;
+    pub mod links;
 }
 mod library {
     pub mod effects;
 }
 
-use handlers::fonts;
+use handlers::{fonts, links};
 use library::effects;
 
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
+    println!("Aurora build: {}", env!("AURORA_BUILD_ID"));
     fonts::register_cjk_fallbacks();
     let main_window = MainWindow::new()?;
+    main_window.global::<Build>().set_id(env!("AURORA_BUILD_ID").into());
 
     let weak = main_window.as_weak();
     main_window.on_close_window(move || {
@@ -21,6 +24,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    links::register(&main_window);
     effects::update_frosted_image(&main_window);
 
     main_window.run()

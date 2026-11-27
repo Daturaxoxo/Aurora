@@ -1,0 +1,45 @@
+import { Theme } from "../global/theme.slint";
+import { Preferences, Backdrop } from "../global/global.slint";
+
+export component FrostedPanel inherits Rectangle {
+    property <bool> frosted: Preferences.frosted-glass && Theme.image-frosted.width > 0;
+    property <float> top: root.absolute-position.y / max(Backdrop.height, 1px);
+    property <float> bottom: (root.absolute-position.y + root.height) / max(Backdrop.height, 1px);
+
+    clip: true;
+
+    if !Preferences.background-whole-window: Rectangle {
+        background: Theme.backdrop;
+    }
+
+    if Preferences.background-whole-window: Image {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Backdrop.width;
+        height: Backdrop.height;
+        source: root.frosted ? Theme.image-frosted : Theme.image;
+        image-fit: cover;
+    }
+
+    if Preferences.background-whole-window: Rectangle {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: Backdrop.width;
+        height: Backdrop.height;
+        background: Theme.scrim;
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg,
+            Theme.background-top.mix(Theme.background-bottom, 1 - root.top) 0%,
+            Theme.background-top.mix(Theme.background-bottom, 1 - root.bottom) 100%);
+    }
+
+    @children
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.glass-border;
+    }
+}
