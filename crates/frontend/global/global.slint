@@ -1,1 +1,33 @@
 // global values for the slint files. Default spacing, typography, sizes, etc. Whatever is sufficient to go here will go here.
+
+export global Sizes {
+    in-out property <length> window-radius: 8px;
+    in-out property <length> topbar-height: 48px;
+    in-out property <length> sidebar-width: 240px;
+    in-out property <length> sidebar-compact-width: 64px;
+    in-out property <length> content-radius: 12px;
+}
+
+export global Typography {
+    in-out property <string> family: "Segoe UI Variable Text";
+    out property <[string]> families: ["Segoe UI", "Segoe UI Variable Text", "Leelawadee UI", "Inter", "Manrope", "Noto Sans CJK SC", "Microsoft YaHei", "WenQuanYi Micro Hei"];
+}
+
+export global Motion {
+    in-out property <duration> hover: 120ms;
+    in-out property <duration> toggle: 220ms;
+}
+
+// User preferences that will be changed from the settings later.
+// (for now i will have comments on every property to make it easier when we actually implement these changes, should remove them afterwards though -datura)
+export global Preferences {
+    in-out property <bool> show-app-name: false; // self explanatory
+
+    in-out property <bool> sidebar-compact: false; // [F] Classic: icons + text | [F] Compact: icons only
+
+    in-out property <bool> background-whole-window: true; // [F] Image shows on the content area only | [T] Image fills the entire window
+    
+    in-out property <bool> frosted-glass: true; // [T] Frosted Glass effects are enabled | [F] Frosted Glass effects are disabled (default is true)
+
+    in-out property <int> frost-blur: 3; // Blur strength
+}

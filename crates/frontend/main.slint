@@ -1,9 +1,432 @@
+import { Theme } from "global/theme.slint";
+import { Sizes, Typography, Motion, Preferences } from "global/global.slint";
+import { Icons } from "global/icons.slint";
+import { Strings } from "global/translations.slint";
+import { Navigation, Page } from "global/navigation.slint";
+export { Theme, Preferences, Typography, Navigation, Page }
+
+component SectionLabel inherits Rectangle {
+    in property <string> text;
+    in property <bool> compact;
+
+    height: 28px;
+
+    Text {
+        x: 11px;
+        height: parent.height;
+        text: root.text;
+        color: Theme.tertiary-text;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+        opacity: root.compact ? 0 : 1;
+        animate opacity { duration: Motion.toggle; }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> compact;
+    in property <angle> icon-rotation: 0deg;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 8px;
+    clip: true;
+    background: root.selected ? Theme.accent-soft
+        : touch.pressed ? Theme.pressed
+        : touch.has-hover ? Theme.hover
+        : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        x: 11px;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: 18px;
+        height: 18px;
+        source: root.icon;
+        transform-rotation: root.icon-rotation;
+        animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
+        colorize: root.selected ? Theme.accent
+            : touch.has-hover ? Theme.primary-text
+            : Theme.secondary-text;
+        animate colorize { duration: Motion.hover; }
+    }
+
+    Text {
+        x: 41px;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.text;
+        color: root.selected || touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        font-size: 14px;
+        font-weight: root.selected ? 600 : 500;
+        vertical-alignment: center;
+        opacity: root.compact ? 0 : 1;
+        animate color { duration: Motion.hover; }
+        animate opacity { duration: Motion.toggle; }
+    }
+}
+
+component WindowButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> is-close;
+    callback clicked();
+
+    width: 46px;
+    background: touch.pressed
+        ? (is-close ? Theme.danger-pressed : Theme.pressed)
+        : touch.has-hover
+            ? (is-close ? Theme.danger-hover : Theme.hover)
+            : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        width: 16px;
+        height: 16px;
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        source: root.icon;
+        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        animate colorize { duration: Motion.hover; }
+    }
+}
+
+component LaunchButton inherits Rectangle {
+    callback clicked();
+    width: ceil(content.preferred-width / 1phx) * 1phx;
+    height: 32px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.accent-pressed
+        : touch.has-hover ? Theme.accent-hover
+        : Theme.accent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    content := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+
+        Rectangle {
+            width: 12px;
+            Image {
+                width: 12px;
+                height: 12px;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                source: Icons.play;
+                colorize: Theme.text-on-accent;
+            }
+        }
+        Text {
+            text: Strings.launch;
+            color: Theme.text-on-accent;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component MainWindow inherits Window {
-    title: "Aurora";
+    callback close-window();
+    callback launch();
+    title: Strings.app-name;
+    icon: Icons.logo;
     preferred-width: 1320px;
     preferred-height: 792px;
     min-width: 960px;
     min-height: 540px;
     no-frame: true;
     resize-border-width: 6px;
+    default-font-family: Typography.family;
+    background: transparent;
+
+    property <bool> edge-to-edge: root.maximized || root.full-screen;
+    property <color> chrome-mid: Theme.background-top.mix(Theme.background-bottom, 1 - Sizes.topbar-height / max(root.height, 1px));
+    property <brush> sidebar-glass: @linear-gradient(180deg, root.chrome-mid 0%, Theme.background-bottom 100%);
+    property <bool> frosted: Preferences.background-whole-window && Preferences.frosted-glass && Theme.image-frosted.width > 0;
+
+    Rectangle {
+        border-radius: root.edge-to-edge ? 0px : Sizes.window-radius;
+        background: Theme.backdrop;
+        clip: true;
+
+        if Preferences.background-whole-window: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.frosted ? Theme.image-frosted : Theme.image;
+            image-fit: cover;
+        }
+
+        if Preferences.background-whole-window: Rectangle {
+            background: Theme.scrim;
+        }
+
+        VerticalLayout {
+            Rectangle {
+                height: Sizes.topbar-height;
+                background: @linear-gradient(180deg, Theme.background-top 0%, root.chrome-mid 100%);
+
+                WindowMoveArea { }
+
+                HorizontalLayout {
+                    padding-left: round((Sizes.sidebar-compact-width - 28px) / 2 / 1phx) * 1phx;
+
+                    Rectangle {
+                        width: 28px;
+                        Image {
+                            width: 28px;
+                            height: 22px;
+                            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                            source: Icons.logo;
+                            image-fit: contain;
+                            colorize: Theme.primary-text;
+                        }
+                    }
+
+                    Rectangle {
+                        width: Preferences.show-app-name
+                            ? ceil((10px + name.preferred-width) / 1phx) * 1phx
+                            : 0px;
+                        animate width { duration: Motion.toggle; easing: ease-out-quart; }
+                        clip: true;
+
+                        name := Text {
+                            x: 10px;
+                            height: parent.height;
+                            text: Strings.app-name;
+                            color: Theme.primary-text;
+                            font-size: 15px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            opacity: Preferences.show-app-name ? 1 : 0;
+                            animate opacity { duration: Motion.toggle; }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    VerticalLayout {
+                        alignment: center;
+                        padding-right: 12px;
+                        LaunchButton {
+                            clicked => { root.launch(); }
+                        }
+                    }
+                    WindowButton {
+                        icon: Icons.minus;
+                        clicked => { root.minimized = true; }
+                    }
+                    WindowButton {
+                        icon: root.maximized ? Icons.minimize : Icons.maximize;
+                        clicked => { root.maximized = !root.maximized; }
+                    }
+                    WindowButton {
+                        icon: Icons.close;
+                        is-close: true;
+                        clicked => { root.close-window(); }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                sidebar := Rectangle {
+                    property <bool> compact: Preferences.sidebar-compact;
+
+                    width: compact ? Sizes.sidebar-compact-width : Sizes.sidebar-width;
+                    animate width { duration: Motion.toggle; easing: ease-out-quart; }
+                    background: root.sidebar-glass;
+                    clip: true;
+
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 2px;
+
+                        SectionLabel {
+                            text: Strings.section-general;
+                            compact: sidebar.compact;
+                        }
+                        home := NavItem {
+                            icon: Icons.sidebar-home;
+                            text: Strings.nav-home;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.home;
+                            clicked => { Navigation.current = Page.home; }
+                        }
+                        games := NavItem {
+                            icon: Icons.sidebar-games;
+                            text: Strings.nav-games;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.games;
+                            clicked => { Navigation.current = Page.games; }
+                        }
+                        downloads := NavItem {
+                            icon: Icons.sidebar-downloads;
+                            text: Strings.nav-downloads;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.downloads;
+                            clicked => { Navigation.current = Page.downloads; }
+                        }
+
+                        SectionLabel {
+                            text: Strings.section-mods;
+                            compact: sidebar.compact;
+                        }
+                        mod-manager := NavItem {
+                            icon: Icons.sidebar-mod-manager;
+                            text: Strings.nav-mod-manager;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.mod-manager;
+                            clicked => { Navigation.current = Page.mod-manager; }
+                        }
+                        mod-browser := NavItem {
+                            icon: Icons.sidebar-mod-browser;
+                            text: Strings.nav-mod-browser;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.mod-browser;
+                            clicked => { Navigation.current = Page.mod-browser; }
+                        }
+                        addons := NavItem {
+                            icon: Icons.sidebar-addons;
+                            text: Strings.nav-addons;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.addons;
+                            clicked => { Navigation.current = Page.addons; }
+                        }
+
+                        SectionLabel {
+                            text: Strings.section-advanced;
+                            compact: sidebar.compact;
+                        }
+                        third-party-modules := NavItem {
+                            icon: Icons.sidebar-modules;
+                            text: Strings.nav-third-party-modules;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.third-party-modules;
+                            clicked => { Navigation.current = Page.third-party-modules; }
+                        }
+                        lua-scripting := NavItem {
+                            icon: Icons.sidebar-lua;
+                            text: Strings.nav-lua-scripting;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.lua-scripting;
+                            clicked => { Navigation.current = Page.lua-scripting; }
+                        }
+                        launch-arguments := NavItem {
+                            icon: Icons.sidebar-launch-arguments;
+                            text: Strings.nav-launch-arguments;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.launch-arguments;
+                            clicked => { Navigation.current = Page.launch-arguments; }
+                        }
+
+                        Rectangle { vertical-stretch: 1; }
+
+                        settings := NavItem {
+                            icon: Icons.sidebar-settings;
+                            text: Strings.nav-settings;
+                            compact: sidebar.compact;
+                            selected: Navigation.current == Page.settings;
+                            clicked => { Navigation.current = Page.settings; }
+                        }
+                        NavItem {
+                            icon: Icons.sidebar-collapse;
+                            icon-rotation: sidebar.compact ? 180deg : 0deg;
+                            text: sidebar.compact ? Strings.nav-expand : Strings.nav-collapse;
+                            compact: sidebar.compact;
+                            clicked => { Preferences.sidebar-compact = !Preferences.sidebar-compact; }
+                        }
+                    }
+                }
+
+                content := Rectangle {
+                    background: Preferences.background-whole-window ? transparent : root.sidebar-glass;
+                    clip: true;
+
+                    if Preferences.background-whole-window: Path {
+                        x: 0;
+                        y: 0;
+                        width: Sizes.content-radius;
+                        height: Sizes.content-radius;
+                        viewbox-width: 1;
+                        viewbox-height: 1;
+                        commands: "M 0 0 L 1 0 A 1 1 0 0 0 0 1 Z";
+                        fill: root.chrome-mid;
+                    }
+
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width + Sizes.content-radius;
+                        height: parent.height + Sizes.content-radius;
+                        border-top-left-radius: Sizes.content-radius;
+                        background: Preferences.background-whole-window ? transparent : Theme.backdrop;
+                        clip: true;
+
+                        if !Preferences.background-whole-window: Image {
+                            x: 0;
+                            y: 0;
+                            width: content.width;
+                            height: content.height;
+                            source: Theme.image;
+                            image-fit: cover;
+                        }
+
+                        if !Preferences.background-whole-window: Rectangle {
+                            background: Theme.scrim;
+                        }
+
+                        if root.frosted: Image {
+                            x: -content.absolute-position.x;
+                            y: -content.absolute-position.y;
+                            width: root.width;
+                            height: root.height;
+                            source: Theme.image;
+                            image-fit: cover;
+                        }
+
+                        if root.frosted: Rectangle {
+                            x: -content.absolute-position.x;
+                            y: -content.absolute-position.y;
+                            width: root.width;
+                            height: root.height;
+                            background: Theme.scrim;
+                        }
+                    }
+
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: parent.width + Sizes.content-radius;
+                        height: parent.height + Sizes.content-radius;
+                        border-top-left-radius: Sizes.content-radius;
+                        border-width: 1px;
+                        border-color: Theme.glass-border;
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        border-radius: Sizes.window-radius;
+        border-width: root.edge-to-edge ? 0px : 1px;
+        border-color: Theme.glass-border;
+    }
 }

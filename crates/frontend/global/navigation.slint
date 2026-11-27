@@ -1,0 +1,16 @@
+export enum Page {
+    home,
+    games,
+    downloads,
+    mod-manager,
+    mod-browser,
+    addons,
+    third-party-modules,
+    lua-scripting,
+    launch-arguments,
+    settings,
+}
+
+export global Navigation {
+    in-out property <Page> current: Page.home;
+}

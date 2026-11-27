@@ -1,2 +1,23 @@
 // this is the file that will house all the icon references that our slint files will make.
 // will be automatically built from build.rs
+
+export global Icons {
+    out property <image> logo: @image-url("../assets/icons/logo.svg");
+    out property <image> play: @image-url("../assets/icons/play.svg");
+    out property <image> minus: @image-url("../assets/icons/minus.svg");
+    out property <image> maximize: @image-url("../assets/icons/maximize.svg");
+    out property <image> minimize: @image-url("../assets/icons/minimize.svg");
+    out property <image> close: @image-url("../assets/icons/close.svg");
+    
+    out property <image> sidebar-home: @image-url("../assets/icons/sidebar/home.svg");
+    out property <image> sidebar-games: @image-url("../assets/icons/sidebar/games.svg");
+    out property <image> sidebar-downloads: @image-url("../assets/icons/sidebar/downloads.svg");
+    out property <image> sidebar-mod-manager: @image-url("../assets/icons/sidebar/modmanager.svg");
+    out property <image> sidebar-mod-browser: @image-url("../assets/icons/sidebar/modbrowser.svg");
+    out property <image> sidebar-addons: @image-url("../assets/icons/sidebar/addons.svg");
+    out property <image> sidebar-modules: @image-url("../assets/icons/sidebar/modules.svg");
+    out property <image> sidebar-lua: @image-url("../assets/icons/sidebar/lua.svg");
+    out property <image> sidebar-launch-arguments: @image-url("../assets/icons/sidebar/launcharguments.svg");
+    out property <image> sidebar-settings: @image-url("../assets/icons/sidebar/settings.svg");
+    out property <image> sidebar-collapse: @image-url("../assets/icons/sidebar/collapse.svg");
+}
