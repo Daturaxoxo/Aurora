@@ -2,9 +2,11 @@ import { Theme } from "../global/theme.slint";
 import { Motion, Preferences, HomeLayout } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
-import { Changelog, Links, Release, ChangeKind } from "../global/data.slint";
+import { Changelog, Links, Release, ChangeKind, Session, Activity, Games, Game } from "../global/data.slint";
+import { Navigation, Page } from "../global/navigation.slint";
 import { PillSwitch } from "../library/controls.slint";
-import { FrostedPanel } from "../library/effects.slint";
+import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { Tooltip } from "../library/overlays.slint";
 
 component ChangelogCard inherits Rectangle {
     in property <Release> release;
@@ -12,7 +14,8 @@ component ChangelogCard inherits Rectangle {
     callback clicked();
 
     property <length> row-height: 20px;
-    property <int> visible-rows: 3;
+    in property <int> min-rows: 3;
+    property <int> visible-rows: max(1, floor(rows-area.height / root.row-height));
 
     pure function kind-text(kind: ChangeKind) -> string {
         if kind == ChangeKind.added { return Strings.change-added; }
@@ -22,6 +25,7 @@ component ChangelogCard inherits Rectangle {
     }
 
     pure function row-brush(base: color, index: int) -> brush {
+        if index >= root.visible-rows { return transparent; }
         return index == root.visible-rows - 1 && root.release.changes.length > root.visible-rows
             ? @linear-gradient(180deg, base 0%, base.with-alpha(0) 100%)
             : base;
@@ -43,6 +47,7 @@ component ChangelogCard inherits Rectangle {
         spacing: 10px;
 
         HorizontalLayout {
+            vertical-stretch: 0;
             spacing: 8px;
 
             VerticalLayout {
@@ -86,8 +91,9 @@ component ChangelogCard inherits Rectangle {
             }
         }
 
-        Rectangle {
-            height: root.row-height * root.visible-rows;
+        rows-area := Rectangle {
+            min-height: root.row-height * root.min-rows;
+            vertical-stretch: 1;
             clip: true;
 
             for change[index] in root.release.changes: HorizontalLayout {
@@ -116,49 +122,103 @@ component ChangelogCard inherits Rectangle {
     }
 }
 
+component SectionHeader inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> detail;
+    in property <string> action;
+    callback action-clicked();
+
+    height: 20px;
+    padding-left: 4px;
+    spacing: 8px;
+
+    if root.icon.width > 0: Rectangle {
+        width: 16px;
+        Image {
+            width: 16px;
+            height: 16px;
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+            source: root.icon;
+            colorize: Theme.secondary-text;
+        }
+    }
+    Text {
+        text: root.title;
+        color: Theme.primary-text;
+        font-size: 13px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    if root.detail != "": Text {
+        text: root.detail;
+        color: Theme.tertiary-text;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+    if root.action != "": Rectangle {
+        property <length> arrow-x: self.width - 16px;
+
+        width: ceil(action-text.preferred-width / 1phx) * 1phx + 32px;
+
+        action-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.action-clicked(); }
+        }
+        action-text := Text {
+            x: 0;
+            width: parent.arrow-x - 3px;
+            height: parent.height;
+            text: root.action;
+            color: action-touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+            font-size: 12px;
+            font-weight: 500;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+        Image {
+            x: parent.arrow-x + (action-touch.has-hover ? 2px : 0px);
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+            width: 14px;
+            height: 14px;
+            source: Icons.shared-arrow;
+            colorize: action-touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+            animate x, colorize { duration: Motion.hover; }
+        }
+    }
+}
+
 component ChangelogBox inherits FrostedPanel {
     in property <length> card-width;
-    property <length> inset: 10px;
-    property <length> gap: 8px;
-    property <int> count: min(3, Changelog.releases.length);
+    in property <int> rows: 3;
+    in property <bool> show-all;
+    out property <length> inset: 10px;
+    out property <length> gap: 8px;
+    out property <int> count: min(3, Changelog.releases.length);
 
-    width: root.card-width * root.count + root.gap * max(0, root.count - 1) + root.inset * 2;
-    height: content.preferred-height;
     border-radius: 12px;
 
-    content := VerticalLayout {
+    VerticalLayout {
         padding: root.inset;
         spacing: 8px;
 
-        HorizontalLayout {
-            height: 20px;
-            padding-left: 4px;
-            spacing: 8px;
-
-            Rectangle {
-                width: 16px;
-                Image {
-                    width: 16px;
-                    height: 16px;
-                    y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
-                    source: Icons.home-changelog;
-                    colorize: Theme.secondary-text;
-                }
-            }
-            Text {
-                text: Strings.home-changelog;
-                color: Theme.primary-text;
-                font-size: 13px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
+        SectionHeader {
+            icon: Icons.home-changelog;
+            title: Strings.home-changelog;
+            action: root.show-all ? Strings.home-all-releases : "";
+            action-clicked => { Links.open(Links.changelogs); }
         }
 
         HorizontalLayout {
+            vertical-stretch: 1;
             spacing: root.gap;
+            alignment: start;
 
             for index in root.count: ChangelogCard {
                 width: root.card-width;
+                min-rows: root.rows;
                 release: Changelog.releases[index];
                 latest: index == 0;
                 clicked => { Changelog.open(index); }
@@ -194,7 +254,7 @@ component LinkButton inherits Rectangle {
     }
 }
 
-component LinksBox inherits FrostedPanel {
+component LinkPill inherits FrostedPanel {
     width: row.preferred-width;
     height: row.preferred-height;
     border-radius: 12px;
@@ -203,21 +263,568 @@ component LinksBox inherits FrostedPanel {
         padding: 6px;
         spacing: 4px;
 
-        LinkButton {
-            icon: Icons.home-website;
-            clicked => { Links.open(Links.website); }
+        @children
+    }
+}
+
+struct LinkItem {
+    icon: image,
+    label: string,
+    url: string,
+}
+
+
+component Banner inherits Rectangle {
+    in property <bool> running;
+    property <length> drift-range: 160px;
+    property <int> drift-period: 60;
+    property <int> tick;
+    property <length> drift: round((1 - cos(root.tick * 360deg / root.drift-period)) / 2 * root.drift-range / 1px) * 1px;
+    property <string> greeting: Session.hour >= 5 && Session.hour < 12 ? Strings.greeting-morning
+        : Session.hour >= 12 && Session.hour < 18 ? Strings.greeting-afternoon
+        : Session.hour >= 18 && Session.hour < 22 ? Strings.greeting-evening
+        : Strings.greeting-midnight;
+
+    pure function pad(value: int) -> string {
+        return value < 10 ? "0" + value : "" + value;
+    }
+
+    pure function month-text() -> string {
+        if Session.month == 0 { return Strings.month-january; }
+        if Session.month == 1 { return Strings.month-february; }
+        if Session.month == 2 { return Strings.month-march; }
+        if Session.month == 3 { return Strings.month-april; }
+        if Session.month == 4 { return Strings.month-may; }
+        if Session.month == 5 { return Strings.month-june; }
+        if Session.month == 6 { return Strings.month-july; }
+        if Session.month == 7 { return Strings.month-august; }
+        if Session.month == 8 { return Strings.month-september; }
+        if Session.month == 9 { return Strings.month-october; }
+        if Session.month == 10 { return Strings.month-november; }
+        return Strings.month-december;
+    }
+
+    pure function weekday-text() -> string {
+        if Session.weekday == 0 { return Strings.weekday-monday; }
+        if Session.weekday == 1 { return Strings.weekday-tuesday; }
+        if Session.weekday == 2 { return Strings.weekday-wednesday; }
+        if Session.weekday == 3 { return Strings.weekday-thursday; }
+        if Session.weekday == 4 { return Strings.weekday-friday; }
+        if Session.weekday == 5 { return Strings.weekday-saturday; }
+        return Strings.weekday-sunday;
+    }
+
+    pure function date-text() -> string {
+        return Strings.date-day-first ? Session.day + " " + root.month-text() : root.month-text() + " " + Session.day;
+    }
+
+    pure function time-text() -> string {
+        if Preferences.clock-24h { return root.pad(Session.hour) + ":" + root.pad(Session.minute); }
+        return (mod(Session.hour, 12) == 0 ? 12 : mod(Session.hour, 12)) + ":" + root.pad(Session.minute) + " " + (Session.hour < 12 ? Strings.time-am : Strings.time-pm);
+    }
+
+    height: 88px;
+    border-radius: 12px;
+    background: Theme.backdrop;
+    clip: true;
+
+    Timer {
+        interval: 100ms;
+        running: root.running && Preferences.banner-drift;
+        triggered => { root.tick = mod(root.tick + 1, root.drift-period); }
+    }
+
+    Image {
+        x: -root.drift;
+        y: 0;
+        width: root.width + root.drift-range;
+        height: root.height;
+        source: Theme.banner;
+        image-fit: fill;
+    }
+
+    Rectangle {
+        background: Theme.shadow.with-alpha(0.62);
+    }
+
+    Rectangle {
+        background: @radial-gradient(
+            ellipse 420px 125px at root.width * 0.28 root.height * 0.48,
+            Theme.banner-glow-left.with-alpha(0.50) 0%,
+            Theme.banner-glow-left.with-alpha(0.24) 46%,
+            Theme.banner-glow-left.with-alpha(0) 100%
+        );
+    }
+
+    Rectangle {
+        background: @radial-gradient(
+            ellipse 340px 110px at root.width * 0.55 root.height * 0.5,
+            Theme.banner-glow-center.with-alpha(0.36) 0%,
+            Theme.banner-glow-center.with-alpha(0.15) 48%,
+            Theme.banner-glow-center.with-alpha(0) 100%
+        );
+    }
+
+    Rectangle {
+        background: @radial-gradient(
+            ellipse 260px 110px at root.width * 0.73 root.height * 0.5,
+            Theme.banner-glow-right.with-alpha(0.28) 0%,
+            Theme.banner-glow-right.with-alpha(0.12) 48%,
+            Theme.banner-glow-right.with-alpha(0) 100%
+        );
+    }
+
+    Rectangle {
+        background: @linear-gradient(
+            90deg,
+            Theme.shadow.with-alpha(0.04) 0%,
+            Theme.shadow.with-alpha(0.03) 56%,
+            Theme.shadow.with-alpha(0.38) 100%
+        );
+    }
+
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+
+            HorizontalLayout {
+                alignment: start;
+
+                Text {
+                    text: root.greeting + (Preferences.preferred-name != "" ? ", " : "");
+                    color: Theme.primary-text;
+                    font-size: 24px;
+                }
+                if Preferences.preferred-name != "": Text {
+                    text: Preferences.preferred-name;
+                    color: Theme.primary-text;
+                    font-size: 24px;
+                    font-weight: 700;
+                }
+            }
+            Text {
+                text: Strings.home-motto;
+                color: Theme.primary-text.with-alpha(0.82);
+                font-size: 13px;
+                font-weight: 350;
+            }
         }
-        LinkButton {
-            icon: Icons.home-discord;
-            clicked => { Links.open(Links.discord); }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        if Preferences.banner-clock: VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.date-text();
+                color: Theme.primary-text;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: root.weekday-text() + " · " + root.time-text();
+                color: Theme.primary-text.with-alpha(0.7);
+                font-size: 12px;
+                font-weight: 350;
+                horizontal-alignment: right;
+            }
         }
-        LinkButton {
-            icon: Icons.home-x;
-            clicked => { Links.open(Links.x); }
+    }
+
+    Rectangle {
+        x: root.border-radius;
+        y: 1px;
+        width: root.width - root.border-radius * 2;
+        height: 1px;
+        background: @linear-gradient(90deg, Theme.border-top.with-alpha(0) 0%, Theme.border-top 50%, Theme.border-top.with-alpha(0) 100%);
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.border-top;
+    }
+}
+
+component ActivityBox inherits FrostedPanel {
+    in property <bool> shown;
+    property <int> hovered: -1;
+    property <int> hovered-value;
+    property <length> hover-x;
+    property <length> hover-y;
+
+    pure function day-text(day: int) -> string {
+        if day == 0 { return Strings.day-mon; }
+        if day == 1 { return Strings.day-tue; }
+        if day == 2 { return Strings.day-wed; }
+        if day == 3 { return Strings.day-thu; }
+        if day == 4 { return Strings.day-fri; }
+        if day == 5 { return Strings.day-sat; }
+        return Strings.day-sun;
+    }
+
+    border-radius: 12px;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 10px;
+
+        SectionHeader {
+            icon: Icons.home-activity;
+            title: Strings.home-activity;
         }
-        LinkButton {
-            icon: Icons.home-gamebanana;
-            clicked => { Links.open(Links.gamebanana); }
+
+        if Activity.preview: HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 6px;
+
+            Text {
+                text: Activity.total;
+                color: Theme.primary-text;
+                font-size: 28px;
+                font-weight: 600;
+                vertical-alignment: bottom;
+            }
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 5px;
+                Text {
+                    text: Activity.total == 1 ? Strings.home-launch : Strings.home-launches;
+                    color: Theme.secondary-text;
+                    font-size: 12px;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        if Activity.preview: HorizontalLayout {
+            vertical-stretch: 1;
+            min-height: 110px;
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 6px;
+
+            for value[day] in Activity.week: column := Rectangle {
+                property <bool> today: day == Session.weekday;
+                property <length> label-height: 16px;
+                property <length> track-height: self.height - self.label-height - 6px;
+                property <length> fill-height: root.shown ? round(self.track-height * value / max(1, Activity.peak) / 1phx) * 1phx : 0px;
+                property <bool> label-inside: self.track-height - self.fill-height < 20px;
+
+                horizontal-stretch: 1;
+
+                track := Rectangle {
+                    x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                    y: 0;
+                    width: min(24px, floor(parent.width / 1phx) * 1phx);
+                    height: column.track-height;
+                    border-radius: 6px;
+                    background: touch.has-hover ? Theme.pressed : Theme.hover;
+                    clip: true;
+                    animate background { duration: Motion.hover; }
+
+                    Rectangle {
+                        y: parent.height - self.height;
+                        width: parent.width;
+                        height: column.fill-height;
+                        border-radius: 6px;
+                        background: Theme.accent;
+                        animate height { duration: Motion.toggle * 2; easing: ease-out-quart; delay: 120ms; }
+                    }
+
+                    Text {
+                        y: column.label-inside
+                            ? parent.height - column.fill-height + 4px
+                            : parent.height - column.fill-height - self.height - 2px;
+                        width: parent.width;
+                        height: 14px;
+                        text: value;
+                        color: column.label-inside ? Theme.text-on-accent
+                            : column.today ? Theme.primary-text
+                            : Theme.secondary-text;
+                        font-size: 11px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        opacity: root.shown ? 1 : 0;
+                        animate opacity { duration: Motion.toggle; delay: 240ms; }
+                    }
+                }
+
+                Text {
+                    y: parent.height - parent.label-height;
+                    width: parent.width;
+                    height: parent.label-height;
+                    text: root.day-text(day);
+                    color: parent.today ? Theme.primary-text : Theme.tertiary-text;
+                    font-size: 11px;
+                    font-weight: parent.today ? 600 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: bottom;
+                }
+
+                touch := TouchArea {
+                    changed has-hover => {
+                        if self.has-hover {
+                            root.hovered = day;
+                            root.hovered-value = value;
+                            root.hover-x = column.absolute-position.x - root.absolute-position.x + column.width / 2;
+                            root.hover-y = column.absolute-position.y - root.absolute-position.y + column.track-height - column.fill-height;
+                        } else if root.hovered == day {
+                            root.hovered = -1;
+                        }
+                    }
+                }
+            }
+        }
+
+        if !Activity.preview: Text {
+            vertical-stretch: 1;
+            min-height: 150px;
+            text: Strings.home-no-activity;
+            color: Theme.tertiary-text;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Tooltip {
+        x: clamp(round((root.hover-x - self.width / 2) / 1phx) * 1phx, 4px, root.width - self.width - 4px);
+        y: max(4px, root.hover-y - self.height - 6px);
+        text: root.hovered-value + " " + (root.hovered-value == 1 ? Strings.home-launch : Strings.home-launches);
+        shown: root.hovered >= 0;
+    }
+}
+
+component GameCard inherits Rectangle {
+    in property <Game> game;
+    callback clicked();
+
+    width: 160px;
+    min-height: 224px;
+    border-radius: 10px;
+    background: Theme.hover;
+    clip: true;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if root.game.cover.width > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.game.cover;
+        image-fit: cover;
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.shadow.with-alpha(0) 40%, Theme.shadow.with-alpha(0.9) 100%);
+    }
+
+    Rectangle {
+        background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+        animate background { duration: Motion.hover; }
+    }
+
+    Text {
+        x: 10px;
+        y: parent.height - self.height - 10px;
+        width: parent.width - 20px;
+        text: root.game.name;
+        color: Theme.primary-text;
+        font-size: 13px;
+        font-weight: 700;
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: touch.has-hover ? Theme.border-top : Theme.border-bottom;
+        animate border-color { duration: Motion.hover; }
+    }
+}
+
+component GamesBox inherits FrostedPanel {
+    border-radius: 12px;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        SectionHeader {
+            icon: Icons.sidebar-games;
+            title: Strings.home-games;
+        }
+
+        if Games.installed.length > 0: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+            alignment: start;
+
+            for game in Games.installed: GameCard {
+                game: game;
+                clicked => { Games.launch(game.id); }
+            }
+        }
+
+        if Games.installed.length == 0: VerticalLayout {
+            min-height: 224px;
+            alignment: center;
+            spacing: 6px;
+
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 24px;
+                    height: 24px;
+                    source: Icons.sidebar-games;
+                    colorize: Theme.tertiary-text;
+                }
+            }
+            Text {
+                text: Strings.home-no-games;
+                color: Theme.primary-text;
+                font-size: 13px;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 4px;
+
+                Rectangle {
+                    width: ceil((browse.preferred-width + 24px) / 1phx) * 1phx;
+                    height: 30px;
+                    border-radius: 8px;
+                    background: browse-touch.pressed ? Theme.pressed : browse-touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover;
+                    animate background { duration: Motion.hover; }
+
+                    browse-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Navigation.current = Page.games; }
+                    }
+                    browse := Text {
+                        x: 12px;
+                        height: parent.height;
+                        text: Strings.home-browse-games;
+                        color: Theme.primary-text;
+                        font-size: 12px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component LinkTile inherits Rectangle {
+    in property <LinkItem> item;
+
+    height: 64px;
+    border-radius: 10px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Links.open(root.item.url); }
+    }
+
+    Image {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: 12px;
+        width: 20px;
+        height: 20px;
+        source: root.item.icon;
+        image-fit: contain;
+        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        animate colorize { duration: Motion.hover; }
+    }
+    Text {
+        x: 8px;
+        y: 38px;
+        width: parent.width - 16px;
+        height: 16px;
+        text: root.item.label;
+        color: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        font-size: 12px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        animate color { duration: Motion.hover; }
+    }
+}
+
+component LinksGrid inherits VerticalLayout {
+    in property <[LinkItem]> items;
+    spacing: 6px;
+
+    for row in floor((root.items.length + 1) / 2): HorizontalLayout {
+        spacing: 6px;
+
+        LinkTile {
+            horizontal-stretch: 1;
+            item: root.items[row * 2];
+        }
+        if row * 2 + 1 < root.items.length: LinkTile {
+            horizontal-stretch: 1;
+            item: root.items[row * 2 + 1];
+        }
+    }
+}
+
+component LinksPanel inherits FrostedPanel {
+    property <[LinkItem]> main-links: Links.x != ""
+        ? [
+            { icon: Icons.home-website, label: Strings.link-website, url: Links.website },
+            { icon: Icons.home-discord, label: Strings.link-discord, url: Links.discord },
+            { icon: Icons.home-x, label: Strings.link-x, url: Links.x },
+            { icon: Icons.home-gamebanana, label: Strings.link-gamebanana, url: Links.gamebanana },
+        ]
+        : [
+            { icon: Icons.home-website, label: Strings.link-website, url: Links.website },
+            { icon: Icons.home-discord, label: Strings.link-discord, url: Links.discord },
+            { icon: Icons.home-gamebanana, label: Strings.link-gamebanana, url: Links.gamebanana },
+        ];
+    property <[LinkItem]> support-links: [
+        { icon: Icons.home-patreon, label: Strings.link-patreon, url: Links.patreon },
+        { icon: Icons.home-kofi, label: Strings.link-kofi, url: Links.kofi },
+    ];
+
+    border-radius: 12px;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        alignment: start;
+
+        SectionHeader {
+            icon: Icons.home-links;
+            title: Strings.home-links;
+        }
+        LinksGrid {
+            items: root.main-links;
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.border-bottom;
+        }
+        LinksGrid {
+            items: root.support-links;
         }
     }
 }
@@ -226,10 +833,20 @@ export component HomePage inherits Rectangle {
     property <bool> shown;
     property <bool> spacious: Preferences.home-layout == HomeLayout.spacious;
     property <bool> spacious-shown: root.shown && root.spacious;
+    property <bool> compact-shown: root.shown && !root.spacious;
+    property <length> content-top: 66px;
+    property <length> side-width: 320px;
     property <length> margin: 16px;
     property <length> rise: 12px;
+    property <length> gap: 8px;
+    property <duration> enter-delay: 140ms;
 
     init => { root.shown = true; }
+
+    Rectangle {
+        background: Theme.shadow.with-alpha(root.compact-shown ? 0.3 : 0);
+        animate background { duration: Motion.toggle * 2; easing: ease-out-quart; }
+    }
 
     PillSwitch {
         x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
@@ -248,18 +865,130 @@ export component HomePage inherits Rectangle {
 
     changelog := ChangelogBox {
         x: root.margin;
+        width: self.card-width * self.count + self.gap * max(0, self.count - 1) + self.inset * 2;
+        height: self.preferred-height;
         y: root.height - self.height - root.margin + (root.spacious-shown ? 0 : root.rise);
-        card-width: floor(min(200px, (root.width - links.width - root.margin * 3 - 36px) / 3) / 1phx) * 1phx;
+        card-width: floor(min(200px, (root.width - links.width - support.width - root.gap - root.margin * 3 - 36px) / 3) / 1phx) * 1phx;
         opacity: root.spacious-shown ? 1 : 0;
         visible: root.spacious || self.opacity > 0;
-        animate y, opacity { duration: Motion.toggle; easing: ease-out-quart; delay: 60ms; }
+        animate y, opacity {
+            duration: root.spacious-shown ? Motion.toggle : Motion.hover;
+            easing: ease-out-quart;
+            delay: root.spacious-shown ? root.enter-delay + 0ms : 0ms;
+        }
     }
 
-    links := LinksBox {
+    support := LinkPill {
+        x: links.x - self.width - root.gap;
+        y: root.height - self.height - root.margin + (root.spacious-shown ? 0 : root.rise);
+        opacity: root.spacious-shown ? 1 : 0;
+        visible: root.spacious || self.opacity > 0;
+        animate y, opacity {
+            duration: root.spacious-shown ? Motion.toggle : Motion.hover;
+            easing: ease-out-quart;
+            delay: root.spacious-shown ? root.enter-delay + 50ms : 0ms;
+        }
+
+        LinkButton {
+            icon: Icons.home-patreon;
+            clicked => { Links.open(Links.patreon); }
+        }
+        LinkButton {
+            icon: Icons.home-kofi;
+            clicked => { Links.open(Links.kofi); }
+        }
+    }
+
+    links := LinkPill {
         x: root.width - self.width - root.margin;
         y: root.height - self.height - root.margin + (root.spacious-shown ? 0 : root.rise);
         opacity: root.spacious-shown ? 1 : 0;
         visible: root.spacious || self.opacity > 0;
-        animate y, opacity { duration: Motion.toggle; easing: ease-out-quart; delay: 120ms; }
+        animate y, opacity {
+            duration: root.spacious-shown ? Motion.toggle : Motion.hover;
+            easing: ease-out-quart;
+            delay: root.spacious-shown ? root.enter-delay + 90ms : 0ms;
+        }
+
+        LinkButton {
+            icon: Icons.home-website;
+            clicked => { Links.open(Links.website); }
+        }
+        LinkButton {
+            icon: Icons.home-discord;
+            clicked => { Links.open(Links.discord); }
+        }
+        if Links.x != "": LinkButton {
+            icon: Icons.home-x;
+            clicked => { Links.open(Links.x); }
+        }
+        LinkButton {
+            icon: Icons.home-gamebanana;
+            clicked => { Links.open(Links.gamebanana); }
+        }
+    }
+
+    compact := Flickable {
+        y: root.content-top;
+        width: root.width;
+        height: root.height - root.content-top;
+        content-height: grid.height;
+        visible: !root.spacious || banner-row.opacity > 0;
+
+        grid := VerticalLayout {
+            width: compact.width;
+            height: max(self.preferred-height, compact.height);
+            padding-left: root.margin;
+            padding-right: root.margin;
+            padding-bottom: root.margin;
+            spacing: 12px;
+
+            banner-row := Reveal {
+                vertical-stretch: 0;
+                shown: root.compact-shown;
+                delay: root.enter-delay;
+
+                Banner {
+                    running: root.compact-shown;
+                }
+            }
+
+            Reveal {
+                vertical-stretch: 1;
+                shown: root.compact-shown;
+                delay: root.enter-delay + 50ms;
+
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    GamesBox {
+                        horizontal-stretch: 1;
+                    }
+                    ActivityBox {
+                        width: root.side-width;
+                        shown: root.compact-shown;
+                    }
+                }
+            }
+
+            Reveal {
+                vertical-stretch: 0;
+                shown: root.compact-shown;
+                delay: root.enter-delay + 100ms;
+
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    ChangelogBox {
+                        horizontal-stretch: 1;
+                        show-all: true;
+                        card-width: floor((compact.width - root.margin * 2 - 12px - root.side-width - self.inset * 2 - self.gap * max(0, self.count - 1)) / max(1, self.count) / 1phx) * 1phx;
+                    }
+                    LinksPanel {
+                        width: root.side-width;
+                    }
+                }
+            }
+        }
     }
 }

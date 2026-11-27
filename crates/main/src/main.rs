@@ -1,11 +1,15 @@
 mod handlers {
     pub mod fonts;
     pub mod links;
+    pub mod pages {
+        pub mod home;
+    }
 }
 mod library {
     pub mod effects;
 }
 
+use handlers::pages::home;
 use handlers::{fonts, links};
 use library::effects;
 
@@ -25,6 +29,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     links::register(&main_window);
+    let _home = home::register(&main_window);
     effects::update_frosted_image(&main_window);
 
     main_window.run()

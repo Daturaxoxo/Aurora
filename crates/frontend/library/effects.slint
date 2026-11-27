@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Preferences, Backdrop } from "../global/global.slint";
+import { Preferences, Backdrop, Motion } from "../global/global.slint";
 
 export component FrostedPanel inherits Rectangle {
     property <bool> frosted: Preferences.frosted-glass && Theme.image-frosted.width > 0;
@@ -41,5 +41,30 @@ export component FrostedPanel inherits Rectangle {
         border-radius: root.border-radius;
         border-width: 1px;
         border-color: Theme.glass-border;
+    }
+}
+
+export component Reveal inherits Rectangle {
+    in property <bool> shown;
+    in property <duration> delay;
+    in property <length> rise: 16px;
+
+    min-width: content.min-width;
+    preferred-width: content.preferred-width;
+    min-height: content.min-height;
+    preferred-height: content.preferred-height;
+
+    content := VerticalLayout {
+        y: root.shown ? 0px : root.rise;
+        width: root.width;
+        height: root.height;
+        opacity: root.shown ? 1 : 0;
+        animate y, opacity {
+            duration: root.shown ? Motion.toggle : Motion.hover;
+            easing: ease-out-quart;
+            delay: root.shown ? root.delay : 0ms;
+        }
+
+        @children
     }
 }

@@ -1,0 +1,26 @@
+import { Theme } from "../global/theme.slint";
+import { Motion } from "../global/global.slint";
+
+export component Tooltip inherits Rectangle {
+    in property <string> text;
+    in property <bool> shown;
+
+    width: ceil((label.preferred-width + 16px) / 1phx) * 1phx;
+    height: 26px;
+    border-radius: 6px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Motion.hover; }
+
+    label := Text {
+        x: 8px;
+        height: parent.height;
+        text: root.text;
+        color: Theme.primary-text;
+        font-size: 12px;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+}

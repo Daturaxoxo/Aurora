@@ -18,6 +18,35 @@ export struct Release {
     changes: [Change],
 }
 
+export struct Game {
+    id: string,
+    name: string,
+    cover: image,
+}
+
+export global Session {
+    in-out property <int> hour: 12;
+    in-out property <int> minute: 0;
+    in-out property <int> weekday: 0;
+    in-out property <int> day: 1;
+    in-out property <int> month: 0;
+}
+
+export global Activity {
+    in-out property <bool> preview: true;
+    in-out property <[int]> week: [2, 5, 1, 0, 3, 6, 4];
+    in-out property <int> peak: 6;
+    in-out property <int> total: 21;
+}
+
+export global Games {
+    in-out property <[Game]> installed: [
+        { id: "nte", name: "Neverness To Everness", cover: @image-url("../assets/games/cover/NTE.jpg") },
+        { id: "silverpalace", name: "Silver Palace", cover: @image-url("../assets/games/cover/SP.jpg") },
+    ];
+    callback launch(string);
+}
+
 export global Build {
     in-out property <string> id;
 }
@@ -58,9 +87,12 @@ export global Changelog {
 }
 
 export global Links {
-    in-out property <string> website;
-    in-out property <string> discord;
+    in-out property <string> website: "https://getaurora.moe";
+    in-out property <string> discord: "https://getaurora.moe/discord";
     in-out property <string> x;
-    in-out property <string> gamebanana;
+    in-out property <string> gamebanana: "https://gamebanana.com";
+    in-out property <string> patreon: "https://patreon.com/cw/AuroraLauncher";
+    in-out property <string> kofi: "https://ko-fi.com/AuroraLauncher";
+    in-out property <string> changelogs: "https://blogs.getaurora.moe/changelogs/";
     callback open(string);
 }

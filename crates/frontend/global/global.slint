@@ -41,5 +41,13 @@ export global Preferences {
 
     in-out property <int> frost-blur: 3; // Blur strength
 
+    in-out property <string> preferred-name: "Daturas"; // Name shown in the home greeting, set in Settings or the setup wizard (default is empty: greeting without a name)
+
+    in-out property <bool> banner-clock: true; // [T] The home banner shows the date and time | [F] The right side of the banner stays empty (default is true)
+
+    in-out property <bool> clock-24h: true; // [T] 24-hour time (14:30) | [F] 12-hour time (2:30 PM) (default is true)
+
+    in-out property <bool> banner-drift: true; // [T] The home banner slowly drifts | [F] The home banner stays still (default is true)
+
     in-out property <HomeLayout> home-layout: HomeLayout.spacious; // [compact] Dense dashboard, like Lucid | [spacious] Fewer elements so the art shows (default is spacious)
 }

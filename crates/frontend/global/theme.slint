@@ -13,6 +13,7 @@ export global Theme {
     in-out property <color> secondary-text: #d4d4d8;
     in-out property <image> image: @image-url("../assets/backgrounds/nte/background.jpg");
     in-out property <image> image-frosted;
+    in-out property <image> banner: @image-url("../assets/banners/banner.svg");
 
     in-out property <color> surface: background-bottom.with-alpha(1).mix(primary-text, 0.95);
     in-out property <color> backdrop: background-bottom.with-alpha(1).darker(0.35);
@@ -24,6 +25,9 @@ export global Theme {
     in-out property <color> warning: #e8a020;
     in-out property <color> success: #22c55e;
     in-out property <color> favorite: #ffd75e;
+    in-out property <color> banner-glow-left: #7445d4;
+    in-out property <color> banner-glow-center: #2d72ad;
+    in-out property <color> banner-glow-right: #b75e42;
 
     // Derived Properties (do not change, these won't be set by a theme.)
     out property <brush> glass-background: @linear-gradient(180deg, background-top 0%, background-bottom 100%);
