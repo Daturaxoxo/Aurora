@@ -1,0 +1,477 @@
+import { Theme } from "../global/theme.slint";
+import { Motion } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Games, Game, GameState } from "../global/data.slint";
+import { FrostedPanel, Reveal } from "../library/effects.slint";
+
+global States {
+    public pure function color(state: GameState) -> color {
+        if state == GameState.installed { return Theme.success; }
+        if state == GameState.installing { return Theme.accent-strong; }
+        if state == GameState.update-available { return Theme.warning; }
+        return Theme.tertiary-text;
+    }
+
+    public pure function label(game: Game) -> string {
+        if game.state == GameState.installed { return Strings.games-up-to-date; }
+        if game.state == GameState.installing { return Strings.games-installing + " " + round(game.progress * 100) + "%"; }
+        if game.state == GameState.update-available { return Strings.games-update-available; }
+        return Strings.games-not-installed;
+    }
+
+    public pure function ready(state: GameState) -> bool {
+        return state == GameState.installed || state == GameState.update-available;
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> danger;
+    callback clicked();
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    height: 32px;
+    border-radius: 8px;
+    background: root.primary
+        ? (touch.pressed ? Theme.accent-pressed : touch.has-hover ? Theme.accent-hover : Theme.accent)
+        : (touch.pressed ? Theme.pressed : touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover);
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        padding-left: root.text == "" ? 9px : 12px;
+        padding-right: root.text == "" ? 9px : 12px;
+        spacing: 7px;
+
+        if root.icon.width > 0: Rectangle {
+            width: 14px;
+            Image {
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 14px;
+                height: 14px;
+                source: root.icon;
+                colorize: root.primary ? Theme.text-on-accent
+                    : root.danger && touch.has-hover ? Theme.danger
+                    : touch.has-hover ? Theme.primary-text
+                    : Theme.secondary-text;
+                animate colorize { duration: Motion.hover; }
+            }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.primary ? Theme.text-on-accent : touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+    }
+}
+
+component ProgressBar inherits Rectangle {
+    in property <float> value;
+
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.hover;
+
+    Rectangle {
+        x: 0;
+        width: round(parent.width * clamp(root.value, 0, 1) / 1phx) * 1phx;
+        border-radius: parent.border-radius;
+        background: Theme.accent-strong;
+        animate width { duration: Motion.hover; }
+    }
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tint;
+
+    width: ceil(label.preferred-width / 1phx) * 1phx + 18px;
+    height: 20px;
+    border-radius: 6px;
+    background: root.tint.with-alpha(0.14);
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.35);
+
+    label := Text {
+        x: 8px;
+        height: parent.height;
+        text: root.text.to-uppercase();
+        color: root.tint;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+        vertical-alignment: center;
+    }
+}
+
+component StatusLine inherits HorizontalLayout {
+    in property <Game> game;
+
+    spacing: 6px;
+    alignment: start;
+
+    Rectangle {
+        width: 6px;
+        Rectangle {
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx + 1px;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: States.color(root.game.state);
+        }
+    }
+    Text {
+        text: States.label(root.game);
+        color: States.color(root.game.state);
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+component HeroArt inherits Rectangle {
+    in property <Game> game;
+
+    if root.game.art.width > 0: Image {
+        property <float> scale: max(root.width / (max(1, root.game.art.width) * 1px), root.height / (max(1, root.game.art.height) * 1px));
+
+        width: ceil(root.game.art.width * 1px * self.scale / 1phx) * 1phx;
+        height: ceil(root.game.art.height * 1px * self.scale / 1phx) * 1phx;
+        x: round((root.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((root.height - self.height) * clamp(root.game.art-y, 0, 1) / 1phx) * 1phx;
+        source: root.game.art;
+        image-fit: fill;
+    }
+}
+
+component Hero inherits Rectangle {
+    property <int> target: Games.active;
+    property <int> shown-index: Games.active;
+    property <int> back-index: Games.active;
+    property <int> front-index: Games.active;
+    property <bool> front-shown;
+    property <bool> fading;
+    property <Game> game: Games.supported[root.shown-index];
+    property <bool> empty: root.shown-index < 0;
+
+    changed target => {
+        if root.front-shown {
+            root.back-index = root.target;
+            root.front-shown = false;
+        } else {
+            root.front-index = root.target;
+            root.front-shown = true;
+        }
+        root.fading = true;
+    }
+
+    height: 300px;
+    border-radius: 12px;
+    background: Theme.backdrop;
+    clip: true;
+
+    Timer {
+        interval: Motion.toggle;
+        running: root.fading;
+        triggered => {
+            root.shown-index = root.target;
+            root.fading = false;
+        }
+    }
+
+    if root.back-index >= 0: HeroArt {
+        game: Games.supported[root.back-index];
+    }
+    if root.front-index >= 0: HeroArt {
+        game: Games.supported[root.front-index];
+        opacity: root.front-shown ? 1 : 0;
+        animate opacity { duration: Motion.toggle * 2; easing: ease-in-out; }
+    }
+    Rectangle {
+        background: @linear-gradient(90deg, Theme.shadow.with-alpha(0.85) 0%, Theme.shadow.with-alpha(0.35) 55%, Theme.shadow.with-alpha(0) 100%);
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.shadow.with-alpha(0) 45%, Theme.shadow.with-alpha(0.7) 100%);
+    }
+
+    Rectangle {
+        opacity: root.fading ? 0 : 1;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+        if !root.empty: VerticalLayout {
+            padding: 28px;
+            alignment: end;
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+
+                Badge {
+                    text: Strings.games-active;
+                    tint: Theme.success;
+                }
+                if root.game.state != GameState.installed: Badge {
+                    text: States.label(root.game);
+                    tint: States.color(root.game.state);
+                }
+            }
+            Text {
+                text: root.game.name;
+                color: Theme.primary-text;
+                font-size: 32px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                padding-top: 18px;
+                spacing: 8px;
+                alignment: start;
+
+                ActionButton {
+                    primary: true;
+                    icon: Icons.play;
+                    text: Strings.games-launch;
+                    clicked => { Games.launch(root.game.id); }
+                }
+                if root.game.state == GameState.update-available: ActionButton {
+                    icon: Icons.sidebar-downloads;
+                    text: Strings.games-update;
+                    clicked => { Games.install(root.shown-index); }
+                }
+                ActionButton {
+                    text: Strings.games-verify;
+                    clicked => { Games.verify(root.shown-index); }
+                }
+                ActionButton {
+                    text: Strings.games-open-folder;
+                    clicked => { Games.open-folder(root.shown-index); }
+                }
+                ActionButton {
+                    icon: Icons.shared-delete;
+                    danger: true;
+                    clicked => { Games.uninstall(root.shown-index); }
+                }
+            }
+        }
+
+        if root.empty: VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 28px;
+                    height: 28px;
+                    source: Icons.sidebar-games;
+                    colorize: Theme.tertiary-text;
+                }
+            }
+            Text {
+                text: Strings.games-no-active;
+                color: Theme.primary-text;
+                font-size: 16px;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: Strings.games-no-active-hint;
+                color: Theme.secondary-text;
+                font-size: 13px;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.glass-border;
+    }
+}
+
+component GameRow inherits Rectangle {
+    in property <Game> game;
+    in property <int> index;
+    in property <bool> collapsed;
+
+    property <length> gap: 8px;
+    property <length> card-height: 88px;
+    property <bool> ready: States.ready(root.game.state);
+
+    height: root.collapsed ? 0px : root.card-height + root.gap;
+    clip: true;
+    animate height { duration: Motion.toggle; easing: ease-out-quart; }
+
+    FrostedPanel {
+        y: root.gap;
+        height: root.card-height;
+        border-radius: 12px;
+        opacity: root.collapsed ? 0 : 1;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+        touch := TouchArea { }
+
+        Rectangle {
+            background: touch.has-hover ? Theme.hover : transparent;
+            animate background { duration: Motion.hover; }
+        }
+
+        HorizontalLayout {
+            padding: 8px;
+            padding-right: 14px;
+            spacing: 14px;
+
+            Rectangle {
+                width: 54px;
+                border-radius: 8px;
+                background: Theme.hover;
+                clip: true;
+
+                if root.game.cover.width > 0: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.game.cover;
+                    image-fit: cover;
+                    opacity: root.ready ? 1 : 0.4;
+                    animate opacity { duration: Motion.toggle; }
+                }
+                if root.game.cover.width == 0: Image {
+                    x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                    y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                    width: 20px;
+                    height: 20px;
+                    source: Icons.sidebar-games;
+                    colorize: Theme.tertiary-text;
+                }
+                Rectangle {
+                    border-radius: parent.border-radius;
+                    border-width: 1px;
+                    border-color: Theme.border-bottom;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 5px;
+
+                Text {
+                    text: root.game.name;
+                    color: root.ready ? Theme.primary-text : Theme.secondary-text;
+                    font-size: 15px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                StatusLine { game: root.game; }
+                if root.game.state == GameState.installing: HorizontalLayout {
+                    padding-top: 4px;
+                    alignment: start;
+                    ProgressBar {
+                        width: 220px;
+                        value: root.game.progress;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                HorizontalLayout {
+                    spacing: 6px;
+
+                    if root.ready: ActionButton {
+                        icon: Icons.games-switch;
+                        text: Strings.games-switch;
+                        clicked => { Games.switch(root.index); }
+                    }
+                    if root.game.state == GameState.update-available: ActionButton {
+                        icon: Icons.sidebar-downloads;
+                        text: Strings.games-update;
+                        clicked => { Games.install(root.index); }
+                    }
+                    if root.ready: ActionButton {
+                        text: Strings.games-verify;
+                        clicked => { Games.verify(root.index); }
+                    }
+                    if root.ready: ActionButton {
+                        icon: Icons.shared-delete;
+                        danger: true;
+                        clicked => { Games.uninstall(root.index); }
+                    }
+                    if root.game.state == GameState.not-installed: ActionButton {
+                        primary: true;
+                        icon: Icons.sidebar-downloads;
+                        text: Strings.games-install;
+                        clicked => { Games.install(root.index); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component GamesPage inherits Rectangle {
+    property <bool> shown;
+    property <length> margin: 16px;
+    property <length> top: 66px;
+
+    init => { root.shown = true; }
+
+    Text {
+        x: root.margin + 4px;
+        y: 16px;
+        height: 34px;
+        text: Strings.games-title;
+        color: Theme.primary-text;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    list := Flickable {
+        x: root.margin;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: root.height - root.top;
+        content-height: column.preferred-height;
+
+        column := VerticalLayout {
+            width: list.width;
+            padding-bottom: root.margin;
+            alignment: start;
+
+            Reveal {
+                shown: root.shown;
+                delay: 60ms;
+                Hero { }
+            }
+            Reveal {
+                shown: root.shown;
+                delay: 110ms;
+
+                VerticalLayout {
+                    for game[index] in Games.supported: GameRow {
+                        game: game;
+                        index: index;
+                        collapsed: index == Games.active;
+                    }
+                }
+            }
+        }
+    }
+}

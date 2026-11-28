@@ -21,6 +21,8 @@ component ChangelogCard inherits Rectangle {
         if kind == ChangeKind.added { return Strings.change-added; }
         if kind == ChangeKind.improved { return Strings.change-improved; }
         if kind == ChangeKind.fixed { return Strings.change-fixed; }
+        if kind == ChangeKind.overhaul { return Strings.change-overhaul; }
+        if kind == ChangeKind.adjustment { return Strings.change-adjustment; }
         return Strings.change-removed;
     }
 
@@ -221,7 +223,10 @@ component ChangelogBox inherits FrostedPanel {
                 min-rows: root.rows;
                 release: Changelog.releases[index];
                 latest: index == 0;
-                clicked => { Changelog.open(index); }
+                clicked => {
+                    Navigation.changelog-release = index;
+                    Navigation.current = Page.changelog;
+                }
             }
         }
     }

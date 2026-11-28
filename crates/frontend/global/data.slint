@@ -5,23 +5,54 @@ export enum ChangeKind {
     improved,
     fixed,
     removed,
+    overhaul,
+    adjustment,
 }
 
 export struct Change {
     kind: ChangeKind,
     text: string,
+    details: string,
+}
+
+export struct Section {
+    kind: ChangeKind,
+    changes: [Change],
+}
+
+export struct Highlight {
+    title: string,
+    text: string,
+    url: string,
 }
 
 export struct Release {
     version: string,
     date: string,
+    stamp: string,
+    summary: string,
+    highlight: Highlight,
     changes: [Change],
+    sections: [Section],
+}
+
+export enum GameState {
+    not-installed,
+    installing,
+    installed,
+    update-available,
 }
 
 export struct Game {
     id: string,
     name: string,
+    engine: string,
+    version: string,
     cover: image,
+    art: image,
+    art-y: float,
+    state: GameState,
+    progress: float,
 }
 
 export global Session {
@@ -43,11 +74,36 @@ export global Activity {
 }
 
 export global Games {
-    in-out property <[Game]> installed: [
-        { id: "nte", name: "Neverness To Everness", cover: @image-url("../assets/games/cover/NTE.jpg") },
-        { id: "silverpalace", name: "Silver Palace", cover: @image-url("../assets/games/cover/SP.jpg") },
+    in-out property <[Game]> supported: [
+        {
+            id: "nte",
+            name: "Neverness To Everness",
+            engine: "Unreal Engine 5.6",
+            version: "1.0.0",
+            cover: @image-url("../assets/games/cover/NTE.jpg"),
+            art: @image-url("../assets/backgrounds/nte/background.jpg"),
+            art-y: 0.1,
+            state: GameState.installed,
+        },
+        {
+            id: "sp",
+            name: "Silver Palace",
+            engine: "Unreal Engine 5",
+            version: "1.0.0",
+            cover: @image-url("../assets/games/cover/SP.jpg"),
+            art: @image-url("../assets/backgrounds/sp/background.jpg"),
+            art-y: 0.2,
+            state: GameState.update-available,
+        },
     ];
+    in-out property <[Game]> installed;
+    in-out property <int> active: 0;
     callback launch(string);
+    callback switch(int);
+    callback install(int);
+    callback verify(int);
+    callback open-folder(int);
+    callback uninstall(int);
 }
 
 export global Build {
@@ -57,36 +113,254 @@ export global Build {
 export global Changelog {
     in-out property <[Release]> releases: [
         {
+            version: "3.0.3",
+            date: "Nov 28",
+            stamp: "28 Nov '26",
+            summary: "Massive internal refactoring, UI shenanigans, and over 100 completely real updates.",
+            highlight: { title: "Still a Nightly build!", text: "Things might spontaneously combust or turn into Slint widgets. Proceed with caution.", url: "https://getaurora.moe" },
+            changes: [
+                { kind: ChangeKind.added, text: "Added 100+ changelog entries just to test scroll physics", details: "your scroll wheel is crying right now" },
+                { kind: ChangeKind.overhaul, text: "Rewrote the flux capacitor in Rust", details: "zero-cost abstractions achieved" },
+            ],
+            sections: [
+                {
+                    kind: ChangeKind.added,
+                    changes: [
+                        { kind: ChangeKind.added, text: "Added a button that does absolutely nothing", details: "it feels really satisfying to click though" },
+                        { kind: ChangeKind.added, text: "Added support for quantum entanglement in settings", details: "" },
+                        { kind: ChangeKind.added, text: "Added dark mode for dark mode", details: "#000000 wasn't dark enough" },
+                        { kind: ChangeKind.added, text: "Added a secret Easter egg in the 404 page", details: "" },
+                        { kind: ChangeKind.added, text: "Added telemetry to track how often you blink", details: "just kidding (or am I?)" },
+                        { kind: ChangeKind.added, text: "Added RGB lighting to text inputs", details: "+15% typing speed" },
+                        { kind: ChangeKind.added, text: "Added sound effects to every hover state", details: "vine boom included" },
+                        { kind: ChangeKind.added, text: "Added native support for toaster ovens", details: "" },
+                        { kind: ChangeKind.added, text: "Added a loading screen for the loading screen", details: "" },
+                        { kind: ChangeKind.added, text: "Added 47 new shades of purple", details: "essential for modern UI" },
+                        { kind: ChangeKind.added, text: "Added horizontal scrolling to vertical lists", details: "chaos mode" },
+                        { kind: ChangeKind.added, text: "Added an AI assistant that only judges your code", details: "" },
+                        { kind: ChangeKind.added, text: "Added backwards compatibility with Windows 95", details: "" },
+                        { kind: ChangeKind.added, text: "Added a toggle to disable all toggles", details: "" },
+                        { kind: ChangeKind.added, text: "Added more cowbell", details: "needed more" },
+                        { kind: ChangeKind.added, text: "Added physics simulation to dropdown menus", details: "watch out for gravity" },
+                        { kind: ChangeKind.added, text: "Added a 'Panic' button in the top right", details: "closes everything and opens a spreadsheet" },
+                        { kind: ChangeKind.added, text: "Added support for Carrier Pigeon protocol (RFC 1149)", details: "high latency, high reliability" },
+                        { kind: ChangeKind.added, text: "Added automatic meme generation on crash", details: "" },
+                        { kind: ChangeKind.added, text: "Added ray-traced drop shadows", details: "requires an RTX 5090 to render text" },
+                        { kind: ChangeKind.added, text: "Added a battle pass to the settings menu", details: "unlock dark theme at tier 50" },
+                        { kind: ChangeKind.added, text: "Added haptic feedback for desktop mice", details: "" },
+                        { kind: ChangeKind.added, text: "Added multiplayer cursor support", details: "say hi to whoever is watching" },
+                        { kind: ChangeKind.added, text: "Added a changelog entry about adding changelog entries", details: "meta" },
+                        { kind: ChangeKind.added, text: "Added support for negative frame rates", details: "" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.overhaul,
+                    changes: [
+                        { kind: ChangeKind.overhaul, text: "Overhauled the layout engine using pure spaghetti", details: "al dente" },
+                        { kind: ChangeKind.overhaul, text: "Replaced all booleans with maybe-leans", details: "true, false, perhaps" },
+                        { kind: ChangeKind.overhaul, text: "Migrated database to a very large notepad.txt file", details: "web scale" },
+                        { kind: ChangeKind.overhaul, text: "Reimagined how rectangles are drawn on screen", details: "now with 4 corners" },
+                        { kind: ChangeKind.overhaul, text: "Overhauled Slint bindings to be even slintier", details: "slint forever" },
+                        { kind: ChangeKind.overhaul, text: "Refactored the entire codebase into a single 90,000-line function", details: "" },
+                        { kind: ChangeKind.overhaul, text: "Switched from semantic versioning to vibes-based versioning", details: "" },
+                        { kind: ChangeKind.overhaul, text: "Overhauled the scroll bar to move exponentially", details: "" },
+                        { kind: ChangeKind.overhaul, text: "Replaced all icons with ASCII art", details: "" },
+                        { kind: ChangeKind.overhaul, text: "Redesigned the login flow to require solving a Rubik's cube", details: "" },
+                        { kind: ChangeKind.overhaul, text: "Overhauled CSS grid to use actual graph paper", details: "" },
+                        { kind: ChangeKind.overhaul, text: "Rebuilt the audio engine using kazoo samples", details: "" },
+                        { kind: ChangeKind.overhaul, text: "Changed all fonts to Comic Sans internally", details: "rendered as Inter so you don't notice" },
+                        { kind: ChangeKind.overhaul, text: "Overhauled caching mechanism to just forget everything immediately", details: "privacy first" },
+                        { kind: ChangeKind.overhaul, text: "Rewrote the animation curve to follow a heart rate monitor", details: "" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.fixed,
+                    changes: [
+                        { kind: ChangeKind.fixed, text: "Fixed a bug where the app worked on Tuesdays", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed memory leak by downloading more RAM", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed issue where Random could still see the upload button", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed typo in a comment nobody will ever read", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed crash when dividing by zero on a leap year", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed pixels drifting 1mm to the left during full moons", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed bug where closing the app actually closed it", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed Z-index war between tooltip and modal", details: "tooltip is now z-index: 999999999" },
+                        { kind: ChangeKind.fixed, text: "Fixed infinite loop in the 'Stop Infinite Loop' button", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed issue where coffee wasn't being converted to code fast enough", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed alignment of a single invisible spacer div", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed bug causing users to touch grass", details: "retention is back up" },
+                        { kind: ChangeKind.fixed, text: "Fixed race condition where the tortoise beat the hare", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed off-by-one error in the 100 changelog entries counter", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed issue where the close button was slightly too polite", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed phantom vibrations in desktop notifications", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed null pointer exception by pointing it at something random", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed bug where light mode didn't burn retinas fast enough", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed scroll inertia making you fly into next week", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed deadlock between two threads arguing about tabs vs spaces", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed issue where buttons were clickable", details: "made them slightly harder to hit" },
+                        { kind: ChangeKind.fixed, text: "Fixed ghosting issue on CRT monitors", details: "" },
+                        { kind: ChangeKind.fixed, text: "Fixed a bug that was actually a feature", details: "now it's a bug again" },
+                        { kind: ChangeKind.fixed, text: "Fixed DNS issue (it was DNS)", details: "it's always DNS" },
+                        { kind: ChangeKind.fixed, text: "Fixed unhandled promise rejection by ignoring the promise", details: "" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.adjustment,
+                    changes: [
+                        { kind: ChangeKind.adjustment, text: "Nerfed Random's screenshotting capabilities again", details: "2 screenshots per day -> 0.5 screenshots (half image only)" },
+                        { kind: ChangeKind.adjustment, text: "Buffed UI responsiveness by 0.0001ms", details: "feels snappier" },
+                        { kind: ChangeKind.adjustment, text: "Adjusted border-radius from 8px to 8.01px", details: "pure perfection" },
+                        { kind: ChangeKind.adjustment, text: "Increased gravity in the changelog page by 12%", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Reduced CPU usage by off-loading math to your brain", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Tweaked opacity of disabled buttons to 0%", details: "good luck finding them" },
+                        { kind: ChangeKind.adjustment, text: "Adjusted loading spinner speed to match Darude - Sandstorm BPM", details: "136 BPM" },
+                        { kind: ChangeKind.adjustment, text: "Balanced economy in the settings menu", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Slightly tilted the header by 0.2 degrees", details: "just to annoy perfectionists" },
+                        { kind: ChangeKind.adjustment, text: "Increased font weight of bold text to 'Extremely Bold'", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Adjusted tooltip delay from 500ms to 500.5ms", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Nerfed electron memory consumption", details: "only uses 14GB at idle now" },
+                        { kind: ChangeKind.adjustment, text: "Adjusted contrast ratio to 'Squint Hard'", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Changed default volume from 50% to 100%", details: "rip headphone users" },
+                        { kind: ChangeKind.adjustment, text: "Tuned garbage collector to only run on Sundays", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Adjusted padding on left side by +1px and right side by -1px", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Increased maximum recursion depth to 'Yes'", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Adjusted animation duration to feel slightly too slow", details: "" },
+                        { kind: ChangeKind.adjustment, text: "Rebalanced RNG for random number generators", details: "4 is now slightly more random" },
+                        { kind: ChangeKind.adjustment, text: "Adjusted scrollbar width to 1 pixel", details: "aim trainer included" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.removed,
+                    changes: [
+                        { kind: ChangeKind.removed, text: "Removed Herobrine", details: "" },
+                        { kind: ChangeKind.removed, text: "Removed the 'Help' button", details: "you're on your own now" },
+                        { kind: ChangeKind.removed, text: "Removed third dimension", details: "app is strictly 2D again" },
+                        { kind: ChangeKind.removed, text: "Removed ability to undo mistakes", details: "live with your choices" },
+                        { kind: ChangeKind.removed, text: "Removed System32", details: "freed up so much space!" },
+                        { kind: ChangeKind.removed, text: "Removed vowels from internal error logs", details: "Gd lck dgbggng ths" },
+                        { kind: ChangeKind.removed, text: "Removed support for Internet Explorer 6", details: "end of an era" },
+                        { kind: ChangeKind.removed, text: "Removed the letter 'Q' from search queries", details: "nobody uses it anyway" },
+                        { kind: ChangeKind.removed, text: "Removed bug where bugs were being removed", details: "" },
+                        { kind: ChangeKind.removed, text: "Removed unnecessary semicolons", details: "javascript is wild now" },
+                        { kind: ChangeKind.removed, text: "Removed friction from user experience", details: "everything is slippery" },
+                        { kind: ChangeKind.removed, text: "Removed timezones", details: "everyone is on UTC+0 now" },
+                        { kind: ChangeKind.removed, text: "Removed load-bearing coconut.jpg", details: "hope nothing breaks" },
+                        { kind: ChangeKind.removed, text: "Removed Random's keyboard privileges", details: "" },
+                        { kind: ChangeKind.removed, text: "Removed the end of this changelog", details: "congrats, you made it through all 100+ entries" },
+                    ],
+                },
+            ],
+        },
+        {
             version: "3.0.2",
             date: "Nov 26",
+            stamp: "26 Nov '26",
+            summary: "A new home page with two layouts, plus a full changelog page.",
+            highlight: { title: "This is a Nightly build!", text: "Nighty builds contain early access experimental features that can be unstable or just outright not work. If you are having issues please downgrade Aurora.", url: "https://getaurora.moe" },
             changes: [
-                { kind: ChangeKind.added, text: "Placeholder change one" },
-                { kind: ChangeKind.improved, text: "Placeholder change two" },
-                { kind: ChangeKind.fixed, text: "Placeholder change three" },
-                { kind: ChangeKind.fixed, text: "Placeholder change four" },
+                { kind: ChangeKind.added, text: "added this beautiful changelogs UI hehe", details: "" },
+                { kind: ChangeKind.added, text: "this is a changelog entry,", details: "with a subtitle. cool right?" },
+            ],
+            sections: [
+                {
+                    kind: ChangeKind.added,
+                    changes: [
+                        { kind: ChangeKind.added, text: "added this beautiful changelogs UI hehe", details: "" },
+                        { kind: ChangeKind.added, text: "this is a changelog entry,", details: "with a subtitle. cool right?" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.overhaul,
+                    changes: [
+                        { kind: ChangeKind.overhaul, text: "slint slint slint slint", details: "slint my goat" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.fixed,
+                    changes: [
+                        { kind: ChangeKind.fixed, text: "Fixed Random being able to upload 1 screenshot per minute in #special-shitpost", details: "" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.adjustment,
+                    changes: [
+                        { kind: ChangeKind.adjustment, text: "Nerfed Random's screenshotting capabilities", details: "20 screenshots per day -> 2 screenshots"},
+                    ],
+                },
+                {
+                    kind: ChangeKind.removed,
+                    changes: [
+                        { kind: ChangeKind.removed, text: "Removed removed removed entries", details: "i removed them" },
+                    ],
+                },
             ],
         },
         {
             version: "3.0.1",
             date: "Nov 18",
+            stamp: "18 Nov '26",
+            summary: "Placeholder summary for this release.",
+            highlight: { title: "", text: "", url: "" },
             changes: [
-                { kind: ChangeKind.improved, text: "Placeholder change one" },
-                { kind: ChangeKind.fixed, text: "Placeholder change two" },
+                { kind: ChangeKind.improved, text: "Placeholder change one", details: "" },
+                { kind: ChangeKind.fixed, text: "Placeholder change two", details: "Placeholder description with a little more detail about the fix." },
+            ],
+            sections: [
+                {
+                    kind: ChangeKind.improved,
+                    changes: [
+                        { kind: ChangeKind.improved, text: "Placeholder change one", details: "" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.fixed,
+                    changes: [
+                        { kind: ChangeKind.fixed, text: "Placeholder change two", details: "ping" },
+                    ],
+                },
             ],
         },
         {
             version: "3.0.0",
             date: "Nov 10",
+            stamp: "10 Nov '26",
+            summary: "Placeholder summary for this release.",
+            highlight: { title: "", text: "", url: "" },
             changes: [
-                { kind: ChangeKind.added, text: "Placeholder change one" },
-                { kind: ChangeKind.added, text: "Placeholder change two" },
-                { kind: ChangeKind.removed, text: "Placeholder change three" },
-                { kind: ChangeKind.improved, text: "Placeholder change four" },
-                { kind: ChangeKind.fixed, text: "Placeholder change five" },
+                { kind: ChangeKind.added, text: "Placeholder change one", details: "" },
+                { kind: ChangeKind.added, text: "Placeholder change two", details: "" },
+                { kind: ChangeKind.improved, text: "Placeholder change four", details: "" },
+                { kind: ChangeKind.fixed, text: "Placeholder change five", details: "" },
+                { kind: ChangeKind.removed, text: "Placeholder change three", details: "" },
+            ],
+            sections: [
+                {
+                    kind: ChangeKind.added,
+                    changes: [
+                        { kind: ChangeKind.added, text: "Placeholder change one", details: "" },
+                        { kind: ChangeKind.added, text: "Placeholder change two", details: "" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.improved,
+                    changes: [
+                        { kind: ChangeKind.improved, text: "Placeholder change four", details: "" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.fixed,
+                    changes: [
+                        { kind: ChangeKind.fixed, text: "Placeholder change five", details: "" },
+                    ],
+                },
+                {
+                    kind: ChangeKind.removed,
+                    changes: [
+                        { kind: ChangeKind.removed, text: "Placeholder change three", details: "" },
+                    ],
+                },
             ],
         },
     ];
-    callback open(int);
 }
 
 export global Links {

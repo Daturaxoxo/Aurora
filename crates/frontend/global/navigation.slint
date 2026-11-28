@@ -9,8 +9,10 @@ export enum Page {
     lua-scripting,
     launch-arguments,
     settings,
+    changelog,
 }
 
 export global Navigation {
     in-out property <Page> current: Page.home;
+    in-out property <int> changelog-release: 0;
 }

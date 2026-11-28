@@ -3,9 +3,11 @@ import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop } from "gl
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { Build, Changelog, Links, Session, Activity, Games } from "global/data.slint";
+import { Build, Changelog, Links, Session, Activity, Games, Game, GameState } from "global/data.slint";
 import { HomePage } from "pages/home.slint";
-export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Strings, Greeting }
+import { ChangelogPage } from "pages/changelog.slint";
+import { GamesPage } from "pages/games.slint";
+export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Strings, Greeting }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -273,7 +275,7 @@ export component MainWindow inherits Window {
                             icon: Icons.sidebar-home;
                             text: Strings.nav-home;
                             compact: sidebar.compact;
-                            selected: Navigation.current == Page.home;
+                            selected: Navigation.current == Page.home || Navigation.current == Page.changelog;
                             clicked => { Navigation.current = Page.home; }
                         }
                         games := NavItem {
@@ -428,6 +430,8 @@ export component MainWindow inherits Window {
                     }
 
                     if Navigation.current == Page.home: HomePage { }
+                    if Navigation.current == Page.changelog: ChangelogPage { }
+                    if Navigation.current == Page.games: GamesPage { }
                 }
             }
         }
