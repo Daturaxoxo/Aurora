@@ -8,6 +8,7 @@ members = [
     "crates/installer",
     "crates/updater",
     "crates/everlight",
+    "thirdparty/retoc",
 ]
 
 [workspace.dependencies]
@@ -20,7 +21,15 @@ slint = { version = "1.19.1", default-features = false, features = [
 ] }
 slint-build = "1.19.1"
 open = "5"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+log = "0.4"
+jiff = "1.0"
+anyhow = "1.0"
+rayon = "1.12"
+
+retoc = { path = "thirdparty/retoc" }
+repak = { git = "https://github.com/trumank/repak.git", version = "0.2.2", features = [
+    "oodle",
+] }
 
 [profile.dev]
 debug = "line-tables-only"

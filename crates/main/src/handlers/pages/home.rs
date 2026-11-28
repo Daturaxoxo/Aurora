@@ -1,5 +1,6 @@
 use crate::{MainWindow, Preferences, Session, Strings};
-use chrono::{Datelike, Local, Timelike};
+use jiff::ZonedDateTime;
+use jiff::civil::Weekday;
 use slint::{ComponentHandle, Model, Timer, TimerMode};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::Duration;
@@ -28,16 +29,16 @@ pub fn register(main_window: &MainWindow) -> Timer {
 
 // [PRIVATE]
 fn update_clock(main_window: &MainWindow) {
-    let now = Local::now();
+    let now = ZonedDateTime::now();
     let session = main_window.global::<Session>();
     if session.get_minute() == now.minute() as i32 && session.get_hour() == now.hour() as i32 {
         return;
     }
     session.set_hour(now.hour() as i32);
     session.set_minute(now.minute() as i32);
-    session.set_weekday(now.weekday().num_days_from_monday() as i32);
+    session.set_weekday(now.weekday().since(Weekday::Monday) as i32);
     session.set_day(now.day() as i32);
-    session.set_month(now.month0() as i32);
+    session.set_month((now.month() - 1) as i32);
 
     let period = period(now.hour());
     if session.get_period() != period {
@@ -46,7 +47,7 @@ fn update_clock(main_window: &MainWindow) {
     }
 }
 
-fn period(hour: u32) -> i32 {
+fn period(hour: i8) -> i32 {
     match hour {
         5..=11 => 0,
         12..=17 => 1,
@@ -59,7 +60,10 @@ fn period(hour: u32) -> i32 {
 fn pick_greeting(main_window: &MainWindow) {
     let strings = main_window.global::<Strings>();
     let session = main_window.global::<Session>();
-    let has_name = !main_window.global::<Preferences>().get_preferred_name().is_empty();
+    let has_name = !main_window
+        .global::<Preferences>()
+        .get_preferred_name()
+        .is_empty();
     let greetings = match session.get_period() {
         0 => strings.get_greetings_morning(),
         1 => strings.get_greetings_afternoon(),

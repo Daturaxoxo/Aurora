@@ -2,3 +2,11 @@
 name = "backend"
 version = "0.0.0"
 edition = "2024"
+
+[dependencies]
+retoc = { workspace = true }
+repak = { workspace = true }
+rayon = { workspace = true }
+log = { workspace = true }
+
+anyhow = { workspace = true }

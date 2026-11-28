@@ -2,3 +2,13 @@
 name = "shared"
 version = "0.0.0"
 edition = "2024"
+
+[features]
+default = []
+nightly = []
+
+[dependencies]
+env_filter = { version = "2.1", default-features = false, features = ["std"] }
+termcolor = "1.4"
+log = { workspace = true }
+jiff = { workspace = true }
