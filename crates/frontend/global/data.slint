@@ -30,6 +30,9 @@ export global Session {
     in-out property <int> weekday: 0;
     in-out property <int> day: 1;
     in-out property <int> month: 0;
+    in-out property <int> period: 0;
+    in-out property <int> greeting: 0;
+    callback pick-greeting();
 }
 
 export global Activity {
@@ -89,7 +92,7 @@ export global Changelog {
 export global Links {
     in-out property <string> website: "https://getaurora.moe";
     in-out property <string> discord: "https://getaurora.moe/discord";
-    in-out property <string> x;
+    in-out property <string> x: "https://x.com/launcheraurora";
     in-out property <string> gamebanana: "https://gamebanana.com";
     in-out property <string> patreon: "https://patreon.com/cw/AuroraLauncher";
     in-out property <string> kofi: "https://ko-fi.com/AuroraLauncher";

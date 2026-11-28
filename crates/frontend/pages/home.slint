@@ -1,7 +1,7 @@
 import { Theme } from "../global/theme.slint";
 import { Motion, Preferences, HomeLayout } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
-import { Strings } from "../global/translations.slint";
+import { Strings, Greeting } from "../global/translations.slint";
 import { Changelog, Links, Release, ChangeKind, Session, Activity, Games, Game } from "../global/data.slint";
 import { Navigation, Page } from "../global/navigation.slint";
 import { PillSwitch } from "../library/controls.slint";
@@ -280,10 +280,15 @@ component Banner inherits Rectangle {
     property <int> drift-period: 60;
     property <int> tick;
     property <length> drift: round((1 - cos(root.tick * 360deg / root.drift-period)) / 2 * root.drift-range / 1px) * 1px;
-    property <string> greeting: Session.hour >= 5 && Session.hour < 12 ? Strings.greeting-morning
-        : Session.hour >= 12 && Session.hour < 18 ? Strings.greeting-afternoon
-        : Session.hour >= 18 && Session.hour < 22 ? Strings.greeting-evening
-        : Strings.greeting-midnight;
+    property <[Greeting]> greetings: Session.period == 0 ? Strings.greetings-morning
+        : Session.period == 1 ? Strings.greetings-afternoon
+        : Session.period == 2 ? Strings.greetings-evening
+        : Strings.greetings-late;
+    property <Greeting> greeting: root.greetings[Session.greeting];
+    property <string> name: Preferences.preferred-name;
+    property <bool> show-name: root.greeting.named && root.name != "";
+
+    changed name => { Session.pick-greeting(); }
 
     pure function pad(value: int) -> string {
         return value < 10 ? "0" + value : "" + value;
@@ -395,15 +400,20 @@ component Banner inherits Rectangle {
                 alignment: start;
 
                 Text {
-                    text: root.greeting + (Preferences.preferred-name != "" ? ", " : "");
+                    text: root.greeting.before;
                     color: Theme.primary-text;
                     font-size: 24px;
                 }
-                if Preferences.preferred-name != "": Text {
-                    text: Preferences.preferred-name;
+                if root.show-name: Text {
+                    text: root.name;
                     color: Theme.primary-text;
                     font-size: 24px;
                     font-weight: 700;
+                }
+                if root.show-name && root.greeting.after != "": Text {
+                    text: root.greeting.after;
+                    color: Theme.primary-text;
+                    font-size: 24px;
                 }
             }
             Text {

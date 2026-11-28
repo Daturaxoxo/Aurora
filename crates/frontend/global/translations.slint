@@ -2,6 +2,12 @@
 // basically a copy of V2's system, maybe some improvements can be made.
 // will be auto-generated from build.rs
 
+export struct Greeting {
+    before: string,
+    after: string,
+    named: bool,
+}
+
 export global Strings {
     in-out property <string> app-name: "Aurora";
     in-out property <string> launch: "Launch";
@@ -38,10 +44,31 @@ export global Strings {
     in-out property <string> home-browse-games: "Browse games";
     in-out property <string> home-links: "Links";
 
-    in-out property <string> greeting-morning: "Good morning";
-    in-out property <string> greeting-afternoon: "Good afternoon";
-    in-out property <string> greeting-evening: "Good evening";
-    in-out property <string> greeting-midnight: "Good midnight";
+    in-out property <[Greeting]> greetings-morning: [
+        { before: "Good morning, ", after: "", named: true },
+        { before: "Morning, ", after: "", named: true },
+        { before: "Rise and mod, ", after: "", named: true },
+        { before: "Coffee and mods?", after: "", named: false },
+        { before: "Early start, ", after: "?", named: true },
+    ];
+    in-out property <[Greeting]> greetings-afternoon: [
+        { before: "Good afternoon, ", after: "", named: true },
+        { before: "Afternoon, ", after: "", named: true },
+        { before: "Back at it, ", after: "?", named: true },
+        { before: "Afternoon tinkering?", after: "", named: false },
+    ];
+    in-out property <[Greeting]> greetings-evening: [
+        { before: "Good evening, ", after: "", named: true },
+        { before: "Evening, ", after: "", named: true },
+        { before: "Evening session?", after: "", named: false },
+        { before: "Winding down with some mods?", after: "", named: false },
+    ];
+    in-out property <[Greeting]> greetings-late: [
+        { before: "Up late, ", after: "?", named: true },
+        { before: "Still up, ", after: "?", named: true },
+        { before: "Moonlit modding?", after: "", named: false },
+        { before: "Late night session?", after: "", named: false },
+    ];
 
     in-out property <string> day-mon: "Mon";
     in-out property <string> day-tue: "Tue";

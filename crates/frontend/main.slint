@@ -1,11 +1,11 @@
 import { Theme } from "global/theme.slint";
 import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop } from "global/global.slint";
 import { Icons } from "global/icons.slint";
-import { Strings } from "global/translations.slint";
+import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
 import { Build, Changelog, Links, Session, Activity, Games } from "global/data.slint";
 import { HomePage } from "pages/home.slint";
-export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games }
+export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Strings, Greeting }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
