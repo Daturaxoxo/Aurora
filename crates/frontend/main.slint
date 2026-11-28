@@ -146,6 +146,7 @@ component LaunchButton inherits Rectangle {
 }
 
 export component MainWindow inherits Window {
+    callback minimize-window();
     callback close-window();
     callback launch();
     title: Strings.app-name;
@@ -237,7 +238,7 @@ export component MainWindow inherits Window {
                     }
                     WindowButton {
                         icon: Icons.minus;
-                        clicked => { root.minimized = true; }
+                        clicked => { root.minimize-window(); }
                     }
                     WindowButton {
                         icon: root.maximized ? Icons.minimize : Icons.maximize;

@@ -16,6 +16,7 @@ slint = { version = "1.19.1", default-features = false, features = [
     "compat-1-2",
     "renderer-femtovg",
     "unstable-fontique-012",
+    "unstable-winit-030",
 ] }
 slint-build = "1.19.1"
 open = "5"
