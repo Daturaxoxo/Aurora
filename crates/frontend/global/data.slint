@@ -106,6 +106,46 @@ export global Games {
     callback uninstall(int);
 }
 
+export enum DownloadKind {
+    mod,
+    addon,
+    script,
+    module,
+}
+
+export enum DownloadState {
+    queued,
+    downloading,
+    paused,
+    completed,
+    failed,
+}
+
+export struct Download {
+    id: string,
+    name: string,
+    author: string,
+    kind: DownloadKind,
+    thumbnail: image,
+    state: DownloadState,
+    progress: float,
+    size: string,
+    speed: string,
+    error: string,
+}
+
+export global Downloads {
+    in-out property <int> finished: 2;
+    in-out property <[Download]> items: [];
+    callback pause(int);
+    callback resume(int);
+    callback cancel(int);
+    callback retry(int);
+    callback open-folder(int);
+    callback remove(int);
+    callback clear-finished();
+}
+
 export global Build {
     in-out property <string> id;
 }

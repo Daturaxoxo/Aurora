@@ -95,3 +95,99 @@ export component PillSwitch inherits Rectangle {
         clicked => { root.selection-changed(1); }
     }
 }
+
+export component ActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> danger;
+    callback clicked();
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    height: 32px;
+    border-radius: 8px;
+    background: root.primary
+        ? (touch.pressed ? Theme.accent-pressed : touch.has-hover ? Theme.accent-hover : Theme.accent)
+        : (touch.pressed ? Theme.pressed : touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover);
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        padding-left: root.text == "" ? 9px : 12px;
+        padding-right: root.text == "" ? 9px : 12px;
+        spacing: 7px;
+
+        if root.icon.width > 0: Rectangle {
+            width: 14px;
+            Image {
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 14px;
+                height: 14px;
+                source: root.icon;
+                colorize: root.primary ? Theme.text-on-accent
+                    : root.danger && touch.has-hover ? Theme.danger
+                    : touch.has-hover ? Theme.primary-text
+                    : Theme.secondary-text;
+                animate colorize { duration: Motion.hover; }
+            }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.primary ? Theme.text-on-accent
+                : root.danger && touch.has-hover ? Theme.danger
+                : touch.has-hover ? Theme.primary-text
+                : Theme.secondary-text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+    }
+}
+
+export component ProgressBar inherits Rectangle {
+    in property <float> value;
+    in property <color> tint: Theme.accent-strong;
+
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.hover;
+
+    Rectangle {
+        x: 0;
+        width: round(parent.width * clamp(root.value, 0, 1) / 1phx) * 1phx;
+        border-radius: parent.border-radius;
+        background: root.tint;
+        animate width { duration: Motion.hover; }
+        animate background { duration: Motion.toggle; }
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tint;
+
+    width: ceil(label.preferred-width / 1phx) * 1phx + 18px;
+    height: 20px;
+    border-radius: 6px;
+    background: root.tint.with-alpha(0.14);
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.35);
+
+    label := Text {
+        x: 8px;
+        height: parent.height;
+        text: root.text.to-uppercase();
+        color: root.tint;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+        vertical-alignment: center;
+    }
+}

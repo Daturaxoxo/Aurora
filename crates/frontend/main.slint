@@ -3,11 +3,12 @@ import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop } from "gl
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { Build, Changelog, Links, Session, Activity, Games, Game, GameState } from "global/data.slint";
+import { Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState } from "global/data.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
 import { GamesPage } from "pages/games.slint";
-export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Strings, Greeting }
+import { DownloadsPage } from "pages/downloads.slint";
+export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -432,6 +433,7 @@ export component MainWindow inherits Window {
                     if Navigation.current == Page.home: HomePage { }
                     if Navigation.current == Page.changelog: ChangelogPage { }
                     if Navigation.current == Page.games: GamesPage { }
+                    if Navigation.current == Page.downloads: DownloadsPage { }
                 }
             }
         }
