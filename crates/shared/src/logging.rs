@@ -180,7 +180,8 @@ impl Logger {
         let startup_timestamp = ZonedDateTime::now()
             .with_time_zone(TimeZone::UTC)
             .timestamp()
-            .to_string();
+            .to_string()
+            .replace(":", "-");
         let log_file_path = log_dir()
             .join(format!("aurora-{startup_timestamp}.log"))
             .display()
@@ -244,7 +245,8 @@ impl Log for Logger {
         let timestamp = ZonedDateTime::now()
             .with_time_zone(TimeZone::UTC)
             .timestamp()
-            .to_string();
+            .to_string()
+            .replace(":", "-");
         buffer_record(&timestamp, record);
 
         let level = record.level();
