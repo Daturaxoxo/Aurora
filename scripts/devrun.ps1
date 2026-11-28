@@ -3,10 +3,10 @@ if ($LASTEXITCODE -eq 0) {
     $exePath = ".\target\debug\aurora.exe"
 
     if (Get-Command gsudo -ErrorAction SilentlyContinue) {
-        gsudo $exePath
+        gsudo $exePath @args
     } elseif (Get-Command sudo -ErrorAction SilentlyContinue) {
-        sudo $exePath
+        sudo $exePath @args
     } else {
-        Start-Process $exePath -Verb RunAs
+        Start-Process $exePath -Verb RunAs -ArgumentList $args
     }
 }
