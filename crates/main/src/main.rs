@@ -13,15 +13,27 @@ mod library {
 use handlers::pages::home;
 use handlers::{fonts, links, window};
 use library::effects;
+use log::*;
+use shared::logging::Logger;
 
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
-    println!("Aurora build: {}", env!("AURORA_BUILD_ID"));
+    Logger::init().unwrap_or_else(|e| {
+        panic!("Logger failed to initialize: {e}");
+    });
+
+    std::panic::set_hook(Box::new(|info| {
+        error!("PANIC: {info}");
+    }));
+
+    info!("Aurora build: {}", env!("AURORA_BUILD_ID"));
     fonts::register_cjk_fallbacks();
     let main_window = MainWindow::new()?;
     let _home = home::register(&main_window);
-    main_window.global::<Build>().set_id(env!("AURORA_BUILD_ID").into());
+    main_window
+        .global::<Build>()
+        .set_id(env!("AURORA_BUILD_ID").into());
 
     window::register(&main_window);
     links::register(&main_window);
