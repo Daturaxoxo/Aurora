@@ -19,3 +19,6 @@ rustflags = [
     "-Z",
     "next-solver=coherence",
 ]
+
+[profile.dev.package."*"]
+debug = "line-tables-only"
