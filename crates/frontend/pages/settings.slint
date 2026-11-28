@@ -1,0 +1,48 @@
+import { Theme } from "../global/theme.slint";
+import { Motion } from "../global/global.slint";
+import { Strings } from "../global/translations.slint";
+import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { Toggle } from "../library/controls.slint";
+
+export component SettingsPage inherits Rectangle {
+    in property <bool> shown;
+    property <length> margin: 16px;
+    property <length> top: 58px;
+
+    Text {
+        x: root.margin + 4px;
+        y: 16px;
+        height: 34px;
+        text: Strings.nav-settings;
+        color: Theme.primary-text;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    Reveal {
+        x: root.margin;
+        y: root.top;
+        width: 360px;
+        height: 64px;
+        shown: root.shown;
+        delay: 60ms;
+
+        FrostedPanel {
+            border-radius: 12px;
+
+            HorizontalLayout {
+                padding: 22px;
+                spacing: 24px;
+                alignment: start;
+
+                Toggle { }
+                Toggle { checked: true; }
+                Toggle { enabled: false; }
+                Toggle { checked: true; enabled: false; }
+            }
+        }
+    }
+}

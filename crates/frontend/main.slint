@@ -8,6 +8,7 @@ import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
 import { GamesPage } from "pages/games.slint";
 import { DownloadsPage } from "pages/downloads.slint";
+import { SettingsPage } from "pages/settings.slint";
 import { Tooltip } from "library/overlays.slint";
 export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting }
 
@@ -510,6 +511,10 @@ export component MainWindow inherits Window {
                     downloads-page := PageSlot {
                         active: Navigation.current == Page.downloads;
                         DownloadsPage { shown: downloads-page.shown; }
+                    }
+                    settings-page := PageSlot {
+                        active: Navigation.current == Page.settings;
+                        SettingsPage { shown: settings-page.shown; }
                     }
                 }
             }

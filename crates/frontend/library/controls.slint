@@ -191,3 +191,67 @@ export component Badge inherits Rectangle {
         vertical-alignment: center;
     }
 }
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    property <length> inset: 2px;
+    property <length> knob: 16px;
+    property <bool> hovered: touch.has-hover && root.enabled;
+    property <bool> held: touch.pressed && root.enabled;
+    property <bool> squeezed;
+
+    changed held => {
+        if !root.held { root.squeezed = false; }
+    }
+
+    Timer {
+        interval: Motion.squeeze-delay;
+        running: root.held && !root.squeezed;
+        triggered => { root.squeezed = true; }
+    }
+
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.checked
+        ? (root.hovered ? Theme.toggle-on.brighter(0.1) : Theme.toggle-on)
+        : (root.held ? Theme.pressed : root.hovered ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover);
+    animate background { duration: Motion.toggle; easing: ease-out-quart; }
+    animate opacity { duration: Motion.hover; }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.glass-border;
+        opacity: root.checked ? 0 : 1;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    Rectangle {
+        property <length> target: root.knob + (root.squeezed ? 4px : 0px);
+
+        width: self.target;
+        height: root.knob;
+        x: root.checked ? root.width - root.inset - self.target : root.inset;
+        y: root.inset;
+        border-radius: root.knob / 2;
+        background: root.checked ? Theme.toggle-knob
+            : root.hovered ? Theme.primary-text
+            : Theme.secondary-text;
+        animate x, width { duration: Motion.toggle; easing: ease-out-quart; }
+        animate background { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+}
