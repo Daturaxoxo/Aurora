@@ -1,15 +1,5 @@
-mod handlers {
-    pub mod fonts;
-    pub mod links;
-    pub mod pages {
-        pub mod games;
-        pub mod home;
-    }
-    pub mod window;
-}
-mod library {
-    pub mod effects;
-}
+mod handlers;
+mod library;
 
 use handlers::pages::{games, home};
 use handlers::{fonts, links, window};
