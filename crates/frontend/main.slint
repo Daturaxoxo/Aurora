@@ -3,11 +3,13 @@ import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop } from "gl
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { Build, Changelog, Links, Session, Activity, Games, Game, GameState } from "global/data.slint";
+import { Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState } from "global/data.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
 import { GamesPage } from "pages/games.slint";
-export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Strings, Greeting }
+import { DownloadsPage } from "pages/downloads.slint";
+import { Tooltip } from "library/overlays.slint";
+export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -28,6 +30,16 @@ component SectionLabel inherits Rectangle {
     }
 }
 
+global SidebarTip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <bool> shown;
+    in-out property <bool> warm;
+    in-out property <int> owner;
+    in-out property <int> next-owner: 1;
+}
+
 component NavItem inherits Rectangle {
     in property <image> icon;
     in property <string> text;
@@ -35,6 +47,43 @@ component NavItem inherits Rectangle {
     in property <bool> compact;
     in property <angle> icon-rotation: 0deg;
     callback clicked();
+
+    property <int> id;
+    property <bool> hovered: touch.has-hover && !touch.pressed && root.compact;
+
+    init => {
+        root.id = SidebarTip.next-owner;
+        SidebarTip.next-owner += 1;
+    }
+
+    function show-tip() {
+        SidebarTip.text = root.text;
+        SidebarTip.x = round((root.absolute-position.x + root.width + 8px) / 1phx) * 1phx;
+        SidebarTip.y = round((root.absolute-position.y + (root.height - 26px) / 2) / 1phx) * 1phx;
+        SidebarTip.owner = root.id;
+        SidebarTip.shown = true;
+        SidebarTip.warm = true;
+    }
+
+    changed hovered => {
+        if root.hovered && SidebarTip.warm {
+            root.show-tip();
+        } else if !root.hovered && SidebarTip.owner == root.id {
+            SidebarTip.shown = false;
+        }
+    }
+
+    changed text => {
+        if SidebarTip.shown && SidebarTip.owner == root.id {
+            SidebarTip.text = root.text;
+        }
+    }
+
+    Timer {
+        interval: Motion.tooltip-delay;
+        running: root.hovered && !(SidebarTip.shown && SidebarTip.owner == root.id);
+        triggered => { root.show-tip(); }
+    }
 
     height: 36px;
     border-radius: 8px;
@@ -77,6 +126,23 @@ component NavItem inherits Rectangle {
         animate color { duration: Motion.hover; }
         animate opacity { duration: Motion.toggle; }
     }
+}
+
+component PageSlot inherits Rectangle {
+    in property <bool> active;
+    out property <bool> shown;
+
+    init => { root.shown = root.active; }
+    changed active => { root.shown = root.active; }
+
+    opacity: root.shown ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity {
+        duration: root.shown ? Motion.toggle : Motion.hover;
+        easing: ease-out-quart;
+    }
+
+    @children
 }
 
 component WindowButton inherits Rectangle {
@@ -429,12 +495,38 @@ export component MainWindow inherits Window {
                         border-color: Theme.glass-border;
                     }
 
-                    if Navigation.current == Page.home: HomePage { }
-                    if Navigation.current == Page.changelog: ChangelogPage { }
-                    if Navigation.current == Page.games: GamesPage { }
+                    home-page := PageSlot {
+                        active: Navigation.current == Page.home;
+                        HomePage { shown: home-page.shown; }
+                    }
+                    changelog-page := PageSlot {
+                        active: Navigation.current == Page.changelog;
+                        ChangelogPage { shown: changelog-page.shown; }
+                    }
+                    games-page := PageSlot {
+                        active: Navigation.current == Page.games;
+                        GamesPage { shown: games-page.shown; }
+                    }
+                    downloads-page := PageSlot {
+                        active: Navigation.current == Page.downloads;
+                        DownloadsPage { shown: downloads-page.shown; }
+                    }
                 }
             }
         }
+    }
+
+    Timer {
+        interval: Motion.tooltip-grace;
+        running: SidebarTip.warm && !SidebarTip.shown;
+        triggered => { SidebarTip.warm = false; }
+    }
+
+    Tooltip {
+        x: SidebarTip.x;
+        y: SidebarTip.y;
+        text: SidebarTip.text;
+        shown: SidebarTip.shown && Preferences.sidebar-compact;
     }
 
     Rectangle {

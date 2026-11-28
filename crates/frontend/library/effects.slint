@@ -54,12 +54,19 @@ export component Reveal inherits Rectangle {
     min-height: content.min-height;
     preferred-height: content.preferred-height;
 
+    property <length> offset: root.shown ? 0px : root.rise;
+    animate offset {
+        duration: root.shown ? Motion.toggle : Motion.hover;
+        easing: ease-out-quart;
+        delay: root.shown ? root.delay : 0ms;
+    }
+
     content := VerticalLayout {
-        y: root.shown ? 0px : root.rise;
+        y: round(root.offset / 1phx) * 1phx;
         width: root.width;
         height: root.height;
         opacity: root.shown ? 1 : 0;
-        animate y, opacity {
+        animate opacity {
             duration: root.shown ? Motion.toggle : Motion.hover;
             easing: ease-out-quart;
             delay: root.shown ? root.delay : 0ms;

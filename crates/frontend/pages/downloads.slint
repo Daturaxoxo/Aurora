@@ -1,0 +1,356 @@
+import { Theme } from "../global/theme.slint";
+import { Motion } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Navigation, Page } from "../global/navigation.slint";
+import { Downloads, Download, DownloadKind, DownloadState } from "../global/data.slint";
+import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { ActionButton, ProgressBar, Badge } from "../library/controls.slint";
+
+global States {
+    public pure function color(state: DownloadState) -> color {
+        if state == DownloadState.downloading { return Theme.accent-strong; }
+        if state == DownloadState.paused { return Theme.warning; }
+        if state == DownloadState.completed { return Theme.success; }
+        if state == DownloadState.failed { return Theme.danger; }
+        return Theme.tertiary-text;
+    }
+
+    public pure function label(state: DownloadState) -> string {
+        if state == DownloadState.downloading { return Strings.downloads-downloading; }
+        if state == DownloadState.paused { return Strings.downloads-paused; }
+        if state == DownloadState.completed { return Strings.downloads-completed; }
+        if state == DownloadState.failed { return Strings.downloads-failed; }
+        return Strings.downloads-queued;
+    }
+
+    public pure function active(state: DownloadState) -> bool {
+        return state == DownloadState.downloading || state == DownloadState.paused || state == DownloadState.queued;
+    }
+}
+
+global Kinds {
+    public pure function label(kind: DownloadKind) -> string {
+        if kind == DownloadKind.addon { return Strings.downloads-kind-addon; }
+        if kind == DownloadKind.script { return Strings.downloads-kind-script; }
+        if kind == DownloadKind.module { return Strings.downloads-kind-module; }
+        return Strings.downloads-kind-mod;
+    }
+
+    public pure function icon(kind: DownloadKind) -> image {
+        if kind == DownloadKind.addon { return Icons.sidebar-addons; }
+        if kind == DownloadKind.script { return Icons.sidebar-lua; }
+        if kind == DownloadKind.module { return Icons.sidebar-modules; }
+        return Icons.sidebar-mod-manager;
+    }
+
+    public pure function page(kind: DownloadKind) -> Page {
+        if kind == DownloadKind.addon { return Page.addons; }
+        if kind == DownloadKind.script { return Page.lua-scripting; }
+        if kind == DownloadKind.module { return Page.third-party-modules; }
+        return Page.mod-manager;
+    }
+
+    public pure function page-name(kind: DownloadKind) -> string {
+        if kind == DownloadKind.addon { return Strings.nav-addons; }
+        if kind == DownloadKind.script { return Strings.nav-lua-scripting; }
+        if kind == DownloadKind.module { return Strings.nav-third-party-modules; }
+        return Strings.nav-mod-manager;
+    }
+}
+
+component Thumbnail inherits Rectangle {
+    in property <Download> item;
+
+    width: 64px;
+    height: 64px;
+    border-radius: 8px;
+    background: Theme.hover;
+    clip: true;
+
+    if root.item.thumbnail.width > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.item.thumbnail;
+        image-fit: cover;
+    }
+    if root.item.thumbnail.width == 0: Image {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: 24px;
+        height: 24px;
+        source: Kinds.icon(root.item.kind);
+        colorize: Theme.tertiary-text;
+    }
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: 1px;
+        border-color: Theme.border-bottom;
+    }
+}
+
+component DownloadCard inherits Rectangle {
+    in property <Download> item;
+    in property <int> index;
+
+    property <length> gap: 8px;
+    property <bool> leaving;
+    property <int> percent: round(clamp(root.item.progress, 0, 1) * 100);
+
+    height: root.leaving ? 0px : card.height + root.gap;
+    clip: true;
+    animate height { duration: Motion.toggle; easing: ease-out-quart; }
+
+    function leave() {
+        root.leaving = true;
+    }
+
+    Timer {
+        interval: Motion.toggle;
+        running: root.leaving;
+        triggered => {
+            root.leaving = false;
+            Downloads.remove(root.index);
+        }
+    }
+
+    card := FrostedPanel {
+        y: 0;
+        height: body.preferred-height;
+        border-radius: 12px;
+        opacity: root.leaving ? 0 : 1;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+        body := HorizontalLayout {
+            padding: 14px;
+            spacing: 14px;
+
+            VerticalLayout {
+                alignment: start;
+                Thumbnail { item: root.item; }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    padding-bottom: 2px;
+
+                    Badge {
+                        text: States.label(root.item.state);
+                        tint: States.color(root.item.state);
+                        animate background, border-color { duration: Motion.toggle; }
+                    }
+                    Badge {
+                        text: Kinds.label(root.item.kind);
+                        tint: Theme.secondary-text;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: root.item.size;
+                        color: Theme.primary-text;
+                        font-size: 13px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.item.name;
+                        color: Theme.primary-text;
+                        font-size: 15px;
+                        font-weight: 600;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.item.state == DownloadState.downloading && root.item.speed != ""
+                            ? root.item.speed + " · " + root.percent + "%"
+                            : root.percent + "%";
+                        color: root.item.state == DownloadState.downloading ? Theme.accent-strong : Theme.tertiary-text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: root.item.state == DownloadState.failed && root.item.error != ""
+                        ? root.item.error
+                        : Strings.downloads-by + " " + root.item.author;
+                    color: root.item.state == DownloadState.failed ? Theme.danger : Theme.secondary-text;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+
+                HorizontalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 6px;
+
+                    ProgressBar {
+                        value: root.item.progress;
+                        tint: States.color(root.item.state);
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+
+                    if root.item.state == DownloadState.downloading: ActionButton {
+                        icon: Icons.shared-pause;
+                        text: Strings.downloads-pause;
+                        clicked => { Downloads.pause(root.index); }
+                    }
+                    if root.item.state == DownloadState.paused: ActionButton {
+                        primary: true;
+                        icon: Icons.play;
+                        text: Strings.downloads-resume;
+                        clicked => { Downloads.resume(root.index); }
+                    }
+                    if States.active(root.item.state): ActionButton {
+                        icon: Icons.close;
+                        text: Strings.downloads-cancel;
+                        danger: true;
+                        clicked => { Downloads.cancel(root.index); }
+                    }
+                    if root.item.state == DownloadState.failed: ActionButton {
+                        primary: true;
+                        icon: Icons.shared-retry;
+                        text: Strings.downloads-retry;
+                        clicked => { Downloads.retry(root.index); }
+                    }
+                    if root.item.state == DownloadState.completed: ActionButton {
+                        icon: Kinds.icon(root.item.kind);
+                        text: Strings.downloads-show-in + " " + Kinds.page-name(root.item.kind);
+                        clicked => { Navigation.current = Kinds.page(root.item.kind); }
+                    }
+                    if root.item.state == DownloadState.completed: ActionButton {
+                        icon: Icons.shared-folder;
+                        text: Strings.downloads-open-folder;
+                        clicked => { Downloads.open-folder(root.index); }
+                    }
+                    if !States.active(root.item.state): ActionButton {
+                        icon: Icons.shared-delete;
+                        danger: true;
+                        clicked => { root.leave(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component EmptyState inherits FrostedPanel {
+    width: min(ceil(body.preferred-width / 1phx) * 1phx, 520px);
+    height: ceil(body.preferred-height / 1phx) * 1phx;
+    border-radius: 12px;
+
+    body := VerticalLayout {
+        padding: 28px;
+        padding-left: 36px;
+        padding-right: 36px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                width: 28px;
+                height: 28px;
+                source: Icons.sidebar-downloads;
+                colorize: Theme.tertiary-text;
+            }
+        }
+        Text {
+            text: Strings.downloads-empty;
+            color: Theme.primary-text;
+            font-size: 16px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: Strings.downloads-empty-hint;
+            color: Theme.secondary-text;
+            font-size: 13px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component DownloadsPage inherits Rectangle {
+    in property <bool> shown;
+    property <length> margin: 16px;
+    property <length> top: 58px;
+
+    Text {
+        x: root.margin + 4px;
+        y: 16px;
+        height: 34px;
+        text: Strings.downloads-title;
+        color: Theme.primary-text;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    clear := ActionButton {
+        x: root.width - root.margin - self.width;
+        y: 17px;
+        icon: Icons.shared-delete;
+        text: Strings.downloads-clear-finished;
+        opacity: root.shown && Downloads.finished > 0 ? 1 : 0;
+        visible: Downloads.finished > 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+        clicked => { Downloads.clear-finished(); }
+    }
+
+    if Downloads.items.length == 0: Reveal {
+        y: root.top;
+        height: root.height - root.top * 2;
+        shown: root.shown;
+        delay: 60ms;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+                EmptyState { }
+            }
+        }
+    }
+
+    list := Flickable {
+        x: root.margin;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: root.height - root.top;
+        content-height: column.preferred-height;
+
+        column := VerticalLayout {
+            width: list.width;
+            padding-bottom: root.margin;
+            alignment: start;
+
+            Reveal {
+                shown: root.shown;
+                delay: 60ms;
+
+                VerticalLayout {
+                    for item[index] in Downloads.items: DownloadCard {
+                        item: item;
+                        index: index;
+                    }
+                }
+            }
+        }
+    }
+}
