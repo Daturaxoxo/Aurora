@@ -1,0 +1,515 @@
+import { Theme } from "../global/theme.slint";
+import { Motion } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Changelog, Links, Release, Section, Change, ChangeKind } from "../global/data.slint";
+import { Navigation, Page } from "../global/navigation.slint";
+import { FrostedPanel, Reveal } from "../library/effects.slint";
+
+global Kinds {
+    public pure function color(kind: ChangeKind) -> color {
+        if kind == ChangeKind.added { return Theme.success; }
+        if kind == ChangeKind.improved { return Theme.accent-strong; }
+        if kind == ChangeKind.fixed { return Theme.warning; }
+        if kind == ChangeKind.overhaul { return Theme.overhaul; }
+        if kind == ChangeKind.adjustment { return Theme.adjustment; }
+        return Theme.danger;
+    }
+
+    public pure function label(kind: ChangeKind) -> string {
+        if kind == ChangeKind.added { return Strings.change-added; }
+        if kind == ChangeKind.improved { return Strings.change-improved; }
+        if kind == ChangeKind.fixed { return Strings.change-fixed; }
+        if kind == ChangeKind.overhaul { return Strings.change-overhaul; }
+        if kind == ChangeKind.adjustment { return Strings.change-adjustment; }
+        return Strings.change-removed;
+    }
+
+    public pure function icon(kind: ChangeKind) -> image {
+        if kind == ChangeKind.added { return Icons.changelog-added; }
+        if kind == ChangeKind.improved { return Icons.changelog-improved; }
+        if kind == ChangeKind.fixed { return Icons.changelog-fixed; }
+        if kind == ChangeKind.overhaul { return Icons.changelog-overhaul; }
+        if kind == ChangeKind.adjustment { return Icons.changelog-adjustment; }
+        return Icons.changelog-removed;
+    }
+}
+
+component LatestBadge inherits Rectangle {
+    width: ceil(label.preferred-width / 1phx) * 1phx + 18px;
+    height: 20px;
+    border-radius: 6px;
+    background: Theme.success.with-alpha(0.14);
+    border-width: 1px;
+    border-color: Theme.success.with-alpha(0.35);
+
+    label := Text {
+        x: 8px;
+        height: parent.height;
+        text: Strings.changelog-latest.to-uppercase();
+        color: Theme.success;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+        vertical-alignment: center;
+    }
+}
+
+component MixBar inherits HorizontalLayout {
+    in property <[Section]> sections;
+    in property <length> thickness: 4px;
+
+    height: root.thickness;
+    spacing: 3px;
+
+    for section in root.sections: Rectangle {
+        horizontal-stretch: section.changes.length;
+        min-width: 2px;
+        border-radius: root.thickness / 2;
+        background: Kinds.color(section.kind);
+    }
+}
+
+component BackButton inherits Rectangle {
+    callback clicked();
+
+    width: ceil(label.preferred-width / 1phx) * 1phx + 44px;
+    height: 32px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        x: 10px + (touch.has-hover ? -2px : 0px);
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: 14px;
+        height: 14px;
+        source: Icons.shared-arrow;
+        transform-rotation: 180deg;
+        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        animate x, colorize { duration: Motion.hover; }
+    }
+    label := Text {
+        x: 30px;
+        height: parent.height;
+        text: Strings.changelog-back;
+        color: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        font-size: 12px;
+        font-weight: 500;
+        vertical-alignment: center;
+        animate color { duration: Motion.hover; }
+    }
+}
+
+component VersionItem inherits Rectangle {
+    in property <Release> release;
+    in property <bool> selected;
+    in property <bool> latest;
+    callback clicked();
+
+    height: column.preferred-height;
+    border-radius: 8px;
+    background: root.selected ? Theme.hover : touch.has-hover ? Theme.hover.transparentize(0.5) : transparent;
+    border-width: 1px;
+    border-color: root.selected ? Theme.glass-border : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    column := VerticalLayout {
+        padding: 10px;
+        spacing: 2px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: "v" + root.release.version;
+                color: root.selected ? Theme.primary-text : Theme.secondary-text;
+                font-size: root.selected ? 18px : 15px;
+                font-weight: root.selected ? 700 : 500;
+                vertical-alignment: center;
+            }
+            if root.latest: VerticalLayout {
+                alignment: center;
+                LatestBadge { }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Text {
+            text: root.release.stamp.to-uppercase();
+            color: Theme.tertiary-text;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.4px;
+        }
+        VerticalLayout {
+            padding-top: 8px;
+            opacity: root.selected ? 1 : 0.55;
+            animate opacity { duration: Motion.hover; }
+
+            MixBar { sections: root.release.sections; }
+        }
+    }
+}
+
+component ReleaseHeader inherits Rectangle {
+    in property <Release> release;
+    in property <bool> latest;
+
+    height: column.preferred-height;
+
+    column := VerticalLayout {
+        spacing: 0px;
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                text: "v" + root.release.version;
+                color: Theme.primary-text;
+                font-size: 30px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            if root.latest: VerticalLayout {
+                alignment: center;
+                LatestBadge { }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: root.release.stamp.to-uppercase();
+                color: Theme.secondary-text;
+                font-size: 15px;
+                font-weight: 700;
+                letter-spacing: 0.5px;
+                vertical-alignment: center;
+            }
+        }
+        if root.release.summary != "": VerticalLayout {
+            padding-top: 12px;
+            Text {
+                text: root.release.summary;
+                color: Theme.primary-text.with-alpha(0.85);
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            padding-top: 16px;
+            MixBar {
+                sections: root.release.sections;
+                thickness: 5px;
+            }
+        }
+    }
+}
+
+component HighlightCard inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in property <string> url;
+
+    height: row.preferred-height;
+    border-radius: 10px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Links.open(root.url); }
+    }
+
+    row := HorizontalLayout {
+        padding: 14px;
+        padding-left: 16px;
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+
+            Text {
+                text: root.title;
+                color: Theme.primary-text;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            Text {
+                text: root.text;
+                color: Theme.secondary-text;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle {
+            width: 18px;
+            Image {
+                x: touch.has-hover ? 2px : 0px;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 16px;
+                height: 16px;
+                source: Icons.shared-arrow;
+                colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                animate x, colorize { duration: Motion.hover; }
+            }
+        }
+    }
+}
+
+component ChangeLine inherits VerticalLayout {
+    in property <Change> change;
+    in property <bool> first;
+
+    spacing: 0px;
+
+    if !root.first: Rectangle {
+        height: 1px;
+        background: Theme.border-bottom;
+    }
+    VerticalLayout {
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 4px;
+
+        Text {
+            text: root.change.text;
+            color: Theme.primary-text;
+            font-size: 14px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+        if root.change.details != "": Text {
+            text: root.change.details;
+            color: Theme.secondary-text;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component ShowMoreButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> expanded;
+    callback clicked();
+
+    width: ceil(label.preferred-width / 1phx) * 1phx + 48px;
+    height: 30px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.border-top : Theme.glass-border;
+    animate background, border-color { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        x: 12px;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: 14px;
+        height: 14px;
+        source: Icons.shared-arrow;
+        transform-rotation: root.expanded ? -90deg : 90deg;
+        colorize: Theme.primary-text;
+        animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+    label := Text {
+        x: 34px;
+        height: parent.height;
+        text: root.text;
+        color: Theme.primary-text;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+component SectionBlock inherits VerticalLayout {
+    in property <Section> section;
+    property <bool> expanded;
+    property <int> limit: 6;
+    property <int> count: root.section.changes.length;
+
+    padding-top: 26px;
+    spacing: 0px;
+
+    HorizontalLayout {
+        height: 24px;
+        spacing: 8px;
+
+        Rectangle {
+            width: 16px;
+            Image {
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 16px;
+                height: 16px;
+                source: Kinds.icon(root.section.kind);
+                colorize: Kinds.color(root.section.kind);
+            }
+        }
+        Text {
+            text: Kinds.label(root.section.kind);
+            color: Theme.primary-text;
+            font-size: 15px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.count;
+            color: Kinds.color(root.section.kind);
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+
+    VerticalLayout {
+        padding-top: 4px;
+        padding-left: 24px;
+
+        for index in (root.expanded ? root.count : min(root.limit, root.count)): ChangeLine {
+            change: root.section.changes[index];
+            first: index == 0;
+        }
+    }
+
+    if root.count > root.limit: HorizontalLayout {
+        padding-top: 8px;
+        padding-left: 24px;
+        alignment: start;
+
+        ShowMoreButton {
+            expanded: root.expanded;
+            text: root.expanded ? Strings.changelog-less
+                : Strings.changelog-show + " " + (root.count - root.limit) + " " + Strings.changelog-more;
+            clicked => { root.expanded = !root.expanded; }
+        }
+    }
+}
+
+export component ChangelogPage inherits Rectangle {
+    property <bool> shown;
+    property <int> selected: Navigation.changelog-release;
+    property <Release> release: Changelog.releases[root.selected];
+    property <length> margin: 16px;
+    property <length> top: 66px;
+    property <length> list-width: 220px;
+
+    init => { root.shown = true; }
+    changed selected => { detail.content-y = 0; }
+
+    HorizontalLayout {
+        x: root.margin;
+        y: 16px;
+        width: root.width - root.margin * 2;
+        height: 34px;
+        spacing: 12px;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+        VerticalLayout {
+            alignment: center;
+            BackButton {
+                clicked => { Navigation.current = Page.home; }
+            }
+        }
+        Text {
+            text: Strings.changelog-title;
+            color: Theme.primary-text;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+
+    Reveal {
+        x: root.margin;
+        y: root.top;
+        width: root.list-width;
+        height: root.height - root.top - root.margin;
+        shown: root.shown;
+        delay: 60ms;
+
+        FrostedPanel {
+            border-radius: 12px;
+
+            Flickable {
+                content-height: versions.preferred-height;
+
+                versions := VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    alignment: start;
+
+                    for release[index] in Changelog.releases: VersionItem {
+                        release: release;
+                        latest: index == 0;
+                        selected: index == root.selected;
+                        clicked => { Navigation.changelog-release = index; }
+                    }
+                }
+            }
+        }
+    }
+
+    Reveal {
+        x: root.margin + root.list-width + 12px;
+        y: root.top;
+        width: root.width - root.margin * 2 - root.list-width - 12px;
+        height: root.height - root.top - root.margin;
+        shown: root.shown;
+        delay: 110ms;
+
+        FrostedPanel {
+            border-radius: 12px;
+
+            detail := Flickable {
+                content-width: detail.width;
+                content-height: content.preferred-height;
+
+                content := VerticalLayout {
+                    x: 0;
+                    width: detail.width;
+                    padding: 28px;
+                    padding-top: 24px;
+                    padding-bottom: 32px;
+                    spacing: 0px;
+                    alignment: start;
+
+                    ReleaseHeader {
+                        release: root.release;
+                        latest: root.selected == 0;
+                    }
+                    if root.release.highlight.title != "": VerticalLayout {
+                        padding-top: 14px;
+                        HighlightCard {
+                            title: root.release.highlight.title;
+                            text: root.release.highlight.text;
+                            url: root.release.highlight.url;
+                        }
+                    }
+                    for section in root.release.sections: SectionBlock {
+                        section: section;
+                    }
+                }
+            }
+        }
+    }
+}
