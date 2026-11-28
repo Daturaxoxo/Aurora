@@ -404,14 +404,13 @@ component SectionBlock inherits VerticalLayout {
 }
 
 export component ChangelogPage inherits Rectangle {
-    property <bool> shown;
+    in property <bool> shown;
     property <int> selected: Navigation.changelog-release;
     property <Release> release: Changelog.releases[root.selected];
     property <length> margin: 16px;
     property <length> top: 66px;
     property <length> list-width: 220px;
 
-    init => { root.shown = true; }
     changed selected => { detail.content-y = 0; }
 
     HorizontalLayout {

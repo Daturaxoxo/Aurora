@@ -285,11 +285,9 @@ component EmptyState inherits FrostedPanel {
 }
 
 export component DownloadsPage inherits Rectangle {
-    property <bool> shown;
+    in property <bool> shown;
     property <length> margin: 16px;
     property <length> top: 58px;
-
-    init => { root.shown = true; }
 
     Text {
         x: root.margin + 4px;

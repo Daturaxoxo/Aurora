@@ -80,6 +80,23 @@ component NavItem inherits Rectangle {
     }
 }
 
+component PageSlot inherits Rectangle {
+    in property <bool> active;
+    out property <bool> shown;
+
+    init => { root.shown = root.active; }
+    changed active => { root.shown = root.active; }
+
+    opacity: root.shown ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity {
+        duration: root.shown ? Motion.toggle : Motion.hover;
+        easing: ease-out-quart;
+    }
+
+    @children
+}
+
 component WindowButton inherits Rectangle {
     in property <image> icon;
     in property <bool> is-close;
@@ -430,10 +447,22 @@ export component MainWindow inherits Window {
                         border-color: Theme.glass-border;
                     }
 
-                    if Navigation.current == Page.home: HomePage { }
-                    if Navigation.current == Page.changelog: ChangelogPage { }
-                    if Navigation.current == Page.games: GamesPage { }
-                    if Navigation.current == Page.downloads: DownloadsPage { }
+                    home-page := PageSlot {
+                        active: Navigation.current == Page.home;
+                        HomePage { shown: home-page.shown; }
+                    }
+                    changelog-page := PageSlot {
+                        active: Navigation.current == Page.changelog;
+                        ChangelogPage { shown: changelog-page.shown; }
+                    }
+                    games-page := PageSlot {
+                        active: Navigation.current == Page.games;
+                        GamesPage { shown: games-page.shown; }
+                    }
+                    downloads-page := PageSlot {
+                        active: Navigation.current == Page.downloads;
+                        DownloadsPage { shown: downloads-page.shown; }
+                    }
                 }
             }
         }

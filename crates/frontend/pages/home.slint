@@ -278,7 +278,6 @@ struct LinkItem {
     url: string,
 }
 
-
 component Banner inherits Rectangle {
     in property <bool> running;
     property <length> drift-range: 160px;
@@ -845,7 +844,7 @@ component LinksPanel inherits FrostedPanel {
 }
 
 export component HomePage inherits Rectangle {
-    property <bool> shown;
+    in property <bool> shown;
     property <bool> spacious: Preferences.home-layout == HomeLayout.spacious;
     property <bool> spacious-shown: root.shown && root.spacious;
     property <bool> compact-shown: root.shown && !root.spacious;
@@ -855,8 +854,6 @@ export component HomePage inherits Rectangle {
     property <length> rise: 12px;
     property <length> gap: 8px;
     property <duration> enter-delay: 140ms;
-
-    init => { root.shown = true; }
 
     Rectangle {
         background: Theme.shadow.with-alpha(root.compact-shown ? 0.3 : 0);
