@@ -400,14 +400,16 @@ export component SettingRow inherits Rectangle {
     property <length> natural: root.pad-y * 2 + root.top-height + root.info-gap + info-box.height;
     property <bool> hovered: touch.has-hover && root.enabled;
 
-    height: root.shown ? root.natural : 0px;
+    property <length> shown-height: root.shown ? root.natural : 0px;
+    animate shown-height { duration: Motion.toggle; easing: ease-out-quart; }
+
+    height: root.shown-height;
     clip: true;
-    opacity: !root.shown ? 0 : root.enabled ? 1 : 0.4;
-    animate height { duration: Motion.toggle; easing: ease-out-quart; }
-    animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
 
     touch := TouchArea {
         enabled: root.enabled;
+        opacity: !root.shown ? 0 : root.enabled ? 1 : 0.4;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
         mouse-cursor: root.clickable && root.enabled ? pointer : default;
         clicked => {
             if root.clickable { root.clicked(); }

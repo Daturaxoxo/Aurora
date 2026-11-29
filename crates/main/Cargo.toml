@@ -11,6 +11,4 @@ rfd = { workspace = true }
 jiff = { workspace = true }
 log = { workspace = true }
 shared = { path = "../shared/" }
-
-[build-dependencies]
-slint-build = { workspace = true }
+ui = { path = "../ui/" }

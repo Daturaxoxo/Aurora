@@ -1,0 +1,10 @@
+[package]
+name = "ui"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+slint = { workspace = true }
+
+[build-dependencies]
+slint-build = { workspace = true }

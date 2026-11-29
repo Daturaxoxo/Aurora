@@ -18,8 +18,6 @@ fn build_id() -> String {
 }
 
 fn main() {
-    slint_build::compile("../frontend/main.slint").expect("failed to compile main.slint");
-
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=Cargo.toml");

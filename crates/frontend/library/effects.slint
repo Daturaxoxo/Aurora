@@ -8,11 +8,12 @@ export component FrostedPanel inherits Rectangle {
 
     clip: true;
 
-    if !Preferences.background-whole-window: Rectangle {
-        background: Theme.backdrop;
+    Rectangle {
+        background: Preferences.background-whole-window ? transparent : Theme.backdrop;
     }
 
-    if Preferences.background-whole-window: Image {
+    Image {
+        visible: Preferences.background-whole-window;
         x: -root.absolute-position.x;
         y: -root.absolute-position.y;
         width: Backdrop.width;
@@ -21,7 +22,8 @@ export component FrostedPanel inherits Rectangle {
         image-fit: cover;
     }
 
-    if Preferences.background-whole-window: Rectangle {
+    Rectangle {
+        visible: Preferences.background-whole-window;
         x: -root.absolute-position.x;
         y: -root.absolute-position.y;
         width: Backdrop.width;

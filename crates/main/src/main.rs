@@ -7,7 +7,7 @@ use library::effects;
 use log::*;
 use shared::logging::Logger;
 
-slint::include_modules!();
+pub use ui::*;
 
 fn main() -> Result<(), slint::PlatformError> {
     Logger::init().unwrap_or_else(|e| {

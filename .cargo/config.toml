@@ -1,4 +1,5 @@
 [target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
 rustflags = [
     "-C",
     "target-feature=+crt-static",
@@ -21,4 +22,4 @@ rustflags = [
 ]
 
 [profile.dev.package."*"]
-debug = "line-tables-only"
+debug = false
