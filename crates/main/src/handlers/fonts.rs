@@ -1,4 +1,7 @@
+use crate::{MainWindow, Typography};
+use log::*;
 use slint::fontique_012::fontique;
+use slint::ComponentHandle;
 use std::sync::Arc;
 
 #[cfg(target_os = "linux")]
@@ -13,6 +16,22 @@ const FALLBACKS: &[(&[&str], &[&str])] = &[(
 
 #[cfg(not(target_os = "linux"))]
 const FALLBACKS: &[(&[&str], &[&str])] = &[];
+
+pub fn register(main_window: &MainWindow) {
+    let typography = main_window.global::<Typography>();
+
+    typography.on_installed(|family| slint::fontique_012::shared_collection().family_id(family.as_str()).is_some());
+
+    typography.on_add_font(|| {
+        std::thread::spawn(|| {
+            let picked = rfd::FileDialog::new().add_filter("Fonts", &["ttf", "otf", "ttc"]).pick_file();
+            match picked {
+                Some(path) => info!("font picked: {}", path.display()),
+                None => info!("font pick cancelled"),
+            }
+        });
+    });
+}
 
 pub fn register_cjk_fallbacks() {
     let mut collection = slint::fontique_012::shared_collection();

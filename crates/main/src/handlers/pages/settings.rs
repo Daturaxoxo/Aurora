@@ -1,0 +1,219 @@
+use crate::{LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind};
+use log::*;
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::rc::Rc;
+
+// [PUBLIC]
+pub fn register(main_window: &MainWindow) {
+    let options = main_window.global::<LaunchOptions>();
+    let draft: Rc<VecModel<LaunchOption>> = Rc::new(VecModel::default());
+    options.set_draft(ModelRc::from(draft.clone()));
+
+    let weak = main_window.as_weak();
+    let model = draft.clone();
+    options.on_begin(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let options = w.global::<LaunchOptions>();
+        model.set_vec(options.get_saved().iter().collect::<Vec<_>>());
+        options.set_dirty(false);
+        options.set_open(true);
+        refresh(&w, &model, false);
+    });
+
+    let weak = main_window.as_weak();
+    let model = draft.clone();
+    options.on_add(move |index| {
+        let Some(w) = weak.upgrade() else { return };
+        let Some(key) = w.global::<LaunchOptions>().get_catalog().row_data(index as usize) else { return };
+        if model.iter().any(|option| option.key == key.key) {
+            return;
+        }
+        model.push(LaunchOption {
+            key: key.key,
+            value: SharedString::new(),
+            enabled: true,
+            kind: key.kind,
+            description: key.description,
+            placeholder: key.placeholder,
+        });
+        refresh(&w, &model, true);
+    });
+
+    let weak = main_window.as_weak();
+    let model = draft.clone();
+    options.on_add_custom(move |text| {
+        let Some(w) = weak.upgrade() else { return };
+        let text = text.trim();
+        if text.is_empty() || model.iter().any(|option| option.key == text) {
+            return;
+        }
+        model.push(LaunchOption {
+            key: text.into(),
+            value: SharedString::new(),
+            enabled: true,
+            kind: OptionKind::Flag,
+            description: SharedString::new(),
+            placeholder: SharedString::new(),
+        });
+        refresh(&w, &model, true);
+    });
+
+    let weak = main_window.as_weak();
+    let model = draft.clone();
+    options.on_remove(move |index| {
+        let Some(w) = weak.upgrade() else { return };
+        if (index as usize) < model.row_count() {
+            model.remove(index as usize);
+            refresh(&w, &model, true);
+        }
+    });
+
+    let weak = main_window.as_weak();
+    let model = draft.clone();
+    options.on_set_value(move |index, value| {
+        let Some(w) = weak.upgrade() else { return };
+        if let Some(mut option) = model.row_data(index as usize) {
+            option.value = value;
+            model.set_row_data(index as usize, option);
+            refresh(&w, &model, true);
+        }
+    });
+
+    let weak = main_window.as_weak();
+    let model = draft.clone();
+    options.on_set_enabled(move |index, enabled| {
+        let Some(w) = weak.upgrade() else { return };
+        if let Some(mut option) = model.row_data(index as usize) {
+            option.enabled = enabled;
+            model.set_row_data(index as usize, option);
+            refresh(&w, &model, true);
+        }
+    });
+
+    let weak = main_window.as_weak();
+    let model = draft.clone();
+    options.on_save(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let options = w.global::<LaunchOptions>();
+        options.set_saved(ModelRc::new(VecModel::from(model.iter().collect::<Vec<_>>())));
+        options.set_dirty(false);
+        options.set_open(false);
+    });
+
+    let weak = main_window.as_weak();
+    options.on_discard(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let options = w.global::<LaunchOptions>();
+        options.set_dirty(false);
+        options.set_open(false);
+    });
+
+    let model = draft.clone();
+    options.on_export(move || {
+        let text = to_text(&model);
+        std::thread::spawn(move || {
+            let Some(path) = rfd::FileDialog::new().add_filter("Launch options", &["txt"]).set_file_name("launch-options.txt").save_file() else { return };
+            if let Err(e) = std::fs::write(&path, text) {
+                warn!("failed to export launch options to {}: {e}", path.display());
+            }
+        });
+    });
+
+    let weak = main_window.as_weak();
+    options.on_import(move || {
+        let weak = weak.clone();
+        std::thread::spawn(move || {
+            let Some(path) = rfd::FileDialog::new().add_filter("Launch options", &["txt"]).pick_file() else { return };
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(e) => {
+                    warn!("failed to read launch options from {}: {e}", path.display());
+                    return;
+                }
+            };
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                let options = w.global::<LaunchOptions>();
+                let draft = options.get_draft();
+                let Some(model) = draft.as_any().downcast_ref::<VecModel<LaunchOption>>() else { return };
+                let catalog: Vec<LaunchKey> = options.get_catalog().iter().collect();
+                model.set_vec(from_text(&text, &catalog));
+                refresh(&w, model, true);
+            });
+        });
+    });
+
+    let model = draft.clone();
+    options.on_has(move |key, _| model.iter().any(|option| option.key == key));
+
+    let weak = main_window.as_weak();
+    options.on_matches(move |index, query| {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return true;
+        }
+        let Some(w) = weak.upgrade() else { return false };
+        w.global::<LaunchOptions>()
+            .get_catalog()
+            .row_data(index as usize)
+            .is_some_and(|key| key.key.to_lowercase().contains(&query) || key.description.to_lowercase().contains(&query))
+    });
+}
+
+// [PRIVATE]
+fn to_text(model: &VecModel<LaunchOption>) -> String {
+    model
+        .iter()
+        .map(|option| {
+            let line = match option.kind {
+                OptionKind::Flag => option.key.to_string(),
+                _ => format!("{}={}", option.key, option.value),
+            };
+            if option.enabled { line } else { format!("# {line}") }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn from_text(text: &str, catalog: &[LaunchKey]) -> Vec<LaunchOption> {
+    let mut options: Vec<LaunchOption> = Vec::new();
+    for raw in text.lines() {
+        let mut line = raw.trim();
+        let enabled = !line.starts_with('#');
+        line = line.trim_start_matches('#').trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (key, value) = line.split_once('=').map_or((line, ""), |(k, v)| (k.trim(), v.trim().trim_matches('"')));
+        if options.iter().any(|option| option.key == key) {
+            continue;
+        }
+        let known = catalog.iter().find(|entry| entry.key == key);
+        options.push(LaunchOption {
+            key: key.into(),
+            value: value.into(),
+            enabled,
+            kind: known.map_or(OptionKind::Flag, |entry| entry.kind),
+            description: known.map_or_else(SharedString::new, |entry| entry.description.clone()),
+            placeholder: known.map_or_else(SharedString::new, |entry| entry.placeholder.clone()),
+        });
+    }
+    options
+}
+
+fn refresh(main_window: &MainWindow, model: &VecModel<LaunchOption>, changed: bool) {
+    let options = main_window.global::<LaunchOptions>();
+    let line: Vec<String> = model
+        .iter()
+        .filter(|option| option.enabled)
+        .map(|option| match option.kind {
+            OptionKind::Flag => option.key.to_string(),
+            OptionKind::Text => format!("{}=\"{}\"", option.key, option.value),
+            _ => format!("{}={}", option.key, option.value),
+        })
+        .collect();
+    options.set_preview(line.join(" ").into());
+    options.set_revision(options.get_revision() + 1);
+    if changed {
+        options.set_dirty(true);
+    }
+}

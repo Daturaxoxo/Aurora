@@ -6,6 +6,7 @@ import { Navigation, Page } from "../global/navigation.slint";
 import { Downloads, Download, DownloadKind, DownloadState } from "../global/data.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { ActionButton, ProgressBar, Badge } from "../library/controls.slint";
+import { Gestures } from "../global/global.slint";
 
 global States {
     public pure function color(state: DownloadState) -> color {
@@ -329,6 +330,7 @@ export component DownloadsPage inherits Rectangle {
     }
 
     list := Flickable {
+        interactive: !Gestures.locked;
         x: root.margin;
         y: root.top;
         width: root.width - root.margin * 2;

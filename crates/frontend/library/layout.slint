@@ -1,9 +1,10 @@
 import { Theme } from "../global/theme.slint";
 import { Motion } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
-import { Links } from "../global/data.slint";
+import { Links, ColorText } from "../global/data.slint";
+import { Strings } from "../global/translations.slint";
 import { FrostedPanel } from "effects.slint";
-import { ActionButton, Badge, Toggle, Checkbox, Dropdown, Slider } from "controls.slint";
+import { ActionButton, Badge, Toggle, Checkbox, Dropdown, Slider, ColorButton, ColorPanel } from "controls.slint";
 import { MenuOption } from "overlays.slint";
 
 export enum InfoKind {
@@ -810,5 +811,70 @@ export component SliderRow inherits SettingRow {
         step: root.step;
         unit: root.unit;
         reset-value: root.default-value;
+    }
+}
+
+export component ColorRow inherits VerticalLayout {
+    in property <string> title;
+    in property <string> description;
+    in-out property <color> value;
+    in property <color> default-value;
+    in property <bool> alpha;
+    in property <bool> enabled: true;
+    in property <bool> divider: true;
+    in property <bool> nested;
+    in property <bool> shown: true;
+
+    property <bool> open;
+    property <color> start;
+    property <bool> expanded: root.open && root.shown && root.enabled;
+
+    changed expanded => {
+        if root.expanded {
+            root.start = root.value;
+        } else if root.value != root.start {
+            ColorText.remember(root.value);
+        }
+    }
+
+    SettingRow {
+        title: root.title;
+        description: root.description;
+        enabled: root.enabled;
+        divider: root.divider;
+        nested: root.nested;
+        shown: root.shown;
+        clickable: true;
+        modified: root.value != root.default-value;
+        clicked => { root.open = !root.open; }
+        reset => { root.value = root.default-value; }
+
+        ColorButton {
+            value: root.value;
+            alpha: root.alpha;
+            open: root.expanded;
+            clicked => { root.open = !root.open; }
+        }
+    }
+
+    Rectangle {
+        height: root.expanded ? panel.height + 14px : 0px;
+        clip: true;
+        opacity: root.expanded ? 1 : 0;
+        animate height { duration: Motion.toggle; easing: ease-out-quart; }
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+        panel := ColorPanel {
+            x: root.nested ? 40px : 12px;
+            y: 2px;
+            width: parent.width - self.x - 12px;
+            value <=> root.value;
+            alpha: root.alpha;
+            default-value: root.default-value;
+            default-text: Strings.color-default;
+            theme-text: Strings.color-theme;
+            recent-text: Strings.color-recent;
+            invalid-text: Strings.color-invalid;
+        }
     }
 }

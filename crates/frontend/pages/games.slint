@@ -5,6 +5,7 @@ import { Strings } from "../global/translations.slint";
 import { Games, Game, GameState } from "../global/data.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { ActionButton, ProgressBar, Badge } from "../library/controls.slint";
+import { Gestures } from "../global/global.slint";
 
 global States {
     public pure function color(state: GameState) -> color {
@@ -352,6 +353,7 @@ export component GamesPage inherits Rectangle {
     }
 
     list := Flickable {
+        interactive: !Gestures.locked;
         x: root.margin;
         y: root.top;
         width: root.width - root.margin * 2;

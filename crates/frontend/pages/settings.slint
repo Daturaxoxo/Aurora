@@ -1,12 +1,14 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Preferences, HomeLayout } from "../global/global.slint";
+import { Motion, Preferences, HomeLayout, Typography } from "../global/global.slint";
 import { Strings } from "../global/translations.slint";
 import { Icons } from "../global/icons.slint";
 import { Navigation } from "../global/navigation.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
-import { ActionButton, Slider, TextField, PathPicker, PillSwitch, HotkeyField, Hotkey } from "../library/controls.slint";
-import { SettingsCard, SettingRow, InfoBox, InfoKind, LinkGrid, ExpandRow, PersonRow, ToggleRow, CheckRow, DropdownRow, SliderRow } from "../library/layout.slint";
-import { Build, Changelog, Games, Links } from "../global/data.slint";
+import { ActionButton, Slider, TextField, PathPicker, PillSwitch, HotkeyField, Hotkey, FontPicker, ThemeGrid, ThemeChoice } from "../library/controls.slint";
+import { SettingsCard, SettingRow, InfoKind, LinkGrid, ExpandRow, PersonRow, ToggleRow, CheckRow, DropdownRow, SliderRow, ColorRow } from "../library/layout.slint";
+import { Build, Changelog, Games, Links, LaunchOptions } from "../global/data.slint";
+import { Gestures } from "../global/global.slint";
+import { Confirm, ConfirmKind } from "../library/dialogs.slint";
 
 component SettingsTab inherits Rectangle {
     in property <image> icon;
@@ -64,12 +66,18 @@ component SettingsTabs inherits FrostedPanel {
     property <length> pad: 8px;
     property <length> tab-height: 36px;
     property <length> gap: 2px;
-    property <length> list-top: root.pad + 32px + 10px;
-    property <length> bottom-top: root.height - root.pad - root.tab-height * 3 - root.gap * 2;
+    property <length> min-gap: 16px;
+    property <length> list-top: root.pad + 32px + 6px;
+    property <length> top-start: 4px;
+    property <length> top-end: root.top-start + 5 * (root.tab-height + root.gap) - root.gap;
+    property <length> bottom-block: 3 * root.tab-height + 2 * root.gap + root.pad;
+    property <length> needed: root.top-end + root.min-gap + root.bottom-block;
+    property <length> content: max(list.height, root.needed);
+    property <length> bottom-top: root.content - root.bottom-block;
     property <int> tab: Navigation.settings-tab;
 
     pure function tab-y(index: int) -> length {
-        return index < 5 ? root.list-top + index * (root.tab-height + root.gap) : root.bottom-top + (index - 5) * (root.tab-height + root.gap);
+        return index < 5 ? root.top-start + index * (root.tab-height + root.gap) : root.bottom-top + (index - 5) * (root.tab-height + root.gap);
     }
 
     out property <bool> searching: search.focused;
@@ -85,23 +93,30 @@ component SettingsTabs inherits FrostedPanel {
         placeholder: Strings.settings-search;
     }
 
-    for item[index] in [
-        { icon: Icons.settings-application, text: Strings.settings-tab-application },
-        { icon: Icons.settings-appearance, text: Strings.settings-appearance },
-        { icon: Icons.settings-engine, text: Strings.settings-tab-engine },
-        { icon: Icons.settings-launch-arguments, text: Strings.nav-launch-arguments },
-        { icon: Icons.settings-hotkeys, text: Strings.settings-tab-hotkeys },
-        { icon: Icons.settings-privacy, text: Strings.settings-tab-privacy },
-        { icon: Icons.settings-advanced, text: Strings.settings-tab-advanced },
-        { icon: Icons.settings-about, text: Strings.settings-tab-about },
-    ]: SettingsTab {
-        x: root.pad;
-        y: root.tab-y(index);
-        width: root.width - root.pad * 2;
-        icon: item.icon;
-        text: item.text;
-        selected: index == root.tab;
-        clicked => { Navigation.settings-tab = index; }
+    list := Flickable {
+        interactive: !Gestures.locked;
+        y: root.list-top;
+        height: root.height - root.list-top;
+        content-height: root.content;
+
+        for item[index] in [
+            { icon: Icons.settings-application, text: Strings.settings-tab-application },
+            { icon: Icons.settings-appearance, text: Strings.settings-appearance },
+            { icon: Icons.settings-engine, text: Strings.settings-tab-engine },
+            { icon: Icons.settings-launch-arguments, text: Strings.nav-launch-arguments },
+            { icon: Icons.settings-hotkeys, text: Strings.settings-tab-hotkeys },
+            { icon: Icons.settings-privacy, text: Strings.settings-tab-privacy },
+            { icon: Icons.settings-advanced, text: Strings.settings-tab-advanced },
+            { icon: Icons.settings-about, text: Strings.settings-tab-about },
+        ]: SettingsTab {
+            x: root.pad;
+            y: root.tab-y(index);
+            width: root.width - root.pad * 2;
+            icon: item.icon;
+            text: item.text;
+            selected: index == root.tab;
+            clicked => { Navigation.settings-tab = index; }
+        }
     }
 }
 
@@ -112,6 +127,7 @@ component TabPane inherits Rectangle {
     visible: root.active;
 
     list := Flickable {
+        interactive: !Gestures.locked;
         content-height: column.preferred-height;
 
         column := VerticalLayout {
@@ -138,8 +154,85 @@ export component SettingsPage inherits Rectangle {
     property <length> margin: 16px;
     property <length> top: 58px;
     property <length> tabs-width: 220px;
+    property <length> pane-width: root.width - root.margin * 2 - root.tabs-width - 12px;
+    property <[ThemeChoice]> app-themes: [
+        { id: 0, name: "Aurora", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/global/blackhole.jpg"), glass: #0c0c0e, accent: #60a5fa, second: #f4f4f5, third: #a1a1aa, light: false },
+        { id: 1, name: "Midnight", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/nte/background.jpg"), glass: #0b1020, accent: #818cf8, second: #e0e7ff, third: #64748b, light: false },
+        { id: 2, name: "Ember", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/sp/background.jpg"), glass: #1a0f0a, accent: #fb923c, second: #fde68a, third: #f5f5f4, light: false },
+        { id: 3, name: "Love", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/global/blackhole.jpg"), glass: #1c0d12, accent: #fb7185, second: #fecdd3, third: #f5f5f4, light: false },
+        { id: 4, name: "Grove", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/nte/background.jpg"), glass: #0c1510, accent: #4ade80, second: #d9f99d, third: #a8a29e, light: false },
+        { id: 5, name: "Amethyst", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/sp/background.jpg"), glass: #140e1e, accent: #c084fc, second: #e9d5ff, third: #a1a1aa, light: false },
+        { id: 6, name: "Paper", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/global/blackhole.jpg"), glass: #f4f4f5, accent: #2563eb, second: #18181b, third: #71717a, light: true },
+        { id: 7, name: "Desert", author: "Daturaxoxo", url: "https://github.com/Daturaxoxo", art: @image-url("../assets/backgrounds/nte/background.jpg"), glass: #1a140c, accent: #60a5fa, second: #fef3c7, third: #d6b48a, light: false },
+        { id: 8, name: "Sakura", author: "Daturaxoxo", url: "https://github.com/Daturaxoxo", art: @image-url("../assets/backgrounds/sp/background.jpg"), glass: #1c1216, accent: #60a5fa, second: #fce7f3, third: #f9a8d4, light: false },
+    ];
+    property <[ThemeChoice]> game-themes: [
+        { id: 9, name: "Neverness To Everness", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/nte/background.jpg"), glass: #0b1020, accent: #22d3ee, second: #f0abfc, third: #e0f2fe, light: false },
+        { id: 10, name: "Silver Palace", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/sp/background.jpg"), glass: #120e1c, accent: #a78bfa, second: #fcd34d, third: #e5e7eb, light: false },
+    ];
     property <int> tab: Navigation.settings-tab;
     property <bool> devtools-ready: Preferences.aurora-plugins && Preferences.developer-tools;
+
+    property <int> answers: Confirm.answers;
+    property <bool> root-on: Preferences.root-loading;
+    property <bool> lua-on: Preferences.lua-scripting;
+    property <bool> third-on: Preferences.third-party-modules;
+    property <bool> skip-on: Preferences.skip-version-checks;
+    property <int> proxy: Preferences.loader-proxy;
+    property <int> last-proxy;
+    property <bool> allow-root;
+    property <bool> allow-lua;
+    property <bool> allow-third;
+    property <bool> allow-skip;
+    property <bool> allow-proxy;
+
+    changed answers => {
+        if !Confirm.answer { return; }
+        if Confirm.answer-owner == 3 { root.allow-root = true; Preferences.root-loading = true; }
+        if Confirm.answer-owner == 4 { root.allow-lua = true; Preferences.lua-scripting = true; }
+        if Confirm.answer-owner == 5 { root.allow-third = true; Preferences.third-party-modules = true; }
+        if Confirm.answer-owner == 6 { root.allow-skip = true; Preferences.skip-version-checks = true; }
+        if Confirm.answer-owner == 7 { root.allow-proxy = true; Preferences.loader-proxy = 4; }
+    }
+
+    changed root-on => {
+        if !root.root-on { return; }
+        if root.allow-root { root.allow-root = false; return; }
+        Preferences.root-loading = false;
+        Confirm.ask(3, ConfirmKind.danger, Strings.confirm-root-loading, Strings.settings-security-warning, Strings.confirm-turn-on);
+    }
+
+    changed lua-on => {
+        if !root.lua-on { return; }
+        if root.allow-lua { root.allow-lua = false; return; }
+        Preferences.lua-scripting = false;
+        Confirm.ask(4, ConfirmKind.danger, Strings.confirm-lua, Strings.settings-security-warning, Strings.confirm-turn-on);
+    }
+
+    changed third-on => {
+        if !root.third-on { return; }
+        if root.allow-third { root.allow-third = false; return; }
+        Preferences.third-party-modules = false;
+        Confirm.ask(5, ConfirmKind.danger, Strings.confirm-third-party, Strings.settings-security-warning, Strings.confirm-turn-on);
+    }
+
+    changed skip-on => {
+        if !root.skip-on { return; }
+        if root.allow-skip { root.allow-skip = false; return; }
+        Preferences.skip-version-checks = false;
+        Confirm.ask(6, ConfirmKind.warning, Strings.confirm-skip-version, Strings.settings-skip-version-warning, Strings.confirm-skip-version-button);
+    }
+
+    changed proxy => {
+        if root.proxy != 4 || Preferences.loader-provider != 0 {
+            root.last-proxy = root.proxy;
+            return;
+        }
+        if root.allow-proxy { root.allow-proxy = false; return; }
+        Preferences.loader-proxy = root.last-proxy;
+        Confirm.ask(7, ConfirmKind.warning, Strings.confirm-extended, Strings.settings-proxy-extended-warning, Strings.confirm-extended-button);
+        Confirm.note = Strings.settings-proxy-extended-warning-2;
+    }
     property <[Hotkey]> hotkey-defaults: [
         { key: "Insert" },
         { ctrl: true, key: "Insert" },
@@ -425,37 +518,78 @@ export component SettingsPage inherits Rectangle {
                     title: Strings.settings-theme;
                     description: Strings.settings-theme-hint;
 
-                    DropdownRow {
+                    SettingRow {
                         divider: false;
+                        stacked: true;
                         title: Strings.settings-app-theme;
                         description: Strings.settings-app-theme-hint;
-                        options: [
-                            { text: "Aurora" }, { text: "Midnight" }, { text: "Ember" }, { text: "Love" }, { text: "Grove" },
-                            { text: "Amethyst" }, { text: "Paper" }, { text: "Desert" }, { text: "Sakura" },
-                        ];
-                        value <=> Preferences.theme;
-                        default-value: 0;
+                        modified: Preferences.theme != 0;
+                        reset => { Preferences.theme = 0; }
+
+                        VerticalLayout {
+                            spacing: 16px;
+
+                            ThemeGrid {
+                                title: Strings.theme-app;
+                                themes: root.app-themes;
+                                selected: Preferences.theme;
+                                available-width: root.pane-width - 36px;
+                                by-text: Strings.theme-by;
+                                show-all-text: Strings.theme-show-all;
+                                show-less-text: Strings.theme-show-less;
+                                picked(id) => { Preferences.theme = id; }
+                            }
+                            ThemeGrid {
+                                title: Strings.theme-game;
+                                themes: root.game-themes;
+                                selected: Preferences.theme;
+                                available-width: root.pane-width - 36px;
+                                by-text: Strings.theme-by;
+                                show-all-text: Strings.theme-show-all;
+                                show-less-text: Strings.theme-show-less;
+                                picked(id) => { Preferences.theme = id; }
+                            }
+                            ThemeGrid {
+                                title: Strings.theme-yours;
+                                actions: true;
+                                available-width: root.pane-width - 36px;
+                                import-text: Strings.theme-import;
+                                folder-text: Strings.theme-folder;
+                                show-all-text: Strings.theme-show-all;
+                                show-less-text: Strings.theme-show-less;
+                            }
+                        }
                     }
-                    SettingRow {
+                    ColorRow {
                         title: Strings.settings-icon-colours;
                         description: Strings.settings-icon-colours-hint;
-                        ActionButton { text: Strings.settings-choose; }
+                        value <=> Preferences.icon-colour;
+                        default-value: Theme.secondary-text;
                     }
-                    DropdownRow {
+                    SettingRow {
+                        stacked: true;
                         title: Strings.settings-font;
                         description: Strings.settings-font-hint;
-                        options: [
-                            { text: "Segoe UI" },
-                            { text: "Segoe UI Variable Text" },
-                            { text: "Leelawadee UI" },
-                            { text: "Inter" },
-                            { text: "Manrope" },
-                            { text: "Noto Sans CJK SC" },
-                            { text: "Microsoft YaHei" },
-                            { text: "WenQuanYi Micro Hei" },
-                        ];
-                        value <=> Preferences.font;
-                        default-value: 1;
+                        modified: Preferences.font != 1;
+                        reset => { Preferences.font = 1; }
+
+                        FontPicker {
+                            available-width: root.pane-width - 36px;
+                            selected <=> Preferences.font;
+                            add-text: Strings.font-add;
+                            missing-text: Strings.font-missing;
+                            add => { Typography.add-font(); }
+                            fonts: [
+                                { name: "Segoe UI", family: "Segoe UI" },
+                                { name: "Segoe UI Variable", family: "Segoe UI Variable Text" },
+                                { name: "Leelawadee UI", family: "Leelawadee UI" },
+                                { name: "Inter", family: "Inter" },
+                                { name: "Manrope", family: "Manrope" },
+                                { name: "Noto Sans CJK", family: "Noto Sans CJK SC", sample: "Aa 字" },
+                                { name: "Microsoft YaHei", family: "Microsoft YaHei", sample: "Aa 字" },
+                                { name: "WenQuanYi", family: "WenQuanYi Micro Hei", sample: "Aa 字" },
+                            ];
+                        }
                     }
                     DropdownRow {
                         title: Strings.settings-background;
@@ -508,10 +642,12 @@ export component SettingsPage inherits Rectangle {
                         value <=> Preferences.window-border;
                         default-value: 1;
                     }
-                    SettingRow {
+                    ColorRow {
                         title: Strings.settings-border-colour;
                         description: Strings.settings-border-colour-hint;
-                        ActionButton { text: Strings.settings-choose; }
+                        alpha: true;
+                        value <=> Preferences.border-colour;
+                        default-value: Theme.border-top;
                     }
                     ToggleRow {
                         title: Strings.settings-whole-window;
@@ -824,7 +960,10 @@ export component SettingsPage inherits Rectangle {
                         divider: false;
                         title: Strings.settings-launch-options-row;
                         description: Strings.settings-launch-options-row-hint;
-                        ActionButton { text: Strings.settings-configure; }
+                        ActionButton {
+                            text: Strings.settings-configure;
+                            clicked => { LaunchOptions.begin(); }
+                        }
                     }
                     SettingRow {
                         title: Strings.settings-view-online;
@@ -979,12 +1118,25 @@ export component SettingsPage inherits Rectangle {
                     SettingRow {
                         title: Strings.settings-delete-cache;
                         description: Strings.settings-delete-cache-hint;
-                        ActionButton { destructive: true; icon: Icons.shared-delete; text: Strings.settings-delete-cache; }
+                        ActionButton {
+                            destructive: true;
+                            icon: Icons.shared-delete;
+                            text: Strings.settings-delete-cache;
+                            clicked => { Confirm.ask(1, ConfirmKind.danger, Strings.confirm-delete-cache, Strings.confirm-delete-cache-text, Strings.settings-delete-cache); }
+                        }
                     }
                     SettingRow {
                         title: Strings.settings-reset-data;
                         description: Strings.settings-reset-data-hint;
-                        ActionButton { destructive: true; icon: Icons.shared-retry; text: Strings.settings-reset-data; }
+                        ActionButton {
+                            destructive: true;
+                            icon: Icons.shared-retry;
+                            text: Strings.settings-reset-data;
+                            clicked => {
+                                Confirm.ask(2, ConfirmKind.danger, Strings.confirm-reset-data, Strings.confirm-reset-data-text, Strings.settings-reset-data);
+                                Confirm.word = Strings.confirm-reset-word;
+                            }
+                        }
                     }
                 }
             }

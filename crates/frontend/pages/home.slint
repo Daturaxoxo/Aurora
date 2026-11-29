@@ -7,6 +7,7 @@ import { Navigation, Page } from "../global/navigation.slint";
 import { PillSwitch } from "../library/controls.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { Tooltip } from "../library/overlays.slint";
+import { Gestures } from "../global/global.slint";
 
 component ChangelogCard inherits Rectangle {
     in property <Release> release;
@@ -941,6 +942,7 @@ export component HomePage inherits Rectangle {
     }
 
     compact := Flickable {
+        interactive: !Gestures.locked;
         y: root.content-top;
         width: root.width;
         height: root.height - root.content-top;

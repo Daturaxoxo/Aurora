@@ -1,5 +1,8 @@
 // data that the app fills in from rust (changelog, links, etc.). the defaults here are placeholders.
 
+// a LOT of the stuff here are just placeholders for me to use until the backend is ready. please replace all temporary stuff here once we start writing the backend.component
+// for example when we create launch arguments, remove the placeholders there. this file should be kept tidy and neat.
+
 export enum ChangeKind {
     added,
     improved,
@@ -160,6 +163,73 @@ export global Files {
     callback open(string);
     pure callback exists(string, PathKind) -> bool;
     pure callback shorten(string, int) -> string;
+}
+
+export global ColorText {
+    in-out property <[color]> recent;
+    pure callback hex(color, bool) -> string;
+    pure callback valid(string) -> bool;
+    pure callback parse(string) -> color;
+    callback remember(color);
+}
+
+export enum OptionKind {
+    flag,
+    number,
+    text,
+}
+
+export struct LaunchKey {
+    key: string,
+    description: string,
+    group: string,
+    kind: OptionKind,
+    placeholder: string,
+}
+
+export struct LaunchOption {
+    key: string,
+    value: string,
+    enabled: bool,
+    kind: OptionKind,
+    description: string,
+    placeholder: string,
+}
+
+export global LaunchOptions {
+    in-out property <bool> open;
+    in-out property <bool> dirty;
+    in-out property <int> revision;
+    in-out property <string> preview;
+    in-out property <[LaunchOption]> saved;
+    in-out property <[LaunchOption]> draft;
+    in-out property <[LaunchKey]> catalog: [
+        { key: "-dx11", description: "Render with DirectX 11.", group: "Graphics", kind: OptionKind.flag, placeholder: "" },
+        { key: "-dx12", description: "Render with DirectX 12.", group: "Graphics", kind: OptionKind.flag, placeholder: "" },
+        { key: "-sm5", description: "Force Shader Model 5.", group: "Graphics", kind: OptionKind.flag, placeholder: "" },
+        { key: "-NOTEXTURESTREAMING", description: "Load full-quality textures up front instead of streaming them.", group: "Graphics", kind: OptionKind.flag, placeholder: "" },
+        { key: "-windowed", description: "Start in a window.", group: "Window", kind: OptionKind.flag, placeholder: "" },
+        { key: "-fullscreen", description: "Start in fullscreen.", group: "Window", kind: OptionKind.flag, placeholder: "" },
+        { key: "-ResX", description: "Window width in pixels.", group: "Window", kind: OptionKind.number, placeholder: "1920" },
+        { key: "-ResY", description: "Window height in pixels.", group: "Window", kind: OptionKind.number, placeholder: "1080" },
+        { key: "-nosplash", description: "Skip the splash screen.", group: "Window", kind: OptionKind.flag, placeholder: "" },
+        { key: "-USEALLAVAILABLECORES", description: "Let the game use every CPU core.", group: "Performance", kind: OptionKind.flag, placeholder: "" },
+        { key: "-NoVerifyGC", description: "Skip garbage collection checks.", group: "Performance", kind: OptionKind.flag, placeholder: "" },
+        { key: "-log", description: "Open a log window next to the game.", group: "Debug", kind: OptionKind.flag, placeholder: "" },
+        { key: "-ExecCmds", description: "Run console commands at startup.", group: "Debug", kind: OptionKind.text, placeholder: "stat fps" },
+    ];
+    callback begin();
+    callback add(int);
+    callback add-custom(string);
+    callback remove(int);
+    callback set-value(int, string);
+    callback set-enabled(int, bool);
+    callback save();
+    callback discard();
+    callback import();
+    callback export();
+    pure callback has(string, int) -> bool;
+    pure callback matches(int, string) -> bool;
 }
 
 export global Build {

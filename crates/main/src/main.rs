@@ -1,8 +1,8 @@
 mod handlers;
 mod library;
 
-use handlers::pages::{games, home};
-use handlers::{files, fonts, links, window};
+use handlers::pages::{games, home, settings};
+use handlers::{colors, files, fonts, links, window};
 use library::effects;
 use log::*;
 use shared::logging::Logger;
@@ -23,6 +23,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let main_window = MainWindow::new()?;
     let _home = home::register(&main_window);
     games::register(&main_window);
+    settings::register(&main_window);
     main_window
         .global::<Build>()
         .set_id(env!("AURORA_BUILD_ID").into());
@@ -30,6 +31,8 @@ fn main() -> Result<(), slint::PlatformError> {
     window::register(&main_window);
     links::register(&main_window);
     files::register(&main_window);
+    fonts::register(&main_window);
+    colors::register(&main_window);
     effects::update_frosted_image(&main_window);
 
     main_window.run()

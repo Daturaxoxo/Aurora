@@ -1,0 +1,690 @@
+import { Theme } from "../global/theme.slint";
+import { Motion, Gestures } from "../global/global.slint";
+import { LaunchOptions, LaunchOption, LaunchKey, OptionKind, Links } from "../global/data.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { FrostedPanel } from "effects.slint";
+import { ActionButton, HoldButton, TextField, Toggle } from "controls.slint";
+
+export enum ConfirmKind {
+    info,
+    warning,
+    danger,
+}
+
+export global Confirm {
+    in-out property <bool> open;
+    in-out property <ConfirmKind> kind;
+    in-out property <string> title;
+    in-out property <string> message;
+    in-out property <string> note;
+    in-out property <string> confirm-text;
+    in-out property <string> word;
+    in-out property <int> owner;
+    in-out property <int> answers;
+    in-out property <int> answer-owner;
+    in-out property <bool> answer;
+
+    public function ask(owner: int, kind: ConfirmKind, title: string, message: string, confirm-text: string) {
+        Confirm.owner = owner;
+        Confirm.kind = kind;
+        Confirm.title = title;
+        Confirm.message = message;
+        Confirm.confirm-text = confirm-text;
+        Confirm.note = "";
+        Confirm.word = "";
+        Confirm.open = true;
+    }
+
+    public function reply(yes: bool) {
+        Confirm.answer-owner = Confirm.owner;
+        Confirm.answer = yes;
+        Confirm.answers += 1;
+        Confirm.open = false;
+    }
+}
+
+global ConfirmKinds {
+    public pure function tint(kind: ConfirmKind) -> color {
+        if kind == ConfirmKind.warning { return Theme.warning; }
+        if kind == ConfirmKind.danger { return Theme.danger; }
+        return Theme.secondary-text;
+    }
+
+    public pure function icon(kind: ConfirmKind) -> image {
+        if kind == ConfirmKind.warning { return Icons.shared-warning; }
+        if kind == ConfirmKind.danger { return Icons.shared-danger; }
+        return Icons.shared-info;
+    }
+}
+
+export component ConfirmDialog inherits Rectangle {
+    property <bool> open: Confirm.open;
+    property <bool> danger: Confirm.kind == ConfirmKind.danger;
+    property <color> tint: ConfirmKinds.tint(Confirm.kind);
+    property <bool> unlocked: Confirm.word == "" || typed.text.to-lowercase() == Confirm.word.to-lowercase();
+    property <length> rise: root.open ? 0px : 8px;
+
+    animate rise { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+    changed open => {
+        if root.open {
+            typed.text = "";
+            if Confirm.word != "" { typed.start-editing(); } else { keys.focus(); }
+        }
+    }
+
+    visible: scrim.opacity > 0;
+
+    scrim := Rectangle {
+        background: Theme.shadow.with-alpha(0.55);
+        opacity: root.open ? 1 : 0;
+        animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+        TouchArea {
+            enabled: root.open;
+            clicked => {
+                if !root.danger { Confirm.reply(false); }
+            }
+        }
+    }
+
+    keys := FocusScope {
+        enabled: root.open;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Confirm.reply(false);
+                return accept;
+            }
+            if event.text == Key.Return && !root.danger && root.unlocked {
+                Confirm.reply(true);
+                return accept;
+            }
+            reject
+        }
+
+        panel := FrostedPanel {
+            x: round((root.width - self.width) / 2 / 1phx) * 1phx;
+            y: round((root.height - self.height) / 2 / 1phx) * 1phx + round(root.rise / 1phx) * 1phx;
+            width: 440px;
+            height: ceil(body.preferred-height / 1phx) * 1phx;
+            border-radius: 12px;
+            opacity: root.open ? 1 : 0;
+            animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+            TouchArea { }
+
+            body := VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        alignment: start;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 9px;
+                            background: root.tint.with-alpha(0.12);
+                            border-width: 1px;
+                            border-color: root.tint.with-alpha(0.3);
+
+                            Image {
+                                x: 9px;
+                                y: 9px;
+                                width: 18px;
+                                height: 18px;
+                                source: ConfirmKinds.icon(Confirm.kind);
+                                colorize: root.tint;
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 6px;
+                        alignment: center;
+
+                        Text {
+                            text: Confirm.title;
+                            color: Theme.primary-text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: Confirm.message;
+                            color: Theme.secondary-text;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                        if Confirm.note != "": Text {
+                            text: Confirm.note;
+                            color: Theme.tertiary-text;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if Confirm.word != "": VerticalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: Strings.confirm-type-before + " \"" + Confirm.word + "\" " + Strings.confirm-type-after;
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                    }
+                }
+                typed := TextField {
+                    visible: Confirm.word != "";
+                    height: Confirm.word != "" ? 32px : 0px;
+                    placeholder: Confirm.word;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    if root.danger: Text {
+                        text: root.unlocked ? Strings.confirm-hold-hint : "";
+                        color: Theme.tertiary-text;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    ActionButton {
+                        text: Strings.confirm-cancel;
+                        clicked => { Confirm.reply(false); }
+                    }
+                    if !root.danger: ActionButton {
+                        primary: true;
+                        text: Confirm.confirm-text;
+                        enabled: root.unlocked;
+                        clicked => { Confirm.reply(true); }
+                    }
+                    if root.danger: HoldButton {
+                        text: Confirm.confirm-text;
+                        enabled: root.unlocked;
+                        confirmed => { Confirm.reply(true); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component OptionRow inherits Rectangle {
+    in property <LaunchOption> option;
+    in property <int> index;
+
+    property <bool> hovered: touch.has-hover;
+
+    height: max(52px, body.preferred-height);
+    border-radius: 8px;
+    background: root.hovered ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea { }
+
+    if root.index > 0: Rectangle {
+        x: 16px;
+        y: 0;
+        width: root.width - 32px;
+        height: 1px;
+        background: Theme.border-bottom;
+        opacity: root.hovered ? 0 : 1;
+    }
+
+    body := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 10px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            opacity: root.option.enabled ? 1 : 0.5;
+            animate opacity { duration: Motion.hover; }
+
+            Text {
+                text: root.option.key;
+                color: Theme.primary-text;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            if root.option.description != "": Text {
+                text: root.option.description;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        if root.option.kind != OptionKind.flag: VerticalLayout {
+            alignment: center;
+            TextField {
+                width: 140px;
+                numeric: root.option.kind == OptionKind.number;
+                minimum: 0;
+                text: root.option.value;
+                placeholder: root.option.placeholder;
+                enabled: root.option.enabled;
+                edited(text) => { LaunchOptions.set-value(root.index, text); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Toggle {
+                checked: root.option.enabled;
+                toggled(on) => { LaunchOptions.set-enabled(root.index, on); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            ActionButton {
+                icon: Icons.shared-delete;
+                danger: true;
+                clicked => { LaunchOptions.remove(root.index); }
+            }
+        }
+    }
+}
+
+component KeyRow inherits Rectangle {
+    in property <LaunchKey> item;
+    in property <bool> added;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover && !root.added;
+
+    height: body.preferred-height;
+    border-radius: 8px;
+    background: touch.pressed && !root.added ? Theme.pressed : root.hovered ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        enabled: !root.added;
+        mouse-cursor: root.added ? default : pointer;
+        clicked => { root.clicked(); }
+    }
+
+    body := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 10px;
+        opacity: root.added ? 0.45 : 1;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: root.item.key + (root.item.kind != OptionKind.flag ? "=" + root.item.placeholder : "");
+                color: Theme.primary-text;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.item.description;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        if root.added: VerticalLayout {
+            alignment: center;
+            Image {
+                width: 14px;
+                height: 14px;
+                source: Icons.shared-check;
+                colorize: Theme.secondary-text;
+            }
+        }
+    }
+}
+
+export component LaunchDialog inherits Rectangle {
+    in property <string> game;
+
+    property <bool> open: LaunchOptions.open;
+    property <bool> picking;
+    property <string> query;
+    property <int> answers: Confirm.answers;
+    property <length> rise: root.open ? 0px : 8px;
+    property <length> panel-height: min(560px, root.height - 64px);
+
+    animate rise { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+    function close-request() {
+        if root.picking {
+            root.picking = false;
+            return;
+        }
+        if LaunchOptions.dirty {
+            Confirm.ask(20, ConfirmKind.warning, Strings.launch-discard, Strings.launch-discard-text, Strings.launch-discard-button);
+        } else {
+            LaunchOptions.discard();
+        }
+    }
+
+    changed open => {
+        if root.open {
+            root.picking = false;
+            root.query = "";
+            keys.focus();
+        }
+    }
+
+    changed answers => {
+        if Confirm.answer-owner == 20 && Confirm.answer { LaunchOptions.discard(); }
+    }
+
+    visible: scrim.opacity > 0;
+
+    scrim := Rectangle {
+        background: Theme.shadow.with-alpha(0.55);
+        opacity: root.open ? 1 : 0;
+        animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+        TouchArea {
+            enabled: root.open;
+            clicked => { root.close-request(); }
+        }
+    }
+
+    keys := FocusScope {
+        enabled: root.open;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close-request();
+                return accept;
+            }
+            reject
+        }
+
+        FrostedPanel {
+            x: round((root.width - self.width) / 2 / 1phx) * 1phx;
+            y: round((root.height - self.height) / 2 / 1phx) * 1phx + round(root.rise / 1phx) * 1phx;
+            width: 640px;
+            height: round(root.panel-height / 1phx) * 1phx;
+            border-radius: 12px;
+            opacity: root.open ? 1 : 0;
+            animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+            TouchArea { }
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+
+                        Text {
+                            text: Strings.launch-title;
+                            color: Theme.primary-text;
+                            font-size: 16px;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: root.game;
+                            color: Theme.secondary-text;
+                            font-size: 12px;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        ActionButton {
+                            quiet: true;
+                            icon: Icons.close;
+                            clicked => { root.close-request(); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 120px;
+                    border-radius: 10px;
+                    background: Theme.shadow.with-alpha(0.25);
+                    border-width: 1px;
+                    border-color: Theme.glass-border;
+                    clip: true;
+
+                    if !root.picking && LaunchOptions.draft.length == 0: VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            Image {
+                                width: 28px;
+                                height: 28px;
+                                source: Icons.settings-launch-arguments;
+                                colorize: Theme.tertiary-text;
+                            }
+                        }
+                        Text {
+                            text: Strings.launch-empty;
+                            color: Theme.primary-text;
+                            font-size: 15px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: Strings.launch-empty-hint;
+                            color: Theme.secondary-text;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-top: 8px;
+                            ActionButton {
+                                primary: true;
+                                icon: Icons.sidebar-launch-arguments;
+                                text: Strings.launch-add;
+                                clicked => { root.picking = true; }
+                            }
+                        }
+                    }
+
+                    if !root.picking && LaunchOptions.draft.length > 0: list := Flickable {
+                        interactive: !Gestures.locked;
+                        content-height: rows.preferred-height;
+
+                        rows := VerticalLayout {
+                            width: list.width;
+                            padding: 8px;
+                            spacing: 0px;
+                            alignment: start;
+
+                            for option[index] in LaunchOptions.draft: OptionRow {
+                                option: option;
+                                index: index;
+                            }
+                            HorizontalLayout {
+                                padding: 6px;
+                                alignment: start;
+                                ActionButton {
+                                    quiet: true;
+                                    icon: Icons.sidebar-launch-arguments;
+                                    text: Strings.launch-add;
+                                    clicked => { root.picking = true; }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.picking: VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+
+                            ActionButton {
+                                quiet: true;
+                                icon: Icons.shared-arrow;
+                                icon-rotation: 180deg;
+                                clicked => { root.picking = false; }
+                            }
+                            Text {
+                                text: Strings.launch-add-title;
+                                color: Theme.primary-text;
+                                font-size: 14px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TextField {
+                            icon: Icons.settings-search;
+                            placeholder: Strings.launch-search;
+                            init => { self.start-editing(); }
+                            edited(text) => { root.query = text; }
+                        }
+
+                        picker := Flickable {
+                            vertical-stretch: 1;
+                            interactive: !Gestures.locked;
+                            content-height: keys-list.preferred-height;
+
+                            keys-list := VerticalLayout {
+                                width: picker.width;
+                                spacing: 0px;
+                                alignment: start;
+
+                                for item[index] in LaunchOptions.catalog: VerticalLayout {
+                                    property <bool> shown: LaunchOptions.matches(index, root.query);
+
+                                    if self.shown && root.query == "" && (index == 0 || LaunchOptions.catalog[index - 1].group != item.group): HorizontalLayout {
+                                        padding-left: 16px;
+                                        height: 30px;
+
+                                        Text {
+                                            text: item.group;
+                                            color: Theme.tertiary-text;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            vertical-alignment: bottom;
+                                        }
+                                    }
+                                    if self.shown: KeyRow {
+                                        item: item;
+                                        added: LaunchOptions.has(item.key, LaunchOptions.revision);
+                                        clicked => {
+                                            LaunchOptions.add(index);
+                                            root.picking = false;
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-top: 12px;
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    padding-bottom: 4px;
+                                    spacing: 8px;
+
+                                    custom := TextField {
+                                        horizontal-stretch: 1;
+                                        placeholder: Strings.launch-custom;
+                                        accepted(text) => {
+                                            LaunchOptions.add-custom(text);
+                                            root.picking = false;
+                                        }
+                                    }
+                                    ActionButton {
+                                        text: Strings.launch-add-button;
+                                        enabled: custom.text != "";
+                                        clicked => {
+                                            LaunchOptions.add-custom(custom.text);
+                                            root.picking = false;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: 6px;
+
+                    Text {
+                        text: Strings.launch-preview;
+                        color: Theme.tertiary-text;
+                        font-size: 11px;
+                        font-weight: 600;
+                    }
+                    Rectangle {
+                        height: max(34px, line.preferred-height + 16px);
+                        border-radius: 8px;
+                        background: Theme.hover;
+                        border-width: 1px;
+                        border-color: Theme.glass-border;
+
+                        line := Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            text: LaunchOptions.preview != "" ? LaunchOptions.preview : Strings.launch-preview-empty;
+                            color: LaunchOptions.preview != "" ? Theme.primary-text : Theme.tertiary-text;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 8px;
+
+                    ActionButton {
+                        quiet: true;
+                        icon: Icons.shared-arrow;
+                        text: Strings.settings-view-online;
+                        clicked => { Links.open("https://docs.getaurora.moe/engine/launch-arguments"); }
+                    }
+                    ActionButton {
+                        icon: Icons.shared-folder;
+                        text: Strings.launch-import;
+                        clicked => { LaunchOptions.import(); }
+                    }
+                    ActionButton {
+                        icon: Icons.sidebar-downloads;
+                        text: Strings.launch-export;
+                        enabled: LaunchOptions.draft.length > 0;
+                        clicked => { LaunchOptions.export(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    ActionButton {
+                        text: Strings.confirm-cancel;
+                        clicked => { root.close-request(); }
+                    }
+                    ActionButton {
+                        primary: true;
+                        text: Strings.launch-save;
+                        enabled: LaunchOptions.dirty;
+                        clicked => { LaunchOptions.save(); }
+                    }
+                }
+            }
+        }
+    }
+}

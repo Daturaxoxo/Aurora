@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion } from "../global/global.slint";
+import { Motion, Gestures } from "../global/global.slint";
 
 export component Tooltip inherits Rectangle {
     in property <string> text;
@@ -165,6 +165,7 @@ export component DropdownMenu inherits Rectangle {
         TouchArea { }
 
         list := Flickable {
+            interactive: !Gestures.locked;
             width: parent.width;
             height: parent.height;
             content-height: root.list-height;

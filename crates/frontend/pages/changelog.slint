@@ -5,6 +5,7 @@ import { Strings } from "../global/translations.slint";
 import { Changelog, Links, Release, Section, Change, ChangeKind } from "../global/data.slint";
 import { Navigation, Page } from "../global/navigation.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { Gestures } from "../global/global.slint";
 
 global Kinds {
     public pure function color(kind: ChangeKind) -> color {
@@ -450,6 +451,7 @@ export component ChangelogPage inherits Rectangle {
             border-radius: 12px;
 
             Flickable {
+                interactive: !Gestures.locked;
                 content-height: versions.preferred-height;
 
                 versions := VerticalLayout {
@@ -480,6 +482,7 @@ export component ChangelogPage inherits Rectangle {
             border-radius: 12px;
 
             detail := Flickable {
+                interactive: !Gestures.locked;
                 content-width: detail.width;
                 content-height: content.preferred-height;
 

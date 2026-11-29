@@ -1,9 +1,9 @@
 import { Theme } from "../global/theme.slint";
-import { Motion } from "../global/global.slint";
+import { Motion, Typography, Gestures } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Menu, MenuOption } from "overlays.slint";
 import { Strings } from "../global/translations.slint";
-import { Files, PathKind } from "../global/data.slint";
+import { Files, PathKind, ColorText } from "../global/data.slint";
 
 export struct PillOption {
     icon: image,
@@ -159,6 +159,7 @@ export component PillSwitch inherits Rectangle {
 
 export component ActionButton inherits Rectangle {
     in property <image> icon;
+    in property <angle> icon-rotation;
     in property <string> text;
     in property <bool> primary;
     in property <bool> danger;
@@ -213,7 +214,7 @@ export component ActionButton inherits Rectangle {
                 height: 14px;
                 source: root.busy ? Icons.shared-refresh : root.icon;
                 colorize: root.ink;
-                transform-rotation: root.busy ? -mod(animation-tick() / 1ms, 900) / 900 * 360deg : 0deg;
+                transform-rotation: root.busy ? -mod(animation-tick() / 1ms, 900) / 900 * 360deg : root.icon-rotation;
                 animate colorize { duration: Motion.hover; }
             }
         }
@@ -707,7 +708,6 @@ export component TextField inherits Rectangle {
                     text <=> root.text;
                     enabled: root.enabled;
                     read-only: root.read-only;
-                    single-line: true;
                     input-type: !root.numeric ? InputType.text : root.step >= 1 && root.minimum >= 0 ? InputType.number : InputType.decimal;
                     color: Theme.primary-text;
                     selection-background-color: Theme.selection;
@@ -926,6 +926,18 @@ export component Slider inherits Rectangle {
         }
 
         touch := TouchArea {
+            property <int> gesture-id;
+            init => {
+                self.gesture-id = Gestures.next-id;
+                Gestures.next-id += 1;
+            }
+            changed has-hover => {
+                if self.has-hover {
+                    Gestures.hover-owner = self.gesture-id;
+                } else if Gestures.hover-owner == self.gesture-id {
+                    Gestures.hover-owner = 0;
+                }
+            }
             x: 0;
             width: root.track-width;
             enabled: root.enabled;
@@ -934,11 +946,13 @@ export component Slider inherits Rectangle {
             pointer-event(event) => {
                 if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
                     root.dragging = true;
+                    Gestures.holding = true;
                     scope.focus();
                     root.set-from(self.mouse-x);
                 }
                 if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
                     root.dragging = false;
+                    Gestures.holding = false;
                     root.sliding = false;
                     root.released(root.value);
                 }
@@ -1154,6 +1168,7 @@ export component HotkeyField inherits Rectangle {
     pure function name(text: string) -> string {
         if text == Key.Return { return "Enter"; }
         if text == Key.Tab { return "Tab"; }
+        if text == Key.Backspace { return "Backspace"; }
         if text == " " { return "Space"; }
         if text == Key.Insert { return "Insert"; }
         if text == Key.Delete { return "Delete"; }
@@ -1223,11 +1238,6 @@ export component HotkeyField inherits Rectangle {
         key-pressed(event) => {
             if !root.recording { return reject; }
             if event.text == Key.Escape {
-                root.error = "";
-                root.stop();
-                return accept;
-            }
-            if event.text == Key.Backspace {
                 root.error = "";
                 root.save({ key: "" });
                 return accept;
@@ -1329,6 +1339,935 @@ export component HotkeyField inherits Rectangle {
             if root.hotkey.meta: VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: "Win"; } }
             if root.hotkey.meta: KeyPlus { }
             VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: root.hotkey.key; } }
+        }
+    }
+}
+
+export component ColorButton inherits Rectangle {
+    in property <color> value;
+    in property <bool> alpha;
+    in property <bool> open;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover && root.enabled;
+    property <bool> held: touch.pressed && root.enabled;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    height: 32px;
+    border-radius: 8px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.held || root.open ? Theme.pressed
+        : root.hovered ? Theme.pressed.mix(Theme.hover, 0.5)
+        : Theme.hover;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        y: root.held ? 1px : 0px;
+        height: root.height;
+        padding-left: 7px;
+        padding-right: 12px;
+        spacing: 8px;
+        animate y { duration: Motion.hover; easing: ease-out-quart; }
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 5px;
+                background: root.value;
+                border-width: 1px;
+                border-color: Theme.glass-border;
+            }
+        }
+        Text {
+            text: ColorText.hex(root.value, root.alpha);
+            color: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+        Rectangle {
+            width: 14px;
+            Image {
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 14px;
+                height: 14px;
+                source: Icons.shared-chevron;
+                colorize: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+                transform-rotation: root.open ? 180deg : 0deg;
+                animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
+            }
+        }
+    }
+}
+
+component ColorBar inherits Rectangle {
+    in property <brush> fill;
+    in property <float> ratio;
+    in property <color> knob;
+    callback moved(float);
+
+    property <length> knob-size: 16px;
+    property <bool> dragging;
+
+    function set(x: length) {
+        root.moved(clamp((x - root.knob-size / 2) / max(root.width - root.knob-size, 1px), 0, 1));
+    }
+
+    height: 16px;
+
+    Rectangle {
+        y: 2px;
+        height: 12px;
+        border-radius: 6px;
+        background: root.fill;
+        border-width: 1px;
+        border-color: Theme.glass-border;
+    }
+
+    Rectangle {
+        x: round((root.width - root.knob-size) * clamp(root.ratio, 0, 1) / 1phx) * 1phx;
+        width: root.knob-size;
+        height: root.knob-size;
+        border-radius: root.knob-size / 2;
+        background: root.knob;
+        border-width: 2px;
+        border-color: Theme.primary-text;
+        drop-shadow-blur: 4px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: Theme.shadow;
+    }
+
+    TouchArea {
+        property <int> gesture-id;
+        init => {
+            self.gesture-id = Gestures.next-id;
+            Gestures.next-id += 1;
+        }
+        changed has-hover => {
+            if self.has-hover {
+                Gestures.hover-owner = self.gesture-id;
+            } else if Gestures.hover-owner == self.gesture-id {
+                Gestures.hover-owner = 0;
+            }
+        }
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.dragging = true;
+                Gestures.holding = true;
+                root.set(self.mouse-x);
+            }
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                root.dragging = false;
+                Gestures.holding = false;
+            }
+        }
+        moved => {
+            if root.dragging { root.set(self.mouse-x); }
+        }
+    }
+}
+
+component Swatch inherits Rectangle {
+    in property <color> value;
+    in property <bool> selected;
+    callback clicked();
+
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: 2px;
+        border-color: Theme.primary-text;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: Motion.hover; }
+    }
+
+    Rectangle {
+        x: root.selected ? 4px : touch.has-hover ? 1px : 2px;
+        y: self.x;
+        width: root.width - self.x * 2;
+        height: self.width;
+        border-radius: root.selected ? 3px : 5px;
+        background: root.value;
+        border-width: 1px;
+        border-color: Theme.glass-border;
+        animate x, border-radius { duration: Motion.hover; easing: ease-out-quart; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ColorPanel inherits Rectangle {
+    in-out property <color> value;
+    in property <bool> alpha;
+    in property <color> default-value;
+    in property <string> default-text;
+    in property <string> theme-text;
+    in property <string> recent-text;
+    in property <string> invalid-text;
+
+    property <float> hue;
+    property <float> sat;
+    property <float> val;
+    property <float> alp: 1;
+    property <bool> dragging;
+    property <string> hex: ColorText.hex(root.value, root.alpha);
+    property <string> hex-error;
+    property <[color]> presets: [Theme.accent, Theme.accent-strong, Theme.success, Theme.warning, Theme.danger, Theme.overhaul, Theme.adjustment, Theme.favorite];
+
+    function load() {
+        if root.value == hsv(root.hue, root.sat, root.val, root.alp) { return; }
+        root.sat = root.value.to-hsv().saturation;
+        root.val = root.value.to-hsv().value;
+        root.alp = root.value.to-hsv().alpha;
+        if root.sat > 0 && root.val > 0 { root.hue = root.value.to-hsv().hue; }
+    }
+
+    function apply() {
+        root.value = hsv(root.hue, root.sat, root.val, root.alpha ? root.alp : 1);
+    }
+
+    function pick(x: length, y: length) {
+        root.sat = clamp(x / square.width, 0, 1);
+        root.val = clamp(1 - y / square.height, 0, 1);
+        root.apply();
+    }
+
+    init => { root.load(); }
+    changed value => { root.load(); }
+    changed hex => {
+        if !field.focused { field.text = root.hex; }
+    }
+
+    height: max(square.height, side.preferred-height);
+
+    square := Rectangle {
+        x: 0;
+        y: 0;
+        width: 220px;
+        height: 140px;
+        border-radius: 8px;
+        clip: true;
+        background: @linear-gradient(90deg, hsv(root.hue, 0, 1) 0%, hsv(root.hue, 1, 1) 100%);
+
+        Rectangle {
+            background: @linear-gradient(180deg, hsv(0, 0, 0, 0) 0%, hsv(0, 0, 0, 1) 100%);
+        }
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+        }
+
+        Rectangle {
+            x: round((root.sat * square.width - self.width / 2) / 1phx) * 1phx;
+            y: round(((1 - root.val) * square.height - self.height / 2) / 1phx) * 1phx;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: hsv(root.hue, root.sat, root.val);
+            border-width: 2px;
+            border-color: Theme.primary-text;
+            drop-shadow-blur: 4px;
+            drop-shadow-color: Theme.shadow;
+        }
+
+        TouchArea {
+            property <int> gesture-id;
+            init => {
+                self.gesture-id = Gestures.next-id;
+                Gestures.next-id += 1;
+            }
+            changed has-hover => {
+                if self.has-hover {
+                    Gestures.hover-owner = self.gesture-id;
+                } else if Gestures.hover-owner == self.gesture-id {
+                    Gestures.hover-owner = 0;
+                }
+            }
+            mouse-cursor: crosshair;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    root.dragging = true;
+                    Gestures.holding = true;
+                    root.pick(self.mouse-x, self.mouse-y);
+                }
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                    root.dragging = false;
+                    Gestures.holding = false;
+                }
+            }
+            moved => {
+                if root.dragging { root.pick(self.mouse-x, self.mouse-y); }
+            }
+        }
+    }
+
+    side := VerticalLayout {
+        x: square.width + 16px;
+        y: 0;
+        width: min(root.width - self.x, 320px);
+        height: self.preferred-height;
+        spacing: 10px;
+        alignment: start;
+
+        ColorBar {
+            fill: @linear-gradient(90deg, hsv(0, 1, 1) 0%, hsv(60, 1, 1) 16.67%, hsv(120, 1, 1) 33.33%, hsv(180, 1, 1) 50%, hsv(240, 1, 1) 66.67%, hsv(300, 1, 1) 83.33%, hsv(360, 1, 1) 100%);
+            ratio: root.hue / 360;
+            knob: hsv(root.hue, 1, 1);
+            moved(ratio) => {
+                root.hue = ratio * 360;
+                root.apply();
+            }
+        }
+
+        if root.alpha: ColorBar {
+            fill: @linear-gradient(90deg, hsv(root.hue, root.sat, root.val, 0) 0%, hsv(root.hue, root.sat, root.val, 1) 100%);
+            ratio: root.alp;
+            knob: hsv(root.hue, root.sat, root.val, root.alp);
+            moved(ratio) => {
+                root.alp = ratio;
+                root.apply();
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            field := TextField {
+                width: 130px;
+                text: root.hex;
+                error: root.hex-error;
+                max-length: 9;
+                edited => { root.hex-error = ""; }
+                accepted(text) => {
+                    if ColorText.valid(text) {
+                        root.hex-error = "";
+                        root.value = ColorText.parse(text);
+                        self.text = root.hex;
+                    } else {
+                        root.hex-error = root.invalid-text;
+                    }
+                }
+            }
+            ActionButton {
+                quiet: true;
+                icon: Icons.shared-retry;
+                text: root.default-text;
+                enabled: root.value != root.default-value;
+                clicked => { root.value = root.default-value; }
+            }
+        }
+
+        Text {
+            text: root.theme-text;
+            color: Theme.tertiary-text;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for preset in root.presets: Swatch {
+                value: preset;
+                selected: preset == root.value;
+                clicked => { root.value = preset; }
+            }
+        }
+
+        if ColorText.recent.length > 0: Text {
+            text: root.recent-text;
+            color: Theme.tertiary-text;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        if ColorText.recent.length > 0: HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for recent in ColorText.recent: Swatch {
+                value: recent;
+                selected: recent == root.value;
+                clicked => { root.value = recent; }
+            }
+        }
+    }
+}
+
+export component OptionTile inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    in property <length> box-width: 96px;
+    in property <length> box-height: 56px;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover && root.enabled;
+    property <bool> lit: root.hovered || root.selected;
+
+    width: root.box-width;
+    height: root.box-height + 34px;
+    opacity: root.enabled ? 1 : 0.45;
+    animate opacity { duration: Motion.hover; }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    Rectangle {
+        x: root.lit ? 0px : 2px;
+        y: self.x;
+        width: root.box-width - self.x * 2;
+        height: root.box-height - self.x * 2;
+        border-radius: root.lit ? 11px : 10px;
+        background: touch.pressed ? Theme.pressed : root.selected ? Theme.accent-soft : root.hovered ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover;
+        border-width: root.selected ? 2px : 1px;
+        border-color: root.selected ? Theme.accent : root.hovered ? Theme.secondary-text.with-alpha(0.45) : Theme.glass-border;
+        animate x, y, width, height, border-radius { duration: Motion.toggle; easing: ease-out-quart; }
+        animate background, border-color { duration: Motion.hover; }
+    }
+
+    Rectangle {
+        width: root.box-width;
+        height: root.box-height;
+        y: 0;
+        clip: true;
+
+        @children
+    }
+
+    Rectangle {
+        x: 6px;
+        y: 6px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.accent;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: Motion.hover; }
+
+        Image {
+            x: 3px;
+            y: 3px;
+            width: 10px;
+            height: 10px;
+            source: Icons.shared-check;
+            colorize: Theme.text-on-accent;
+        }
+    }
+
+    VerticalLayout {
+        y: root.box-height + 6px;
+        width: root.box-width;
+        height: 28px;
+        spacing: 1px;
+        alignment: start;
+
+        Text {
+            text: root.label;
+            color: root.lit ? Theme.primary-text : Theme.secondary-text;
+            font-size: 11px;
+            font-weight: root.selected ? 600 : 500;
+            horizontal-alignment: center;
+            overflow: elide;
+            animate color { duration: Motion.hover; }
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            color: Theme.tertiary-text;
+            font-size: 10px;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export struct FontChoice {
+    name: string,
+    family: string,
+    sample: string,
+}
+
+export component FontPicker inherits Rectangle {
+    in property <[FontChoice]> fonts;
+    in-out property <int> selected;
+    in property <string> add-text;
+    in property <string> missing-text;
+    in property <length> available-width;
+    callback add();
+
+    property <length> tile-width: 96px;
+    property <length> tile-height: 90px;
+    property <length> gap: 8px;
+    property <int> count: root.fonts.length + 1;
+    property <int> columns: max(1, floor((root.available-width + root.gap) / (root.tile-width + root.gap)));
+    property <int> rows: ceil(root.count / root.columns);
+
+    pure function tile-x(index: int) -> length {
+        return mod(index, root.columns) * (root.tile-width + root.gap);
+    }
+
+    pure function tile-y(index: int) -> length {
+        return floor(index / root.columns) * (root.tile-height + root.gap);
+    }
+
+    preferred-height: root.rows * (root.tile-height + root.gap) - root.gap;
+    min-height: self.preferred-height;
+
+    OptionTile {
+        x: root.tile-x(0);
+        y: root.tile-y(0);
+        label: root.add-text;
+        clicked => { root.add(); }
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: "+";
+            color: Theme.secondary-text;
+            font-size: 22px;
+            font-weight: 300;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    for font[index] in root.fonts: OptionTile {
+        property <bool> installed: Typography.installed(font.family);
+
+        x: root.tile-x(index + 1);
+        y: root.tile-y(index + 1);
+        label: font.name;
+        hint: self.installed ? "" : root.missing-text;
+        enabled: self.installed;
+        selected: index == root.selected;
+        clicked => { root.selected = index; }
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: font.sample != "" ? font.sample : "Aa";
+            color: Theme.primary-text;
+            font-family: font.family;
+            font-size: 20px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export struct ThemeChoice {
+    id: int,
+    name: string,
+    author: string,
+    url: string,
+    art: image,
+    glass: color,
+    accent: color,
+    second: color,
+    third: color,
+    light: bool,
+}
+
+component ThemeCard inherits Rectangle {
+    in property <ThemeChoice> theme;
+    in property <bool> selected;
+    in property <string> by-text;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+    property <bool> lit: root.hovered || root.selected;
+    property <color> ink: root.theme.light ? root.theme.glass.darker(0.85) : Theme.primary-text;
+    property <length> bar: round(root.height * 0.13 / 1phx) * 1phx;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    card := Rectangle {
+        x: root.lit ? 0px : 3px;
+        y: self.x;
+        width: root.width - self.x * 2;
+        height: root.height - self.x * 2;
+        border-radius: root.lit ? 12px : 10px;
+        clip: true;
+        animate x, border-radius { duration: Motion.toggle; easing: ease-out-quart; }
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.theme.art;
+            image-fit: cover;
+        }
+
+        Rectangle {
+            height: root.bar;
+            y: 0;
+            background: root.theme.glass.with-alpha(0.88);
+
+            Rectangle {
+                x: 10px;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.ink.with-alpha(0.8);
+            }
+            Rectangle {
+                x: parent.width - self.width - 10px;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: round(parent.width * 0.14 / 1phx) * 1phx;
+                height: max(4px, parent.height - 8px);
+                border-radius: 2px;
+                background: root.theme.accent;
+            }
+        }
+
+        Rectangle {
+            x: 10px;
+            y: root.bar + 8px;
+            width: round((parent.width - 20px) * 0.55 / 1phx) * 1phx;
+            height: round(parent.height * 0.24 / 1phx) * 1phx;
+            border-radius: 4px;
+            background: root.theme.glass.with-alpha(0.45);
+            border-width: 1px;
+            border-color: root.ink.with-alpha(0.25);
+
+            Rectangle {
+                x: 5px;
+                y: 5px;
+                width: round(parent.width * 0.5 / 1phx) * 1phx;
+                height: 3px;
+                border-radius: 1px;
+                background: root.ink.with-alpha(0.7);
+            }
+            Rectangle {
+                x: 5px;
+                y: 11px;
+                width: round(parent.width * 0.3 / 1phx) * 1phx;
+                height: 3px;
+                border-radius: 1px;
+                background: root.ink.with-alpha(0.35);
+            }
+        }
+
+        Rectangle {
+            x: 6px;
+            y: parent.height - self.height - 6px;
+            width: parent.width - 12px;
+            height: 38px;
+            border-radius: 7px;
+            background: root.theme.glass.with-alpha(0.94);
+            border-width: 1px;
+            border-color: root.ink.with-alpha(0.12);
+
+            VerticalLayout {
+                x: 9px;
+                width: parent.width - 60px;
+                alignment: center;
+                spacing: 1px;
+
+                Text {
+                    text: root.theme.name;
+                    color: root.ink;
+                    font-size: 12px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.by-text + " " + root.theme.author;
+                    color: root.ink.with-alpha(0.6);
+                    font-size: 10px;
+                    overflow: elide;
+                }
+            }
+
+            HorizontalLayout {
+                x: parent.width - self.width - 9px;
+                width: self.preferred-width;
+                spacing: 4px;
+                alignment: center;
+
+                for dot in [root.theme.accent, root.theme.second, root.theme.third]: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: dot;
+                        border-width: 1px;
+                        border-color: root.ink.with-alpha(0.2);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: root.selected ? 2px : 1px;
+            border-color: root.selected ? Theme.accent : root.hovered ? Theme.secondary-text.with-alpha(0.5) : Theme.glass-border;
+            animate border-color { duration: Motion.hover; }
+        }
+    }
+
+    Rectangle {
+        x: card.x + card.width - self.width - 8px;
+        y: card.y + root.bar + 8px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: Theme.accent;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: Motion.hover; }
+
+        Image {
+            x: 4px;
+            y: 4px;
+            width: 10px;
+            height: 10px;
+            source: Icons.shared-check;
+            colorize: Theme.text-on-accent;
+        }
+    }
+}
+
+component ThemeAction inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Rectangle {
+        x: root.hovered ? 0px : 3px;
+        y: self.x;
+        width: root.width - self.x * 2;
+        height: root.height - self.x * 2;
+        border-radius: root.hovered ? 12px : 10px;
+        background: touch.pressed ? Theme.pressed : root.hovered ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover;
+        border-width: 1px;
+        border-color: root.hovered ? Theme.secondary-text.with-alpha(0.45) : Theme.glass-border;
+        animate x, border-radius { duration: Motion.toggle; easing: ease-out-quart; }
+        animate background, border-color { duration: Motion.hover; }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    source: root.icon;
+                    colorize: root.hovered ? Theme.primary-text : Theme.secondary-text;
+                }
+            }
+            Text {
+                text: root.text;
+                color: root.hovered ? Theme.primary-text : Theme.secondary-text;
+                font-size: 12px;
+                font-weight: 500;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+export component ThemeGrid inherits Rectangle {
+    in property <string> title;
+    in property <[ThemeChoice]> themes;
+    in property <int> selected;
+    in property <length> available-width;
+    in property <bool> actions;
+    in property <string> by-text;
+    in property <string> import-text;
+    in property <string> folder-text;
+    in property <string> show-all-text;
+    in property <string> show-less-text;
+    callback picked(int);
+    callback import();
+    callback open-folder();
+
+    property <length> gap: 6px;
+    property <length> least: 170px;
+    property <int> columns: max(1, floor((root.available-width + root.gap) / (root.least + root.gap)));
+    property <length> card-width: floor((root.available-width - root.gap * (root.columns - 1)) / root.columns / 1phx) * 1phx;
+    property <length> card-height: round(root.card-width * 0.62 / 1phx) * 1phx;
+    property <int> lead: root.actions ? 2 : 0;
+    property <int> total: root.themes.length + root.lead;
+    property <bool> expanded;
+    property <bool> collapsible: root.total > root.columns;
+    property <int> visible-count: root.expanded || !root.collapsible ? root.total : root.columns;
+    property <int> rows: ceil(root.visible-count / root.columns);
+    property <length> grid-top: root.title != "" ? 24px : 0px;
+    property <length> grid-height: root.rows * (root.card-height + root.gap) - root.gap;
+
+    pure function cell-x(index: int) -> length {
+        return mod(index, root.columns) * (root.card-width + root.gap);
+    }
+
+    pure function cell-y(index: int) -> length {
+        return root.grid-top + floor(index / root.columns) * (root.card-height + root.gap);
+    }
+
+    preferred-height: root.grid-top + root.grid-height + (root.collapsible ? 42px : 0px);
+    min-height: self.preferred-height;
+    animate preferred-height, min-height { duration: Motion.toggle; easing: ease-out-quart; }
+    clip: true;
+
+    if root.title != "": Text {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 18px;
+        text: root.title;
+        color: Theme.tertiary-text;
+        font-size: 11px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    if root.actions: ThemeAction {
+        x: root.cell-x(0);
+        y: root.cell-y(0);
+        width: root.card-width;
+        height: root.card-height;
+        icon: Icons.sidebar-downloads;
+        text: root.import-text;
+        clicked => { root.import(); }
+    }
+    if root.actions: ThemeAction {
+        x: root.cell-x(1);
+        y: root.cell-y(1);
+        width: root.card-width;
+        height: root.card-height;
+        icon: Icons.shared-folder;
+        text: root.folder-text;
+        clicked => { root.open-folder(); }
+    }
+
+    for theme[index] in root.themes: ThemeCard {
+        property <int> cell: index + root.lead;
+
+        x: root.cell-x(self.cell);
+        y: root.cell-y(self.cell);
+        width: root.card-width;
+        height: root.card-height;
+        visible: self.cell < root.visible-count;
+        opacity: self.cell < root.visible-count ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+        theme: theme;
+        by-text: root.by-text;
+        selected: theme.id == root.selected;
+        clicked => { root.picked(theme.id); }
+    }
+
+    if root.collapsible: HorizontalLayout {
+        y: root.grid-top + root.grid-height + 8px;
+        height: 32px;
+        alignment: start;
+
+        ActionButton {
+            quiet: true;
+            icon: Icons.shared-chevron;
+            text: root.expanded ? root.show-less-text : root.show-all-text;
+            clicked => { root.expanded = !root.expanded; }
+        }
+    }
+}
+
+export component HoldButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <duration> hold-time: 1200ms;
+    callback confirmed();
+
+    property <bool> holding: touch.pressed && root.enabled;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    height: 32px;
+    border-radius: 8px;
+    clip: true;
+    opacity: root.enabled ? 1 : 0.4;
+    background: Theme.danger.with-alpha(touch.has-hover && root.enabled ? 0.2 : 0.12);
+    border-width: 1px;
+    border-color: Theme.danger.with-alpha(0.35);
+    animate background { duration: Motion.hover; }
+    animate opacity { duration: Motion.hover; }
+
+    Rectangle {
+        x: 0;
+        width: root.holding ? root.width : 0px;
+        background: Theme.danger.with-alpha(0.45);
+        animate width { duration: root.holding ? root.hold-time : Motion.toggle; easing: root.holding ? linear : ease-out-quart; }
+    }
+
+    Timer {
+        interval: root.hold-time;
+        running: root.holding;
+        triggered => { root.confirmed(); }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+    }
+
+    row := HorizontalLayout {
+        y: root.holding ? 1px : 0px;
+        height: root.height;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 7px;
+        animate y { duration: Motion.hover; easing: ease-out-quart; }
+
+        if root.icon.width > 0: Rectangle {
+            width: 14px;
+            Image {
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 14px;
+                height: 14px;
+                source: root.icon;
+                colorize: Theme.danger;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.holding ? Theme.primary-text : Theme.danger;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
         }
     }
 }

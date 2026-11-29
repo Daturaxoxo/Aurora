@@ -1,4 +1,5 @@
 // global values for the slint files. Default spacing, typography, sizes, etc. Whatever is sufficient to go here will go here.
+import { Theme } from "theme.slint";
 
 export global Sizes {
     in-out property <length> window-radius: Preferences.window-radius * 1px;
@@ -15,7 +16,16 @@ export global Backdrop {
 
 export global Typography {
     in-out property <string> family: families[Preferences.font];
+    pure callback installed(string) -> bool;
+    callback add-font();
     out property <[string]> families: ["Segoe UI", "Segoe UI Variable Text", "Leelawadee UI", "Inter", "Manrope", "Noto Sans CJK SC", "Microsoft YaHei", "WenQuanYi Micro Hei"];
+}
+
+export global Gestures {
+    in-out property <bool> holding;
+    in-out property <int> hover-owner;
+    in-out property <int> next-id: 1;
+    out property <bool> locked: holding || hover-owner != 0;
 }
 
 export global Motion {
@@ -79,6 +89,8 @@ export global Preferences {
     in-out property <bool> show-app-version: false;
     in-out property <float> window-radius: 8;
     in-out property <float> window-border: 1;
+    in-out property <color> border-colour: Theme.border-top;
+    in-out property <color> icon-colour: Theme.secondary-text;
     in-out property <bool> animations: true;
     in-out property <float> animation-speed: 1;
     in-out property <int> button-sound: 0;
