@@ -34,14 +34,3 @@ typed-path = "0.13"
 zstd = "0.14"
 
 log = { workspace = true }
-
-[profile.dev]
-debug = "line-tables-only"
-panic = "abort"
-
-[profile.release]
-opt-level = "s"
-lto = "thin"
-codegen-units = 16
-strip = "symbols"
-panic = "abort"
