@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion } from "../global/global.slint";
+import { Motion, Spotlight } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Links, ColorText } from "../global/data.slint";
 import { Strings } from "../global/translations.slint";
@@ -379,8 +379,28 @@ export component SettingRow inherits Rectangle {
     in property <InfoKind> info-kind;
     in property <[InfoLine]> info;
     in property <bool> info-shown: true;
+    in property <string> search-id;
     callback clicked();
     callback reset();
+
+    property <int> pulses: Spotlight.pulses;
+    property <bool> glowing;
+    property <duration> glow-start;
+
+    changed pulses => {
+        if root.search-id != "" && Spotlight.target == root.search-id {
+            Spotlight.jump-y = root.absolute-position.y;
+            Spotlight.jumps += 1;
+            root.glow-start = animation-tick();
+            root.glowing = true;
+        }
+    }
+
+    Timer {
+        interval: 1000ms;
+        running: root.glowing;
+        triggered => { root.glowing = false; }
+    }
 
     property <length> pad: 12px;
     property <length> pad-y: 12px;
@@ -423,6 +443,12 @@ export component SettingRow inherits Rectangle {
             opacity: root.hovered ? 1 : 0;
             animate x, y, width, height, border-radius, opacity { duration: Motion.toggle; easing: ease-out-quart; }
             animate background { duration: Motion.hover; }
+        }
+
+        Rectangle {
+            border-radius: 9px;
+            background: Theme.accent.with-alpha(0.16);
+            opacity: root.glowing ? abs(sin((animation-tick() - root.glow-start) / 1ms * 0.36deg)) : 0;
         }
 
         if root.nested: Rectangle {
@@ -815,6 +841,7 @@ export component SliderRow inherits SettingRow {
 }
 
 export component ColorRow inherits VerticalLayout {
+    in property <string> search-id;
     in property <string> title;
     in property <string> description;
     in-out property <color> value;
@@ -838,6 +865,7 @@ export component ColorRow inherits VerticalLayout {
     }
 
     SettingRow {
+        search-id: root.search-id;
         title: root.title;
         description: root.description;
         enabled: root.enabled;

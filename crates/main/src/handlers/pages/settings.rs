@@ -1,10 +1,17 @@
-use crate::{LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind};
+use crate::{LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
 use log::*;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) {
+    let weak = main_window.as_weak();
+    main_window.global::<SettingsSearch>().on_search(move |query| {
+        if let Some(w) = weak.upgrade() {
+            search(&w, query.as_str());
+        }
+    });
+
     let options = main_window.global::<LaunchOptions>();
     let draft: Rc<VecModel<LaunchOption>> = Rc::new(VecModel::default());
     options.set_draft(ModelRc::from(draft.clone()));
@@ -160,6 +167,34 @@ pub fn register(main_window: &MainWindow) {
 }
 
 // [PRIVATE]
+fn search(main_window: &MainWindow, query: &str) {
+    let search = main_window.global::<SettingsSearch>();
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let mut found: Vec<(i32, i32, usize, SearchEntry)> = Vec::new();
+    if !words.is_empty() {
+        for (order, entry) in search.get_index().iter().enumerate() {
+            let title = entry.title.to_lowercase();
+            let haystack = format!("{} {} {} {}", title, entry.description.to_lowercase(), entry.keywords.to_lowercase(), entry.section.to_lowercase());
+            if !words.iter().all(|word| haystack.contains(word.as_str())) {
+                continue;
+            }
+            let score = words.iter().map(|word| if title.starts_with(word.as_str()) { 3 } else if title.contains(word.as_str()) { 2 } else { 0 }).sum::<i32>();
+            found.push((entry.tab, -score, order, entry));
+        }
+    }
+    found.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    let mut counts = vec![0; 8];
+    for (tab, ..) in &found {
+        if let Some(count) = counts.get_mut(*tab as usize) {
+            *count += 1;
+        }
+    }
+    let results: Vec<SearchEntry> = found.into_iter().map(|(.., entry)| entry).collect();
+    search.set_results(ModelRc::new(VecModel::from(results)));
+    search.set_counts(ModelRc::new(VecModel::from(counts)));
+    search.set_selected(0);
+}
+
 fn to_text(model: &VecModel<LaunchOption>) -> String {
     model
         .iter()

@@ -28,6 +28,13 @@ export global Gestures {
     out property <bool> locked: holding || hover-owner != 0;
 }
 
+export global Spotlight {
+    in-out property <string> target;
+    in-out property <int> pulses;
+    in-out property <length> jump-y;
+    in-out property <int> jumps;
+}
+
 export global Motion {
     in-out property <duration> hover: 120ms;
     in-out property <duration> toggle: 220ms;
