@@ -24,3 +24,167 @@ export component Tooltip inherits Rectangle {
         vertical-alignment: center;
     }
 }
+
+export struct MenuOption {
+    text: string,
+    details: string,
+}
+
+export global Menu {
+    in-out property <[MenuOption]> options;
+    in-out property <int> selected;
+    in-out property <int> highlight;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> width;
+    in-out property <length> anchor;
+    in-out property <bool> open;
+    in-out property <int> owner;
+    in-out property <int> next-owner: 1;
+    in-out property <int> picks;
+    in-out property <int> picked-owner;
+    in-out property <int> picked-index;
+
+    public function pick(index: int) {
+        Menu.picked-owner = Menu.owner;
+        Menu.picked-index = index;
+        Menu.picks += 1;
+        Menu.open = false;
+    }
+
+    public function close() {
+        Menu.open = false;
+    }
+}
+
+component MenuRow inherits Rectangle {
+    in property <MenuOption> option;
+    in property <int> index;
+
+    property <bool> selected: root.index == Menu.selected;
+    property <bool> highlighted: root.index == Menu.highlight;
+
+    min-height: 30px;
+    preferred-height: column.preferred-height;
+    border-radius: 6px;
+    background: root.selected ? Theme.accent-soft
+        : touch.pressed ? Theme.pressed
+        : root.highlighted ? Theme.hover
+        : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Menu.pick(root.index); }
+    }
+
+    property <bool> hovered: touch.has-hover;
+    changed hovered => {
+        if root.hovered { Menu.highlight = root.index; }
+    }
+
+    column := VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 2px;
+        alignment: center;
+
+        Text {
+            text: root.option.text;
+            color: root.selected || root.highlighted ? Theme.primary-text : Theme.secondary-text;
+            font-size: 12px;
+            font-weight: root.selected ? 600 : 500;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+        if root.option.details != "": Text {
+            text: root.option.details;
+            color: Theme.tertiary-text;
+            font-size: 11px;
+        }
+    }
+}
+
+export component DropdownMenu inherits Rectangle {
+    property <length> gap: 4px;
+    property <length> edge: 8px;
+    property <int> visible-rows: 8;
+    property <bool> open: Menu.open;
+    property <length> list-height: ceil(column.preferred-height / 1phx) * 1phx;
+    property <length> panel-height: min(root.list-height, root.visible-rows * 32px - 13px);
+    property <bool> above: Menu.y + Menu.anchor + root.gap + root.panel-height > root.height - root.edge
+        && Menu.y - root.gap - root.panel-height >= root.edge;
+    property <length> offset: root.open ? 0px : (root.above ? 4px : -4px);
+
+    animate offset { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+    changed open => {
+        if root.open {
+            list.content-y = clamp(-(Menu.selected * 32px) + root.panel-height / 2 - 15px, root.panel-height - root.list-height, 0px);
+            scope.focus();
+        }
+    }
+
+    if root.open: TouchArea {
+        clicked => { Menu.close(); }
+        scroll-event(event) => {
+            Menu.close();
+            reject
+        }
+    }
+
+    scope := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if !root.open { return reject; }
+            if event.text == Key.Escape { Menu.close(); return accept; }
+            if event.text == Key.UpArrow { Menu.highlight = max(0, Menu.highlight - 1); return accept; }
+            if event.text == Key.DownArrow { Menu.highlight = min(Menu.options.length - 1, Menu.highlight + 1); return accept; }
+            if event.text == Key.Return || event.text == " " { Menu.pick(Menu.highlight); return accept; }
+            reject
+        }
+    }
+
+    panel := Rectangle {
+        width: max(Menu.width, ceil(column.preferred-width / 1phx) * 1phx);
+        height: root.panel-height;
+        x: round(clamp(Menu.x, root.edge, max(root.edge, root.width - self.width - root.edge)) / 1phx) * 1phx;
+        y: round(((root.above ? Menu.y - root.gap - self.height : Menu.y + Menu.anchor + root.gap) + root.offset) / 1phx) * 1phx;
+        border-radius: 8px;
+        background: Theme.surface;
+        drop-shadow-blur: 16px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: Theme.shadow;
+        opacity: root.open ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+        TouchArea { }
+
+        list := Flickable {
+            width: parent.width;
+            height: parent.height;
+            content-height: root.list-height;
+
+            column := VerticalLayout {
+                width: list.width;
+                padding: 4px;
+                spacing: 2px;
+
+                for option[index] in Menu.options: MenuRow {
+                    option: option;
+                    index: index;
+                }
+            }
+        }
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+        }
+    }
+}

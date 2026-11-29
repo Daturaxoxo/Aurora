@@ -1,43 +1,59 @@
 import { Theme } from "../global/theme.slint";
 import { Motion } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Menu, MenuOption } from "overlays.slint";
+import { Strings } from "../global/translations.slint";
+import { Files, PathKind } from "../global/data.slint";
+
+export struct PillOption {
+    icon: image,
+    text: string,
+    disabled: bool,
+}
 
 component PillSegment inherits Rectangle {
-    in property <image> icon;
-    in property <string> text;
+    in property <PillOption> option;
     in property <bool> selected;
+    in property <bool> compact;
+    in property <bool> enabled: true;
     callback clicked();
 
-    out property <length> content-width: ceil(row.preferred-width / 1phx) * 1phx;
+    property <length> icon-size: root.compact ? 14px : 16px;
+    property <bool> hovered: touch.has-hover && root.enabled;
+
+    opacity: root.enabled ? 1 : 0.4;
+    animate opacity { duration: Motion.hover; }
 
     touch := TouchArea {
-        mouse-cursor: pointer;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 
     row := HorizontalLayout {
-        x: round((parent.width - root.content-width) / 2 / 1phx) * 1phx;
-        width: root.content-width;
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        width: ceil(self.preferred-width / 1phx) * 1phx;
         padding-left: 12px;
         padding-right: 12px;
         spacing: 6px;
 
-        Rectangle {
-            width: 16px;
+        if root.option.icon.width > 0: Rectangle {
+            width: root.icon-size;
             Image {
-                width: 16px;
-                height: 16px;
+                width: root.icon-size;
+                height: root.icon-size;
                 y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
-                source: root.icon;
+                source: root.option.icon;
                 colorize: root.selected ? Theme.accent
-                    : touch.has-hover ? Theme.primary-text
+                    : root.hovered ? Theme.primary-text
                     : Theme.secondary-text;
                 animate colorize { duration: Motion.hover; }
             }
         }
         Text {
-            text: root.text;
-            color: root.selected || touch.has-hover ? Theme.primary-text : Theme.secondary-text;
-            font-size: 13px;
+            text: root.option.text;
+            color: root.selected || root.hovered ? Theme.primary-text : Theme.secondary-text;
+            font-size: root.compact ? 12px : 13px;
             font-weight: root.selected ? 600 : 500;
             vertical-alignment: center;
             animate color { duration: Motion.hover; }
@@ -46,53 +62,98 @@ component PillSegment inherits Rectangle {
 }
 
 export component PillSwitch inherits Rectangle {
-    in property <image> first-icon;
-    in property <string> first-text;
-    in property <image> second-icon;
-    in property <string> second-text;
+    in property <[PillOption]> options;
     in property <int> selected;
+    in property <bool> compact;
+    in property <bool> enabled: true;
     callback selection-changed(int);
 
     property <length> inset: 3px;
-    property <length> segment-width: max(first.content-width, second.content-width);
+    property <length> icon-size: root.compact ? 14px : 16px;
+    property <length> segment-width: ceil(measure.preferred-width / 1phx) * 1phx;
+    property <length> target: root.inset + clamp(root.selected, 0, max(root.options.length - 1, 0)) * root.segment-width;
+    property <length> lead: root.target;
+    property <length> trail: root.target;
 
-    width: root.segment-width * 2 + root.inset * 2;
-    height: 34px;
-    border-radius: 10px;
+    animate lead { duration: Motion.toggle * 0.7; easing: ease-out-quart; }
+    animate trail { duration: Motion.toggle * 1.2; easing: ease-out-quart; }
+
+    pure function usable(index: int) -> bool {
+        return index >= 0 && index < root.options.length && !root.options[index].disabled;
+    }
+
+    pure function next(from: int, direction: int) -> int {
+        if root.usable(from + direction) { return from + direction; }
+        if root.usable(from + direction * 2) { return from + direction * 2; }
+        if root.usable(from + direction * 3) { return from + direction * 3; }
+        return from;
+    }
+
+    function choose(index: int) {
+        if index != root.selected && root.usable(index) {
+            root.selection-changed(index);
+        }
+    }
+
+    width: root.segment-width * root.options.length + root.inset * 2;
+    height: root.compact ? 32px : 34px;
+    border-radius: root.compact ? 9px : 10px;
     background: Theme.glass-background;
     border-width: 1px;
     border-color: Theme.glass-border;
+    opacity: root.enabled ? 1 : 0.4;
+    animate opacity { duration: Motion.hover; }
+
+    measure := VerticalLayout {
+        width: 0px;
+        height: 0px;
+        opacity: 0;
+
+        for option in root.options: HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 6px;
+
+            if option.icon.width > 0: Rectangle { width: root.icon-size; }
+            Text {
+                text: option.text;
+                font-size: root.compact ? 12px : 13px;
+                font-weight: 600;
+            }
+        }
+    }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow { root.choose(root.next(root.selected, -1)); return accept; }
+            if event.text == Key.RightArrow { root.choose(root.next(root.selected, 1)); return accept; }
+            reject
+        }
+    }
 
     Rectangle {
-        x: root.inset + root.selected * root.segment-width;
+        x: round(min(root.lead, root.trail) / 1phx) * 1phx;
         y: root.inset;
-        width: root.segment-width;
+        width: round((root.segment-width + abs(root.lead - root.trail)) / 1phx) * 1phx;
         height: parent.height - root.inset * 2;
-        border-radius: 7px;
+        border-radius: parent.border-radius - root.inset;
         background: Theme.accent-soft;
-        animate x { duration: Motion.toggle; easing: ease-out-quart; }
     }
 
-    first := PillSegment {
-        x: root.inset;
+    for option[index] in root.options: PillSegment {
+        x: root.inset + index * root.segment-width;
         y: root.inset;
         width: root.segment-width;
         height: parent.height - root.inset * 2;
-        icon: root.first-icon;
-        text: root.first-text;
-        selected: root.selected == 0;
-        clicked => { root.selection-changed(0); }
-    }
-
-    second := PillSegment {
-        x: root.inset + root.segment-width;
-        y: root.inset;
-        width: root.segment-width;
-        height: parent.height - root.inset * 2;
-        icon: root.second-icon;
-        text: root.second-text;
-        selected: root.selected == 1;
-        clicked => { root.selection-changed(1); }
+        option: option;
+        compact: root.compact;
+        selected: index == root.selected;
+        enabled: root.enabled && !option.disabled;
+        clicked => {
+            scope.focus();
+            root.choose(index);
+        }
     }
 }
 
@@ -101,48 +162,64 @@ export component ActionButton inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
     in property <bool> danger;
+    in property <bool> destructive;
+    in property <bool> quiet;
+    in property <bool> busy;
+    in property <bool> enabled: true;
     callback clicked();
+
+    property <bool> live: root.enabled && !root.busy;
+    property <bool> hovered: touch.has-hover && root.live;
+    property <bool> held: touch.pressed && root.live;
+    property <bool> has-icon: root.busy || root.icon.width > 0;
+    property <color> ink: root.primary ? Theme.text-on-accent
+        : root.destructive ? Theme.danger
+        : root.danger && root.hovered ? Theme.danger
+        : root.hovered ? Theme.primary-text
+        : Theme.secondary-text;
 
     width: ceil(row.preferred-width / 1phx) * 1phx;
     height: 32px;
     border-radius: 8px;
-    background: root.primary
-        ? (touch.pressed ? Theme.accent-pressed : touch.has-hover ? Theme.accent-hover : Theme.accent)
-        : (touch.pressed ? Theme.pressed : touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover);
-    border-width: root.primary ? 0px : 1px;
-    border-color: Theme.glass-border;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.primary ? (root.held ? Theme.accent-pressed : root.hovered ? Theme.accent-hover : Theme.accent)
+        : root.destructive ? Theme.danger.with-alpha(root.held ? 0.28 : root.hovered ? 0.2 : 0.12)
+        : root.quiet ? (root.held ? Theme.pressed : root.hovered ? Theme.hover : transparent)
+        : (root.held ? Theme.pressed : root.hovered ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover);
+    border-width: root.primary || root.quiet ? 0px : 1px;
+    border-color: root.destructive ? Theme.danger.with-alpha(0.35) : Theme.glass-border;
     animate background { duration: Motion.hover; }
+    animate opacity { duration: Motion.hover; }
 
     touch := TouchArea {
-        mouse-cursor: pointer;
+        enabled: root.live;
+        mouse-cursor: root.live ? pointer : default;
         clicked => { root.clicked(); }
     }
 
     row := HorizontalLayout {
+        y: root.held ? 1px : 0px;
+        height: root.height;
         padding-left: root.text == "" ? 9px : 12px;
         padding-right: root.text == "" ? 9px : 12px;
         spacing: 7px;
+        animate y { duration: Motion.hover; easing: ease-out-quart; }
 
-        if root.icon.width > 0: Rectangle {
+        if root.has-icon: Rectangle {
             width: 14px;
             Image {
                 y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
                 width: 14px;
                 height: 14px;
-                source: root.icon;
-                colorize: root.primary ? Theme.text-on-accent
-                    : root.danger && touch.has-hover ? Theme.danger
-                    : touch.has-hover ? Theme.primary-text
-                    : Theme.secondary-text;
+                source: root.busy ? Icons.shared-refresh : root.icon;
+                colorize: root.ink;
+                transform-rotation: root.busy ? -mod(animation-tick() / 1ms, 900) / 900 * 360deg : 0deg;
                 animate colorize { duration: Motion.hover; }
             }
         }
         if root.text != "": Text {
             text: root.text;
-            color: root.primary ? Theme.text-on-accent
-                : root.danger && touch.has-hover ? Theme.danger
-                : touch.has-hover ? Theme.primary-text
-                : Theme.secondary-text;
+            color: root.ink;
             font-size: 12px;
             font-weight: 600;
             vertical-alignment: center;
@@ -253,5 +330,1005 @@ export component Toggle inherits Rectangle {
             : Theme.secondary-text;
         animate x, width { duration: Motion.toggle; easing: ease-out-quart; }
         animate background { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+}
+
+export component Checkbox inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    property <length> box: 18px;
+    property <bool> hovered: touch.has-hover && root.enabled;
+    property <bool> held: touch.pressed && root.enabled;
+
+    function flip() {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+
+    width: root.text == "" ? root.box : ceil((root.box + 8px + label.preferred-width) / 1phx) * 1phx;
+    height: 20px;
+    opacity: root.enabled ? 1 : 0.4;
+    animate opacity { duration: Motion.hover; }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " {
+                root.flip();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            scope.focus();
+            root.flip();
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: round((root.height - root.box) / 2 / 1phx) * 1phx + (root.held ? 1px : 0px);
+        width: root.box;
+        height: root.box;
+        border-radius: 5px;
+        background: root.checked
+            ? (root.hovered ? Theme.checkbox-on.brighter(0.1) : Theme.checkbox-on)
+            : (root.held ? Theme.pressed : root.hovered ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover);
+        animate y { duration: Motion.hover; easing: ease-out-quart; }
+        animate background { duration: Motion.toggle; easing: ease-out-quart; }
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: root.hovered ? Theme.secondary-text.with-alpha(0.45) : Theme.glass-border;
+            opacity: root.checked ? 0 : 1;
+            animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+        }
+
+        Image {
+            property <length> size: root.checked ? 14px : 7px;
+
+            x: round((root.box - self.width) / 2 / 1phx) * 1phx;
+            y: round((root.box - self.height) / 2 / 1phx) * 1phx;
+            width: round(self.size / 1phx) * 1phx;
+            height: round(self.size / 1phx) * 1phx;
+            source: Icons.shared-check;
+            colorize: Theme.checkbox-tick;
+            opacity: root.checked ? 1 : 0;
+            animate size { duration: root.checked ? Motion.toggle : Motion.hover; easing: root.checked ? ease-out-back : ease-out-quart; }
+            animate opacity { duration: root.checked ? Motion.hover : Motion.hover; }
+        }
+    }
+
+    label := Text {
+        x: root.box + 8px;
+        height: root.height;
+        text: root.text;
+        color: root.hovered ? Theme.primary-text : Theme.secondary-text;
+        font-size: 13px;
+        font-weight: 500;
+        vertical-alignment: center;
+        visible: root.text != "";
+        animate color { duration: Motion.hover; }
+    }
+}
+
+export component Dropdown inherits Rectangle {
+    in property <[MenuOption]> options;
+    in-out property <int> selected;
+    in property <bool> enabled: true;
+    in property <length> least-width: 160px;
+    callback selected-changed(int);
+
+    property <int> id;
+    property <bool> open: Menu.open && Menu.owner == root.id;
+    property <bool> hovered: touch.has-hover && root.enabled;
+    property <bool> held: touch.pressed && root.enabled;
+    property <int> picks: Menu.picks;
+
+    init => {
+        root.id = Menu.next-owner;
+        Menu.next-owner += 1;
+    }
+
+    changed picks => {
+        if Menu.picked-owner == root.id && Menu.picked-index != root.selected {
+            root.selected = Menu.picked-index;
+            root.selected-changed(root.selected);
+        }
+    }
+
+    changed enabled => {
+        if !root.enabled && root.open { Menu.close(); }
+    }
+
+    function show() {
+        Menu.options = root.options;
+        Menu.selected = root.selected;
+        Menu.highlight = root.selected;
+        Menu.x = round(root.absolute-position.x / 1phx) * 1phx;
+        Menu.y = round(root.absolute-position.y / 1phx) * 1phx;
+        Menu.width = root.width;
+        Menu.anchor = root.height;
+        Menu.owner = root.id;
+        Menu.open = true;
+    }
+
+    width: max(root.least-width, ceil((measure.preferred-width + 45px) / 1phx) * 1phx);
+    height: 32px;
+    border-radius: 8px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.held || root.open ? Theme.pressed
+        : root.hovered ? Theme.pressed.mix(Theme.hover, 0.5)
+        : Theme.hover;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+    animate opacity { duration: Motion.hover; }
+
+    measure := VerticalLayout {
+        width: 0px;
+        height: 0px;
+        opacity: 0;
+
+        for option in root.options: Text {
+            text: option.text;
+            font-size: 12px;
+            font-weight: 600;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            if root.open { Menu.close(); } else { root.show(); }
+        }
+    }
+
+    Rectangle {
+        y: root.held ? 1px : 0px;
+        animate y { duration: Motion.hover; easing: ease-out-quart; }
+
+        Text {
+            x: 12px;
+            width: parent.width - 45px;
+            height: parent.height;
+            text: root.selected >= 0 && root.selected < root.options.length ? root.options[root.selected].text : "";
+            color: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+            font-size: 12px;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+
+        Image {
+            x: parent.width - 12px - self.width;
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+            width: 14px;
+            height: 14px;
+            source: Icons.shared-chevron;
+            colorize: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+            transform-rotation: root.open ? 180deg : 0deg;
+            animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
+            animate colorize { duration: Motion.hover; }
+        }
+    }
+}
+
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <image> icon;
+    in property <string> error;
+    in property <string> note;
+    in property <string> display;
+    in property <bool> enabled: true;
+    in property <bool> read-only;
+    in property <bool> numeric;
+    in property <float> minimum: -1000000;
+    in property <float> maximum: 1000000;
+    in property <float> step: 1;
+    in property <int> max-length;
+    in property <length> field-height: 32px;
+    callback edited(string);
+    callback accepted(string);
+    out property <bool> focused: input.has-focus;
+
+    property <string> saved;
+    property <string> last-good;
+    property <bool> dirty;
+    property <bool> hovered: touch.has-hover && root.enabled;
+    property <bool> has-error: root.error != "";
+    property <bool> has-message: root.has-error || root.note != "";
+    property <bool> showing-display: root.display != "" && !root.focused;
+    property <bool> clearable: root.text != "" && !root.read-only && root.enabled && (root.hovered || root.focused);
+    property <bool> counting: root.max-length > 0 && root.focused;
+    property <length> pad: 10px;
+    property <length> text-x: root.icon.width > 0 ? root.pad + 22px : root.pad;
+    property <length> trailing: (root.clearable ? 22px : 0px) + (root.counting ? ceil(counter.preferred-width / 1phx) * 1phx + 8px : 0px);
+
+    init => {
+        root.saved = root.text;
+        root.last-good = root.text;
+    }
+
+    changed text => {
+        if !root.focused {
+            root.saved = root.text;
+            root.last-good = root.text;
+        }
+    }
+
+    changed focused => {
+        if !root.focused && root.dirty { root.commit(); }
+    }
+
+    public function start-editing() {
+        input.focus();
+        input.select-all();
+    }
+
+    pure function format(value: float) -> string {
+        return (root.step >= 1 ? round(value) : round(value * 100) / 100) + "";
+    }
+
+    pure function parsed() -> float {
+        return root.text.is-float() ? root.text.to-float() : (root.saved.is-float() ? root.saved.to-float() : root.minimum);
+    }
+
+    function commit() {
+        if root.numeric {
+            root.text = root.format(clamp(root.parsed(), root.minimum, root.maximum));
+        }
+        root.saved = root.text;
+        root.last-good = root.text;
+        root.dirty = false;
+        root.accepted(root.text);
+    }
+
+    function revert() {
+        root.dirty = false;
+        root.text = root.saved;
+        root.last-good = root.saved;
+        root.edited(root.text);
+    }
+
+    function nudge(direction: int) {
+        root.text = root.format(clamp(root.parsed() + direction * root.step, root.minimum, root.maximum));
+        root.last-good = root.text;
+        root.dirty = true;
+        root.edited(root.text);
+    }
+
+    height: root.field-height + (root.has-message ? 20px : 0px);
+    opacity: root.enabled ? 1 : 0.4;
+    animate height { duration: Motion.toggle; easing: ease-out-quart; }
+    animate opacity { duration: Motion.hover; }
+
+    Rectangle {
+        x: -2px;
+        y: -2px;
+        width: root.width + 4px;
+        height: root.field-height + 4px;
+        border-radius: 10px;
+        border-width: 2px;
+        border-color: (root.has-error ? Theme.danger : Theme.accent).with-alpha(0.25);
+        opacity: root.focused && !root.read-only ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    box := Rectangle {
+        y: 0;
+        height: root.field-height;
+        border-radius: 8px;
+        background: root.read-only ? transparent
+            : root.focused ? Theme.hover
+            : root.hovered ? Theme.pressed.mix(Theme.hover, 0.5)
+            : Theme.hover;
+        border-width: 1px;
+        border-color: root.has-error ? Theme.danger.with-alpha(0.6)
+            : root.focused && !root.read-only ? Theme.accent.with-alpha(0.5)
+            : Theme.glass-border;
+        animate background { duration: Motion.hover; }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? MouseCursor.text : MouseCursor.default;
+            clicked => { input.focus(); }
+        }
+
+        if root.icon.width > 0: Image {
+            x: root.pad;
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+            width: 14px;
+            height: 14px;
+            source: root.icon;
+            colorize: root.focused || root.hovered ? Theme.primary-text : Theme.tertiary-text;
+            animate colorize { duration: Motion.hover; }
+        }
+
+        keys := FocusScope {
+            x: root.text-x;
+            width: parent.width - root.text-x - root.pad - root.trailing;
+            height: parent.height;
+            enabled: root.enabled;
+
+            capture-key-pressed(event) => {
+                if event.text == Key.Escape && !root.read-only {
+                    root.revert();
+                    input.clear-focus();
+                    return accept;
+                }
+                if root.numeric && !root.read-only && event.text == Key.UpArrow { root.nudge(1); return accept; }
+                if root.numeric && !root.read-only && event.text == Key.DownArrow { root.nudge(-1); return accept; }
+                reject
+            }
+
+            Rectangle {
+                clip: true;
+
+                if root.text == "": Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.placeholder;
+                    color: Theme.tertiary-text;
+                    font-size: 12px;
+                    font-weight: 500;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                if root.showing-display: Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.display;
+                    color: Theme.primary-text;
+                    font-size: 12px;
+                    font-weight: 500;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                input := TextInput {
+                    x: 0;
+                    opacity: root.showing-display ? 0 : 1;
+                    width: max(parent.width, self.preferred-width + 2px);
+                    height: parent.height;
+                    text <=> root.text;
+                    enabled: root.enabled;
+                    read-only: root.read-only;
+                    single-line: true;
+                    input-type: !root.numeric ? InputType.text : root.step >= 1 && root.minimum >= 0 ? InputType.number : InputType.decimal;
+                    color: Theme.primary-text;
+                    selection-background-color: Theme.selection;
+                    selection-foreground-color: Theme.primary-text;
+                    font-size: 12px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+
+                    cursor-position-changed(position) => {
+                        if position.x + self.x < 0 {
+                            self.x = -position.x;
+                        } else if position.x + self.x > parent.width - 2px {
+                            self.x = parent.width - 2px - position.x;
+                        }
+                    }
+
+                    edited => {
+                        if root.max-length > 0 && root.text.character-count > root.max-length {
+                            root.text = root.last-good;
+                            return;
+                        }
+                        root.last-good = root.text;
+                        root.dirty = true;
+                        root.edited(root.text);
+                    }
+
+                    accepted => {
+                        if !root.read-only { root.commit(); }
+                    }
+                }
+            }
+        }
+
+        counter := Text {
+            x: parent.width - root.pad - (root.clearable ? 22px : 0px) - self.width;
+            width: ceil(self.preferred-width / 1phx) * 1phx;
+            height: parent.height;
+            text: root.text.character-count + "/" + root.max-length;
+            color: Theme.tertiary-text;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+            opacity: root.counting ? 1 : 0;
+            animate opacity { duration: Motion.hover; }
+        }
+
+        Rectangle {
+            x: parent.width - root.pad + 4px - self.width;
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+            width: 20px;
+            height: 20px;
+            border-radius: 6px;
+            background: clear-touch.has-hover ? Theme.hover : transparent;
+            opacity: root.clearable ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity, background { duration: Motion.hover; }
+
+            clear-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.text = "";
+                    root.last-good = "";
+                    root.dirty = true;
+                    root.edited("");
+                    input.focus();
+                }
+            }
+
+            Image {
+                x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 12px;
+                height: 12px;
+                source: Icons.close;
+                colorize: clear-touch.has-hover ? Theme.primary-text : Theme.tertiary-text;
+                animate colorize { duration: Motion.hover; }
+            }
+        }
+    }
+
+    Text {
+        x: 2px;
+        y: root.field-height + 4px;
+        width: root.width - 4px;
+        text: root.has-error ? root.error : root.note;
+        color: root.has-error ? Theme.danger : Theme.success;
+        font-size: 11px;
+        font-weight: 500;
+        overflow: elide;
+        opacity: root.has-message ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in-out property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <float> reset-value: root.minimum;
+    in property <string> unit;
+    in property <bool> enabled: true;
+    in property <length> track-width: 180px;
+    in property <length> value-width: 44px;
+    callback moved(float);
+    callback released(float);
+
+    property <length> pad: 8px;
+    property <length> travel: root.track-width - root.pad * 2;
+    property <float> range: max(root.maximum - root.minimum, 0.0001);
+    property <int> steps: round(root.range / max(root.step, 0.0001));
+    property <float> ratio: clamp((root.value - root.minimum) / root.range, 0, 1);
+    property <length> knob-center: round((root.pad + root.travel * root.ratio) / 1phx) * 1phx;
+    property <bool> hovered: touch.has-hover && root.enabled;
+    property <bool> dragging;
+    property <bool> sliding;
+    property <bool> editing;
+    property <string> shown-value: (root.step >= 1 ? round(root.value) : round(root.value * 100) / 100) + "";
+
+    pure function snap(raw: float) -> float {
+        return clamp(root.minimum + round((raw - root.minimum) / root.step) * root.step, root.minimum, root.maximum);
+    }
+
+    function set(raw: float) {
+        if root.snap(raw) != root.value {
+            root.value = root.snap(raw);
+            root.moved(root.value);
+        }
+    }
+
+    function set-from(x: length) {
+        root.set(root.minimum + (x - root.pad) / root.travel * root.range);
+    }
+
+    width: root.track-width + 12px + root.value-width;
+    height: 20px;
+    opacity: root.enabled ? 1 : 0.4;
+    animate opacity { duration: Motion.hover; }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow { root.set(root.value - root.step); root.released(root.value); return accept; }
+            if event.text == Key.RightArrow { root.set(root.value + root.step); root.released(root.value); return accept; }
+            if event.text == Key.Home { root.set(root.minimum); root.released(root.value); return accept; }
+            if event.text == Key.End { root.set(root.maximum); root.released(root.value); return accept; }
+            reject
+        }
+    }
+
+    Rectangle {
+        x: root.value-width + 12px;
+        width: root.track-width;
+        height: root.height;
+
+        Rectangle {
+            x: 0;
+            y: round((root.height - self.height) / 2 / 1phx) * 1phx;
+            width: root.track-width;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.hover;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+
+            Rectangle {
+                x: 0;
+                width: root.knob-center;
+                border-radius: parent.border-radius;
+                background: Theme.slider-fill;
+                animate width { duration: root.sliding ? 0ms : Motion.toggle; easing: ease-out-quart; }
+            }
+        }
+
+        if root.steps > 0 && root.steps <= 10: Rectangle {
+            x: 0;
+            width: root.track-width;
+
+            for index in root.steps + 1: Rectangle {
+                property <float> at: index / root.steps;
+
+                x: round((root.pad + root.travel * self.at) / 1phx) * 1phx - 1px;
+                y: round((root.height - self.height) / 2 / 1phx) * 1phx;
+                width: 2px;
+                height: 2px;
+                border-radius: 1px;
+                background: self.at <= root.ratio ? Theme.text-on-accent.with-alpha(0.5) : Theme.tertiary-text.with-alpha(0.6);
+            }
+        }
+
+        Rectangle {
+            property <float> at: clamp((root.reset-value - root.minimum) / root.range, 0, 1);
+
+            x: round((root.pad + root.travel * self.at) / 1phx) * 1phx - 1px;
+            y: round((root.height - self.height) / 2 / 1phx) * 1phx;
+            width: 2px;
+            height: 10px;
+            border-radius: 1px;
+            background: Theme.tertiary-text.with-alpha(0.5);
+        }
+
+        Rectangle {
+            property <length> size: root.hovered || root.dragging ? 16px : 14px;
+
+            x: root.knob-center - self.size / 2;
+            y: round((root.height - self.size) / 2 / 1phx) * 1phx;
+            width: self.size;
+            height: self.size;
+            border-radius: self.size / 2;
+            background: Theme.slider-knob;
+            drop-shadow-blur: 4px;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-color: Theme.shadow;
+            animate x { duration: root.sliding ? 0ms : Motion.toggle; easing: ease-out-quart; }
+            animate width, height, y { duration: Motion.hover; easing: ease-out-quart; }
+        }
+
+        touch := TouchArea {
+            x: 0;
+            width: root.track-width;
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+
+            pointer-event(event) => {
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    root.dragging = true;
+                    scope.focus();
+                    root.set-from(self.mouse-x);
+                }
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                    root.dragging = false;
+                    root.sliding = false;
+                    root.released(root.value);
+                }
+            }
+
+            moved => {
+                if root.dragging {
+                    root.sliding = true;
+                    root.set-from(self.mouse-x);
+                }
+            }
+
+            double-clicked => {
+                if abs(self.mouse-x - root.knob-center) <= 10px {
+                    root.set(root.reset-value);
+                    root.released(root.value);
+                }
+            }
+        }
+    }
+
+    if !root.editing: Text {
+        x: 0;
+        width: root.value-width;
+        height: root.height;
+        text: root.shown-value + root.unit;
+        color: root.dragging || value-touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        animate color { duration: Motion.hover; }
+    }
+
+    value-touch := TouchArea {
+        x: 0;
+        width: root.value-width;
+        enabled: root.enabled && !root.editing;
+        mouse-cursor: MouseCursor.text;
+        clicked => { root.editing = true; }
+    }
+
+    if root.editing: TextField {
+        x: 0;
+        y: round((root.height - self.field-height) / 2 / 1phx) * 1phx;
+        width: root.value-width + 10px;
+        field-height: 26px;
+        text: root.shown-value;
+        numeric: true;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+
+        init => { self.start-editing(); }
+
+        changed focused => {
+            if !self.focused { root.editing = false; }
+        }
+
+        accepted(text) => {
+            root.set(text.to-float());
+            root.released(root.value);
+            root.editing = false;
+        }
+    }
+}
+
+export component PathPicker inherits Rectangle {
+    in-out property <string> path;
+    in property <PathKind> kind: PathKind.folder;
+    in property <string> placeholder;
+    in property <string> error;
+    in property <string> note;
+    in property <bool> detectable;
+    in property <bool> checking;
+    in property <bool> detecting;
+    in property <bool> enabled: true;
+    callback accepted(string);
+    callback detect();
+
+    property <int> id;
+    property <int> picks: Files.picks;
+    property <bool> missing: root.path != "" && !Files.exists(root.path, root.kind);
+    property <string> problem: root.error != "" ? root.error
+        : !root.missing ? ""
+        : root.kind == PathKind.folder ? Strings.path-folder-missing
+        : Strings.path-file-missing;
+
+    init => {
+        root.id = Files.next-owner;
+        Files.next-owner += 1;
+    }
+
+    changed picks => {
+        if Files.picked-owner == root.id {
+            root.path = Files.picked-path;
+            root.accepted(root.path);
+        }
+    }
+
+    height: row.preferred-height;
+
+    row := HorizontalLayout {
+        spacing: 8px;
+
+        field := TextField {
+            horizontal-stretch: 1;
+            icon: root.kind == PathKind.folder ? Icons.shared-folder : Icons.sidebar-mod-manager;
+            text <=> root.path;
+            display: Files.shorten(root.path, floor((self.width - 60px) / 6.5px));
+            placeholder: root.placeholder;
+            error: root.problem;
+            note: root.problem == "" ? root.note : "";
+            enabled: root.enabled;
+            accepted(text) => { root.accepted(text); }
+        }
+
+        if root.detectable: VerticalLayout {
+            alignment: start;
+            ActionButton {
+                quiet: true;
+                icon: Icons.shared-refresh;
+                text: Strings.path-detect;
+                busy: root.detecting;
+                enabled: root.enabled;
+                clicked => { root.detect(); }
+            }
+        }
+
+        VerticalLayout {
+            alignment: start;
+            ActionButton {
+                text: Strings.path-browse;
+                busy: root.checking;
+                enabled: root.enabled;
+                clicked => { Files.browse(root.id, root.path, root.kind); }
+            }
+        }
+
+        VerticalLayout {
+            alignment: start;
+            ActionButton {
+                icon: Icons.shared-folder;
+                enabled: root.enabled && root.path != "" && !root.missing;
+                clicked => { Files.open(root.path); }
+            }
+        }
+    }
+}
+
+export struct Hotkey {
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    meta: bool,
+    key: string,
+}
+
+component KeyCap inherits Rectangle {
+    in property <string> text;
+    in property <bool> live;
+    in property <bool> hovered;
+
+    width: max(22px, ceil((label.preferred-width + 14px) / 1phx) * 1phx);
+    height: 22px;
+    border-radius: 5px;
+    background: root.live ? Theme.accent-soft : root.hovered ? Theme.pressed : Theme.pressed.mix(Theme.hover, 0.5);
+    border-width: 1px;
+    border-color: root.hovered ? Theme.secondary-text.with-alpha(0.45) : Theme.glass-border;
+    animate background, border-color { duration: Motion.hover; }
+
+    Rectangle {
+        x: 3px;
+        y: parent.height - 2px;
+        width: parent.width - 6px;
+        height: 1px;
+        background: Theme.border-top;
+    }
+
+    label := Text {
+        width: parent.width;
+        height: parent.height - 1px;
+        text: root.text;
+        color: Theme.primary-text;
+        font-size: 11px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component KeyPlus inherits Text {
+    text: "+";
+    color: Theme.tertiary-text;
+    font-size: 11px;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+export component HotkeyField inherits Rectangle {
+    in property <Hotkey> hotkey;
+    in property <bool> enabled: true;
+    pure callback check(Hotkey) -> string;
+    callback changed-to(Hotkey);
+
+    out property <bool> recording;
+    property <Hotkey> live;
+    property <string> error;
+    property <bool> hovered: touch.has-hover && root.enabled;
+    property <bool> empty: root.hotkey.key == "";
+    property <bool> live-any: root.live.ctrl || root.live.shift || root.live.alt || root.live.meta;
+
+    pure function name(text: string) -> string {
+        if text == Key.Return { return "Enter"; }
+        if text == Key.Tab { return "Tab"; }
+        if text == " " { return "Space"; }
+        if text == Key.Insert { return "Insert"; }
+        if text == Key.Delete { return "Delete"; }
+        if text == Key.Home { return "Home"; }
+        if text == Key.End { return "End"; }
+        if text == Key.PageUp { return "Page Up"; }
+        if text == Key.PageDown { return "Page Down"; }
+        if text == Key.UpArrow { return "Up"; }
+        if text == Key.DownArrow { return "Down"; }
+        if text == Key.LeftArrow { return "Left"; }
+        if text == Key.RightArrow { return "Right"; }
+        if text == Key.F1 { return "F1"; }
+        if text == Key.F2 { return "F2"; }
+        if text == Key.F3 { return "F3"; }
+        if text == Key.F4 { return "F4"; }
+        if text == Key.F5 { return "F5"; }
+        if text == Key.F6 { return "F6"; }
+        if text == Key.F7 { return "F7"; }
+        if text == Key.F8 { return "F8"; }
+        if text == Key.F9 { return "F9"; }
+        if text == Key.F10 { return "F10"; }
+        if text == Key.F11 { return "F11"; }
+        if text == Key.F12 { return "F12"; }
+        if text == "." { return "Period"; }
+        if text == "," { return "Comma"; }
+        return text.to-uppercase();
+    }
+
+    pure function modifier(text: string) -> bool {
+        return text == Key.Control || text == Key.Shift || text == Key.Alt || text == Key.AltGr || text == Key.Meta;
+    }
+
+    function start() {
+        root.error = "";
+        root.live = { };
+        root.recording = true;
+        scope.focus();
+    }
+
+    function stop() {
+        root.recording = false;
+        root.live = { };
+    }
+
+    function save(value: Hotkey) {
+        root.error = root.check(value);
+        if root.error != "" {
+            root.live = { };
+            return;
+        }
+        root.stop();
+        root.changed-to(value);
+    }
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    height: 32px;
+    opacity: root.enabled ? 1 : 0.4;
+    animate opacity { duration: Motion.hover; }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+
+        changed has-focus => {
+            if !self.has-focus && root.recording { root.stop(); }
+        }
+
+        key-pressed(event) => {
+            if !root.recording { return reject; }
+            if event.text == Key.Escape {
+                root.error = "";
+                root.stop();
+                return accept;
+            }
+            if event.text == Key.Backspace {
+                root.error = "";
+                root.save({ key: "" });
+                return accept;
+            }
+            if root.modifier(event.text) {
+                root.live = {
+                    ctrl: event.modifiers.control || event.text == Key.Control,
+                    shift: event.modifiers.shift || event.text == Key.Shift,
+                    alt: event.modifiers.alt || event.text == Key.Alt || event.text == Key.AltGr,
+                    meta: event.modifiers.meta || event.text == Key.Meta,
+                };
+                return accept;
+            }
+            root.save({
+                ctrl: event.modifiers.control,
+                shift: event.modifiers.shift,
+                alt: event.modifiers.alt,
+                meta: event.modifiers.meta,
+                key: root.name(event.text),
+            });
+            accept
+        }
+
+        key-released(event) => {
+            if !root.recording { return reject; }
+            if root.modifier(event.text) {
+                root.live = {
+                    ctrl: event.modifiers.control && event.text != Key.Control,
+                    shift: event.modifiers.shift && event.text != Key.Shift,
+                    alt: event.modifiers.alt && event.text != Key.Alt && event.text != Key.AltGr,
+                    meta: event.modifiers.meta && event.text != Key.Meta,
+                };
+            }
+            accept
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            if root.recording { root.stop(); } else { root.start(); }
+        }
+    }
+
+    row := HorizontalLayout {
+        x: root.width - self.width;
+        width: ceil(self.preferred-width / 1phx) * 1phx;
+        spacing: 4px;
+        alignment: end;
+
+        if root.recording && !root.live-any: HorizontalLayout {
+            spacing: 7px;
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: root.error != "" ? Theme.danger : Theme.accent;
+                    opacity: 0.35 + 0.65 * abs(sin(animation-tick() / 1ms * 0.25deg));
+                }
+            }
+            Text {
+                text: root.error != "" ? root.error : Strings.hotkey-press;
+                color: root.error != "" ? Theme.danger : Theme.secondary-text;
+                font-size: 12px;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+        }
+
+        if root.recording && root.live-any: HorizontalLayout {
+            spacing: 4px;
+            if root.live.ctrl: VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: "Ctrl"; live: true; } }
+            if root.live.shift: VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: "Shift"; live: true; } }
+            if root.live.alt: VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: "Alt"; live: true; } }
+            if root.live.meta: VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: "Win"; live: true; } }
+            KeyPlus { text: "+ …"; }
+        }
+
+        if !root.recording && root.empty: Text {
+            text: Strings.hotkey-not-set;
+            color: Theme.tertiary-text;
+            font-size: 12px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+
+        if !root.recording && !root.empty: HorizontalLayout {
+            spacing: 4px;
+            if root.hotkey.ctrl: VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: "Ctrl"; } }
+            if root.hotkey.ctrl: KeyPlus { }
+            if root.hotkey.shift: VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: "Shift"; } }
+            if root.hotkey.shift: KeyPlus { }
+            if root.hotkey.alt: VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: "Alt"; } }
+            if root.hotkey.alt: KeyPlus { }
+            if root.hotkey.meta: VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: "Win"; } }
+            if root.hotkey.meta: KeyPlus { }
+            VerticalLayout { alignment: center; KeyCap { hovered: root.hovered; text: root.hotkey.key; } }
+        }
     }
 }

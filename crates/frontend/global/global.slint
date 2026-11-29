@@ -1,7 +1,7 @@
 // global values for the slint files. Default spacing, typography, sizes, etc. Whatever is sufficient to go here will go here.
 
 export global Sizes {
-    in-out property <length> window-radius: 8px;
+    in-out property <length> window-radius: Preferences.window-radius * 1px;
     in-out property <length> topbar-height: 48px;
     in-out property <length> sidebar-width: 240px;
     in-out property <length> sidebar-compact-width: 64px;
@@ -14,7 +14,7 @@ export global Backdrop {
 }
 
 export global Typography {
-    in-out property <string> family: "Segoe UI Variable Text";
+    in-out property <string> family: families[Preferences.font];
     out property <[string]> families: ["Segoe UI", "Segoe UI Variable Text", "Leelawadee UI", "Inter", "Manrope", "Noto Sans CJK SC", "Microsoft YaHei", "WenQuanYi Micro Hei"];
 }
 
@@ -53,4 +53,57 @@ export global Preferences {
     in-out property <bool> banner-drift: true; // [T] The home banner slowly drifts | [F] The home banner stays still (default is true)
 
     in-out property <HomeLayout> home-layout: HomeLayout.spacious; // [compact] Dense dashboard, like Lucid | [spacious] Fewer elements so the art shows (default is spacious)
+
+    in-out property <int> language: 0;
+    in-out property <bool> tray-on-close: true;
+    in-out property <bool> exit-after-game: false;
+    in-out property <bool> always-on-top: false;
+    in-out property <bool> window-resizing: true;
+    in-out property <bool> save-window-size: true;
+    in-out property <bool> confirm-close-playing: true;
+    in-out property <bool> confirm-mod-deletion: true;
+    in-out property <int> windows-notifications: 0;
+    in-out property <float> notification-duration: 3;
+    in-out property <bool> rich-presence: false;
+    in-out property <bool> global-presence: false;
+    in-out property <bool> presence-show-game: true;
+    in-out property <bool> presence-status: true;
+    in-out property <bool> presence-username: false;
+    in-out property <bool> auto-update: true;
+    in-out property <int> update-channel: 0;
+
+    in-out property <int> theme: 0;
+    in-out property <int> font: 1;
+    in-out property <int> background: 0;
+    in-out property <bool> mac-buttons: false;
+    in-out property <bool> show-app-version: false;
+    in-out property <float> window-radius: 8;
+    in-out property <float> window-border: 1;
+    in-out property <bool> animations: true;
+    in-out property <float> animation-speed: 1;
+    in-out property <int> button-sound: 0;
+
+    in-out property <string> game-directory;
+    in-out property <bool> path-finding: true;
+    in-out property <int> loader-provider: 0;
+    in-out property <int> loader-proxy: 0;
+    in-out property <int> mod-loading: 0;
+    in-out property <bool> skip-version-checks: false;
+    in-out property <int> start-method: 0;
+    in-out property <bool> game-toasts: true;
+    in-out property <bool> root-loading: false;
+    in-out property <bool> lua-scripting: false;
+    in-out property <bool> third-party-modules: false;
+    in-out property <bool> aurora-plugins: true;
+    in-out property <bool> developer-tools: false;
+
+    in-out property <bool> telemetry: true;
+    in-out property <bool> session-info: true;
+    in-out property <bool> critical-errors: true;
+    in-out property <bool> app-data: false;
+
+    in-out property <bool> advanced-options: false;
+    in-out property <bool> separate-console: false;
+    in-out property <bool> clear-logs-on-exit: false;
+    in-out property <bool> delete-cache-on-exit: false;
 }

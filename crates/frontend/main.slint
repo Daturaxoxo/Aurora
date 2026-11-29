@@ -3,14 +3,14 @@ import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop } from "gl
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState } from "global/data.slint";
+import { Files, PathKind, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState } from "global/data.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
 import { GamesPage } from "pages/games.slint";
 import { DownloadsPage } from "pages/downloads.slint";
 import { SettingsPage } from "pages/settings.slint";
-import { Tooltip } from "library/overlays.slint";
-export { Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting }
+import { Tooltip, DropdownMenu, Menu } from "library/overlays.slint";
+export { Files, PathKind, Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -234,9 +234,12 @@ export component MainWindow inherits Window {
     property <brush> sidebar-glass: @linear-gradient(180deg, root.chrome-mid 0%, Theme.background-bottom 100%);
     property <bool> frosted: Preferences.background-whole-window && Preferences.frosted-glass && Theme.image-frosted.width > 0;
 
+    property <Page> page: Navigation.current;
+
     init => { Backdrop.width = root.width; Backdrop.height = root.height; }
-    changed width => { Backdrop.width = root.width; }
-    changed height => { Backdrop.height = root.height; }
+    changed width => { Backdrop.width = root.width; Menu.close(); }
+    changed height => { Backdrop.height = root.height; Menu.close(); }
+    changed page => { Menu.close(); }
 
     Rectangle {
         border-radius: root.edge-to-edge ? 0px : Sizes.window-radius;
@@ -534,9 +537,11 @@ export component MainWindow inherits Window {
         shown: SidebarTip.shown && Preferences.sidebar-compact;
     }
 
+    DropdownMenu { }
+
     Rectangle {
         border-radius: Sizes.window-radius;
-        border-width: root.edge-to-edge ? 0px : 1px;
+        border-width: root.edge-to-edge ? 0px : Preferences.window-border * 1px;
         border-color: Theme.glass-border;
     }
 }

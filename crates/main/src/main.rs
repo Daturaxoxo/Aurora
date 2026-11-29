@@ -2,7 +2,7 @@ mod handlers;
 mod library;
 
 use handlers::pages::{games, home};
-use handlers::{fonts, links, window};
+use handlers::{files, fonts, links, window};
 use library::effects;
 use log::*;
 use shared::logging::Logger;
@@ -29,6 +29,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     window::register(&main_window);
     links::register(&main_window);
+    files::register(&main_window);
     effects::update_frosted_image(&main_window);
 
     main_window.run()

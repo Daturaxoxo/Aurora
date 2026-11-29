@@ -863,10 +863,10 @@ export component HomePage inherits Rectangle {
     PillSwitch {
         x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
         y: 16px;
-        first-icon: Icons.home-compact;
-        first-text: Strings.home-compact;
-        second-icon: Icons.home-spacious;
-        second-text: Strings.home-spacious;
+        options: [
+            { icon: Icons.home-compact, text: Strings.home-compact },
+            { icon: Icons.home-spacious, text: Strings.home-spacious },
+        ];
         selected: root.spacious ? 1 : 0;
         selection-changed(index) => {
             Preferences.home-layout = index == 0 ? HomeLayout.compact : HomeLayout.spacious;

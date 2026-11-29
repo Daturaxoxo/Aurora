@@ -146,6 +146,22 @@ export global Downloads {
     callback clear-finished();
 }
 
+export enum PathKind {
+    folder,
+    file,
+}
+
+export global Files {
+    in-out property <int> picks;
+    in-out property <int> picked-owner;
+    in-out property <string> picked-path;
+    in-out property <int> next-owner: 1;
+    callback browse(int, string, PathKind);
+    callback open(string);
+    pure callback exists(string, PathKind) -> bool;
+    pure callback shorten(string, int) -> string;
+}
+
 export global Build {
     in-out property <string> id;
 }

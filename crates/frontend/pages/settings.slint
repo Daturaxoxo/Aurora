@@ -1,47 +1,1082 @@
 import { Theme } from "../global/theme.slint";
-import { Motion } from "../global/global.slint";
+import { Motion, Preferences, HomeLayout } from "../global/global.slint";
 import { Strings } from "../global/translations.slint";
+import { Icons } from "../global/icons.slint";
+import { Navigation } from "../global/navigation.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
-import { Toggle } from "../library/controls.slint";
+import { ActionButton, Slider, TextField, PathPicker, PillSwitch, HotkeyField, Hotkey } from "../library/controls.slint";
+import { SettingsCard, SettingRow, InfoBox, InfoKind, LinkGrid, ExpandRow, PersonRow, ToggleRow, CheckRow, DropdownRow, SliderRow } from "../library/layout.slint";
+import { Build, Changelog, Games, Links } from "../global/data.slint";
+
+component SettingsTab inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+    property <bool> lit: root.selected || root.hovered;
+
+    height: 36px;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Rectangle {
+        x: root.lit ? 0px : 4px;
+        y: root.lit ? 0px : 2px;
+        width: root.width - self.x * 2;
+        height: root.height - self.y * 2;
+        border-radius: 8px;
+        background: root.selected ? Theme.accent-soft : touch.pressed ? Theme.pressed : Theme.hover;
+        opacity: root.lit ? 1 : 0;
+        animate x, y, width, height, opacity { duration: Motion.toggle; easing: ease-out-quart; }
+        animate background { duration: Motion.hover; }
+    }
+
+    Image {
+        x: 18px;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: 18px;
+        height: 18px;
+        source: root.icon;
+        colorize: root.selected ? Theme.accent : root.hovered ? Theme.primary-text : Theme.secondary-text;
+        animate colorize { duration: Motion.hover; }
+    }
+
+    Text {
+        x: 46px;
+        width: root.width - 54px;
+        height: parent.height;
+        text: root.text;
+        color: root.lit ? Theme.primary-text : Theme.secondary-text;
+        font-size: 13px;
+        font-weight: root.selected ? 600 : 500;
+        overflow: elide;
+        vertical-alignment: center;
+        animate color { duration: Motion.hover; }
+    }
+}
+
+component SettingsTabs inherits FrostedPanel {
+    property <length> pad: 8px;
+    property <length> tab-height: 36px;
+    property <length> gap: 2px;
+    property <length> list-top: root.pad + 32px + 10px;
+    property <length> bottom-top: root.height - root.pad - root.tab-height * 3 - root.gap * 2;
+    property <int> tab: Navigation.settings-tab;
+
+    pure function tab-y(index: int) -> length {
+        return index < 5 ? root.list-top + index * (root.tab-height + root.gap) : root.bottom-top + (index - 5) * (root.tab-height + root.gap);
+    }
+
+    out property <bool> searching: search.focused;
+    public function focus-search() { search.start-editing(); }
+
+    border-radius: 12px;
+
+    search := TextField {
+        x: root.pad;
+        y: root.pad;
+        width: root.width - root.pad * 2;
+        icon: Icons.settings-search;
+        placeholder: Strings.settings-search;
+    }
+
+    for item[index] in [
+        { icon: Icons.settings-application, text: Strings.settings-tab-application },
+        { icon: Icons.settings-appearance, text: Strings.settings-appearance },
+        { icon: Icons.settings-engine, text: Strings.settings-tab-engine },
+        { icon: Icons.settings-launch-arguments, text: Strings.nav-launch-arguments },
+        { icon: Icons.settings-hotkeys, text: Strings.settings-tab-hotkeys },
+        { icon: Icons.settings-privacy, text: Strings.settings-tab-privacy },
+        { icon: Icons.settings-advanced, text: Strings.settings-tab-advanced },
+        { icon: Icons.settings-about, text: Strings.settings-tab-about },
+    ]: SettingsTab {
+        x: root.pad;
+        y: root.tab-y(index);
+        width: root.width - root.pad * 2;
+        icon: item.icon;
+        text: item.text;
+        selected: index == root.tab;
+        clicked => { Navigation.settings-tab = index; }
+    }
+}
+
+component TabPane inherits Rectangle {
+    in property <bool> active;
+    in property <bool> shown;
+
+    visible: root.active;
+
+    list := Flickable {
+        content-height: column.preferred-height;
+
+        column := VerticalLayout {
+            width: list.width;
+            padding-bottom: 16px;
+            spacing: 12px;
+            alignment: start;
+
+            Reveal {
+                shown: root.shown && root.active;
+                delay: 40ms;
+
+                VerticalLayout {
+                    spacing: 12px;
+                    @children
+                }
+            }
+        }
+    }
+}
 
 export component SettingsPage inherits Rectangle {
     in property <bool> shown;
     property <length> margin: 16px;
     property <length> top: 58px;
+    property <length> tabs-width: 220px;
+    property <int> tab: Navigation.settings-tab;
+    property <bool> devtools-ready: Preferences.aurora-plugins && Preferences.developer-tools;
+    property <[Hotkey]> hotkey-defaults: [
+        { key: "Insert" },
+        { ctrl: true, key: "Insert" },
+        { ctrl: true, key: "Enter" },
+        { ctrl: true, shift: true, key: "Enter" },
+        { key: "Period" },
+        { alt: true, key: "6" },
+        { alt: true, key: "7" },
+        { alt: true, key: "8" },
+        { alt: true, key: "9" },
+    ];
+    property <[Hotkey]> hotkeys: [
+        { key: "Insert" },
+        { ctrl: true, key: "Insert" },
+        { ctrl: true, key: "Enter" },
+        { ctrl: true, shift: true, key: "Enter" },
+        { key: "Period" },
+        { alt: true, key: "6" },
+        { alt: true, key: "7" },
+        { alt: true, key: "8" },
+        { alt: true, key: "9" },
+    ];
+    property <[string]> hotkey-titles: [
+        Strings.hotkey-toggle-window,
+        Strings.hotkey-dev-console,
+        Strings.hotkey-launch-mods,
+        Strings.hotkey-launch-vanilla,
+        Strings.hotkey-devtools,
+        Strings.hotkey-dump-memory,
+        Strings.hotkey-dump-characters,
+        Strings.hotkey-list-mods,
+        Strings.hotkey-game-console,
+    ];
 
-    Text {
-        x: root.margin + 4px;
-        y: 16px;
-        height: 34px;
-        text: Strings.nav-settings;
-        color: Theme.primary-text;
-        font-size: 16px;
-        font-weight: 600;
-        vertical-alignment: center;
-        opacity: root.shown ? 1 : 0;
-        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    pure function equal(a: Hotkey, b: Hotkey) -> bool {
+        return a.key == b.key && a.ctrl == b.ctrl && a.shift == b.shift && a.alt == b.alt && a.meta == b.meta;
     }
 
-    Reveal {
-        x: root.margin;
-        y: root.top;
-        width: 360px;
-        height: 64px;
-        shown: root.shown;
-        delay: 60ms;
+    pure function clash(hotkey: Hotkey, index: int, other: int) -> bool {
+        return index != other && hotkey.key != "" && root.equal(hotkey, root.hotkeys[other]);
+    }
 
-        FrostedPanel {
-            border-radius: 12px;
+    pure function used-by(hotkey: Hotkey, index: int) -> string {
+        if root.clash(hotkey, index, 0) { return Strings.hotkey-used-by + " " + root.hotkey-titles[0]; }
+        if root.clash(hotkey, index, 1) { return Strings.hotkey-used-by + " " + root.hotkey-titles[1]; }
+        if root.clash(hotkey, index, 2) { return Strings.hotkey-used-by + " " + root.hotkey-titles[2]; }
+        if root.clash(hotkey, index, 3) { return Strings.hotkey-used-by + " " + root.hotkey-titles[3]; }
+        if root.clash(hotkey, index, 4) { return Strings.hotkey-used-by + " " + root.hotkey-titles[4]; }
+        if root.clash(hotkey, index, 5) { return Strings.hotkey-used-by + " " + root.hotkey-titles[5]; }
+        if root.clash(hotkey, index, 6) { return Strings.hotkey-used-by + " " + root.hotkey-titles[6]; }
+        if root.clash(hotkey, index, 7) { return Strings.hotkey-used-by + " " + root.hotkey-titles[7]; }
+        if root.clash(hotkey, index, 8) { return Strings.hotkey-used-by + " " + root.hotkey-titles[8]; }
+        return "";
+    }
 
-            HorizontalLayout {
-                padding: 22px;
-                spacing: 24px;
-                alignment: start;
+    changed shown => {
+        if root.shown { keys.focus(); }
+    }
 
-                Toggle { }
-                Toggle { checked: true; }
-                Toggle { enabled: false; }
-                Toggle { checked: true; enabled: false; }
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if event.modifiers.control && (event.text == "f" || event.text == "F") {
+                tabs.focus-search();
+                return accept;
+            }
+            reject
+        }
+
+        Text {
+            x: root.margin + 4px;
+            y: 16px;
+            height: 34px;
+            text: Strings.nav-settings;
+            color: Theme.primary-text;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+            opacity: root.shown ? 1 : 0;
+            animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+        }
+
+        Reveal {
+            x: root.margin;
+            y: root.top;
+            width: root.tabs-width;
+            height: root.height - root.top - root.margin;
+            shown: root.shown;
+            delay: 40ms;
+
+            tabs := SettingsTabs { }
+        }
+
+        Rectangle {
+            x: root.margin + root.tabs-width + 12px;
+            y: root.top;
+            width: root.width - self.x - root.margin;
+            height: root.height - root.top;
+
+            TabPane {
+                active: root.tab == 0;
+                shown: root.shown;
+
+                SettingsCard {
+                    icon: Icons.settings-application;
+                    title: Strings.settings-general;
+                    description: Strings.settings-general-hint;
+
+                    DropdownRow {
+                        divider: false;
+                        title: Strings.settings-language;
+                        description: Strings.settings-language-hint;
+                        options: [{ text: Strings.settings-english }];
+                        value <=> Preferences.language;
+                        default-value: 0;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-tray;
+                        description: Strings.settings-tray-hint;
+                        value <=> Preferences.tray-on-close;
+                        default-value: true;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-exit-after-game;
+                        description: Strings.settings-exit-after-game-hint;
+                        value <=> Preferences.exit-after-game;
+                        default-value: false;
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.home-spacious;
+                    title: Strings.settings-window;
+                    description: Strings.settings-window-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-always-on-top;
+                        description: Strings.settings-always-on-top-hint;
+                        value <=> Preferences.always-on-top;
+                        default-value: false;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-window-resizing;
+                        description: Strings.settings-window-resizing-hint;
+                        value <=> Preferences.window-resizing;
+                        default-value: true;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-save-window-size;
+                        description: Strings.settings-save-window-size-hint;
+                        value <=> Preferences.save-window-size;
+                        default-value: true;
+                    }
+                    SettingRow {
+                        title: Strings.settings-reset-window-size;
+                        description: Strings.settings-reset-window-size-hint;
+                        ActionButton { icon: Icons.shared-retry; text: Strings.settings-reset; }
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.sidebar-settings;
+                    title: Strings.settings-behaviour;
+                    description: Strings.settings-behaviour-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-confirm-close;
+                        description: Strings.settings-confirm-close-hint;
+                        value <=> Preferences.confirm-close-playing;
+                        default-value: true;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-confirm-delete;
+                        description: Strings.settings-confirm-delete-hint;
+                        value <=> Preferences.confirm-mod-deletion;
+                        default-value: true;
+                    }
+                    DropdownRow {
+                        title: Strings.settings-notifications;
+                        description: Strings.settings-notifications-hint;
+                        options: [
+                            { text: Strings.settings-off },
+                            { text: Strings.settings-when-hidden, details: Strings.settings-when-hidden-hint },
+                            { text: Strings.settings-always },
+                        ];
+                        value <=> Preferences.windows-notifications;
+                        default-value: 0;
+                    }
+                    SliderRow {
+                        title: Strings.settings-notification-duration;
+                        description: Strings.settings-notification-duration-hint;
+                        minimum: 1;
+                        maximum: 3;
+                        step: 0.5;
+                        unit: " s";
+                        value <=> Preferences.notification-duration;
+                        default-value: 3;
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.home-discord;
+                    title: Strings.settings-discord;
+                    description: Strings.settings-discord-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-rich-presence;
+                        description: Strings.settings-rich-presence-hint;
+                        value <=> Preferences.rich-presence;
+                        default-value: false;
+                    }
+                    ToggleRow {
+                        nested: true;
+                        shown: Preferences.rich-presence;
+                        title: Strings.settings-global-presence;
+                        description: Strings.settings-global-presence-hint;
+                        value <=> Preferences.global-presence;
+                        default-value: false;
+                    }
+                    CheckRow {
+                        nested: true;
+                        shown: Preferences.rich-presence;
+                        enabled: !Preferences.global-presence;
+                        title: Strings.settings-show-game;
+                        description: Preferences.global-presence ? Strings.settings-global-overrides : Strings.settings-show-game-hint;
+                        value <=> Preferences.presence-show-game;
+                        default-value: true;
+                    }
+                    CheckRow {
+                        nested: true;
+                        shown: Preferences.rich-presence;
+                        enabled: !Preferences.global-presence;
+                        title: Strings.settings-status-display;
+                        description: Preferences.global-presence ? Strings.settings-global-overrides : Strings.settings-status-display-hint;
+                        value <=> Preferences.presence-status;
+                        default-value: true;
+                    }
+                    CheckRow {
+                        nested: true;
+                        shown: Preferences.rich-presence;
+                        enabled: !Preferences.global-presence;
+                        title: Strings.settings-show-username;
+                        description: Preferences.global-presence ? Strings.settings-global-overrides : Strings.settings-show-username-hint;
+                        value <=> Preferences.presence-username;
+                        default-value: false;
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.sidebar-downloads;
+                    title: Strings.settings-updates;
+                    description: Strings.settings-updates-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-auto-update;
+                        description: Strings.settings-auto-update-hint;
+                        value <=> Preferences.auto-update;
+                        default-value: true;
+                    }
+                    DropdownRow {
+                        enabled: Preferences.advanced-options;
+                        title: Strings.settings-update-channel;
+                        description: Preferences.advanced-options ? Strings.settings-update-channel-hint : Strings.settings-needs-advanced;
+                        options: [
+                            { text: Strings.settings-stable, details: Strings.settings-stable-hint },
+                            { text: Strings.settings-nightly, details: Strings.settings-nightly-hint },
+                        ];
+                        value <=> Preferences.update-channel;
+                        default-value: 0;
+                    }
+                }
+            }
+
+            TabPane {
+                active: root.tab == 1;
+                shown: root.shown;
+
+                SettingsCard {
+                    icon: Icons.settings-appearance;
+                    title: Strings.settings-theme;
+                    description: Strings.settings-theme-hint;
+
+                    DropdownRow {
+                        divider: false;
+                        title: Strings.settings-app-theme;
+                        description: Strings.settings-app-theme-hint;
+                        options: [
+                            { text: "Aurora" }, { text: "Midnight" }, { text: "Ember" }, { text: "Love" }, { text: "Grove" },
+                            { text: "Amethyst" }, { text: "Paper" }, { text: "Desert" }, { text: "Sakura" },
+                        ];
+                        value <=> Preferences.theme;
+                        default-value: 0;
+                    }
+                    SettingRow {
+                        title: Strings.settings-icon-colours;
+                        description: Strings.settings-icon-colours-hint;
+                        ActionButton { text: Strings.settings-choose; }
+                    }
+                    DropdownRow {
+                        title: Strings.settings-font;
+                        description: Strings.settings-font-hint;
+                        options: [
+                            { text: "Segoe UI" },
+                            { text: "Segoe UI Variable Text" },
+                            { text: "Leelawadee UI" },
+                            { text: "Inter" },
+                            { text: "Manrope" },
+                            { text: "Noto Sans CJK SC" },
+                            { text: "Microsoft YaHei" },
+                            { text: "WenQuanYi Micro Hei" },
+                        ];
+                        value <=> Preferences.font;
+                        default-value: 1;
+                    }
+                    DropdownRow {
+                        title: Strings.settings-background;
+                        description: Strings.settings-background-hint;
+                        options: [{ text: Strings.settings-black-hole }];
+                        value <=> Preferences.background;
+                        default-value: 0;
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.home-spacious;
+                    title: Strings.settings-frame;
+                    description: Strings.settings-frame-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-mac-buttons;
+                        description: Strings.settings-mac-buttons-hint;
+                        value <=> Preferences.mac-buttons;
+                        default-value: false;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-app-name;
+                        description: Strings.settings-app-name-hint;
+                        value <=> Preferences.show-app-name;
+                        default-value: false;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-app-version-title;
+                        description: Strings.settings-app-version-title-hint;
+                        value <=> Preferences.show-app-version;
+                        default-value: false;
+                    }
+                    SliderRow {
+                        title: Strings.settings-corner-radius;
+                        description: Strings.settings-corner-radius-hint;
+                        minimum: 0;
+                        maximum: 24;
+                        unit: " px";
+                        value <=> Preferences.window-radius;
+                        default-value: 8;
+                    }
+                    SliderRow {
+                        title: Strings.settings-border-thickness;
+                        description: Strings.settings-border-thickness-hint;
+                        minimum: 0;
+                        maximum: 4;
+                        unit: " px";
+                        value <=> Preferences.window-border;
+                        default-value: 1;
+                    }
+                    SettingRow {
+                        title: Strings.settings-border-colour;
+                        description: Strings.settings-border-colour-hint;
+                        ActionButton { text: Strings.settings-choose; }
+                    }
+                    ToggleRow {
+                        title: Strings.settings-whole-window;
+                        description: Strings.settings-whole-window-hint;
+                        value <=> Preferences.background-whole-window;
+                        default-value: true;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-frosted;
+                        description: Strings.settings-frosted-hint;
+                        value <=> Preferences.frosted-glass;
+                        default-value: true;
+                    }
+                    SettingRow {
+                        nested: true;
+                        shown: Preferences.frosted-glass;
+                        title: Strings.settings-blur;
+                        description: Strings.settings-blur-hint;
+                        modified: Preferences.frost-blur != 3;
+                        reset => { Preferences.frost-blur = 3; }
+                        Slider {
+                            maximum: 10;
+                            reset-value: 3;
+                            value: Preferences.frost-blur;
+                            moved(value) => { Preferences.frost-blur = round(value); }
+                        }
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.sidebar-home;
+                    title: Strings.settings-home;
+                    description: Strings.settings-home-hint;
+
+                    SettingRow {
+                        divider: false;
+                        title: Strings.settings-home-layout;
+                        description: Strings.settings-home-layout-hint;
+                        modified: Preferences.home-layout != HomeLayout.spacious;
+                        reset => { Preferences.home-layout = HomeLayout.spacious; }
+                        PillSwitch {
+                            compact: true;
+                            options: [
+                                { icon: Icons.home-compact, text: Strings.home-compact },
+                                { icon: Icons.home-spacious, text: Strings.home-spacious },
+                            ];
+                            selected: Preferences.home-layout == HomeLayout.compact ? 0 : 1;
+                            selection-changed(index) => { Preferences.home-layout = index == 0 ? HomeLayout.compact : HomeLayout.spacious; }
+                        }
+                    }
+                    SettingRow {
+                        title: Strings.settings-name;
+                        description: Strings.settings-name-hint;
+                        TextField { width: 220px; max-length: 24; text <=> Preferences.preferred-name; }
+                    }
+                    ToggleRow {
+                        title: Strings.settings-banner-clock;
+                        description: Strings.settings-banner-clock-hint;
+                        value <=> Preferences.banner-clock;
+                        default-value: true;
+                    }
+                    SettingRow {
+                        enabled: Preferences.banner-clock;
+                        title: Strings.settings-clock;
+                        description: Preferences.banner-clock ? Strings.settings-clock-hint : Strings.settings-clock-needs;
+                        modified: !Preferences.clock-24h;
+                        reset => { Preferences.clock-24h = true; }
+                        PillSwitch {
+                            compact: true;
+                            options: [{ text: "12h" }, { text: "24h" }];
+                            selected: Preferences.clock-24h ? 1 : 0;
+                            selection-changed(index) => { Preferences.clock-24h = index == 1; }
+                        }
+                    }
+                    ToggleRow {
+                        title: Strings.settings-banner-drift;
+                        description: Strings.settings-banner-drift-hint;
+                        value <=> Preferences.banner-drift;
+                        default-value: true;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-compact-sidebar;
+                        description: Strings.settings-compact-sidebar-hint;
+                        value <=> Preferences.sidebar-compact;
+                        default-value: true;
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.shared-refresh;
+                    title: Strings.settings-animations;
+                    description: Strings.settings-animations-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-enable-animations;
+                        description: Strings.settings-enable-animations-hint;
+                        value <=> Preferences.animations;
+                        default-value: true;
+                    }
+                    SliderRow {
+                        enabled: Preferences.animations;
+                        title: Strings.settings-animation-speed;
+                        description: Strings.settings-animation-speed-hint;
+                        minimum: 0.5;
+                        maximum: 2;
+                        step: 0.1;
+                        unit: "x";
+                        value <=> Preferences.animation-speed;
+                        default-value: 1;
+                    }
+                }
+
+                SettingsCard {
+                    title: Strings.settings-sounds;
+                    description: Strings.settings-sounds-hint;
+
+                    DropdownRow {
+                        divider: false;
+                        title: Strings.settings-button-sound;
+                        description: Strings.settings-button-sound-hint;
+                        options: [
+                            { text: Strings.settings-off },
+                            { text: Strings.settings-sound-tap },
+                            { text: Strings.settings-sound-click },
+                        ];
+                        value <=> Preferences.button-sound;
+                        default-value: 0;
+                    }
+                }
+            }
+
+            TabPane {
+                active: root.tab == 2;
+                shown: root.shown;
+
+                SettingsCard {
+                    icon: Icons.sidebar-games;
+                    title: Strings.settings-game;
+                    description: Strings.settings-game-hint;
+
+                    SettingRow {
+                        divider: false;
+                        title: Strings.settings-current-game;
+                        Text {
+                            text: Games.active >= 0 ? Games.supported[Games.active].name : Strings.settings-no-game;
+                            color: Theme.primary-text;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                    SettingRow {
+                        stacked: true;
+                        title: Strings.settings-game-folder;
+                        description: Strings.settings-game-folder-hint;
+                        PathPicker {
+                            path <=> Preferences.game-directory;
+                            detectable: true;
+                        }
+                    }
+                    ToggleRow {
+                        title: Strings.settings-path-finding;
+                        description: Strings.settings-path-finding-hint;
+                        value <=> Preferences.path-finding;
+                        default-value: true;
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.settings-engine;
+                    title: Strings.settings-loader;
+                    description: Strings.settings-loader-hint;
+
+                    DropdownRow {
+                        divider: false;
+                        title: Strings.settings-loader-provider;
+                        description: Strings.settings-loader-provider-hint;
+                        options: [{ text: "Everlight" }, { text: "UAL" }];
+                        value <=> Preferences.loader-provider;
+                        picked(index) => {
+                            if index == 1 && Preferences.loader-proxy > 1 { Preferences.loader-proxy = 0; }
+                        }
+                    }
+                    DropdownRow {
+                        title: Strings.settings-loader-proxy;
+                        description: Strings.settings-loader-proxy-hint;
+                        options: Preferences.loader-provider == 0 ? [
+                            { text: Strings.settings-proxy-default, details: "version.dll" },
+                            { text: Strings.settings-proxy-alternate, details: "dbghelp.dll" },
+                            { text: Strings.settings-proxy-compatibility, details: "winmm.dll" },
+                            { text: Strings.settings-proxy-universal, details: "winhttp.dll" },
+                            { text: Strings.settings-proxy-extended, details: "dwmapi.dll" },
+                        ] : [
+                            { text: Strings.settings-proxy-default, details: "version.dll" },
+                            { text: Strings.settings-proxy-alternate, details: "dsound.dll" },
+                        ];
+                        value <=> Preferences.loader-proxy;
+                        default-value: 0;
+                        info-kind: InfoKind.warning;
+                        info-shown: Preferences.loader-provider == 0 && Preferences.loader-proxy == 4;
+                        info: [{ text: Strings.settings-proxy-extended-warning }, { text: Strings.settings-proxy-extended-warning-2 }];
+                    }
+                    DropdownRow {
+                        enabled: Preferences.loader-provider == 0;
+                        title: Strings.settings-mod-loading;
+                        description: Strings.settings-mod-loading-hint;
+                        options: [
+                            { text: Strings.settings-signature, details: Strings.settings-signature-hint },
+                            { text: Strings.settings-asset-loader, details: Strings.settings-asset-loader-hint },
+                        ];
+                        value <=> Preferences.mod-loading;
+                        default-value: 0;
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.play;
+                    title: Strings.settings-launching;
+                    description: Strings.settings-launching-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-skip-version;
+                        description: Strings.settings-skip-version-hint;
+                        value <=> Preferences.skip-version-checks;
+                        default-value: false;
+                        info-kind: InfoKind.warning;
+                        info-shown: Preferences.skip-version-checks;
+                        info: [{ text: Strings.settings-skip-version-warning }];
+                    }
+                    DropdownRow {
+                        title: Strings.settings-start-method;
+                        description: Strings.settings-start-method-hint;
+                        options: [
+                            { text: Strings.settings-manual, details: Strings.settings-manual-hint },
+                            { text: Strings.settings-direct, details: Strings.settings-direct-hint },
+                        ];
+                        value <=> Preferences.start-method;
+                        default-value: 0;
+                    }
+                    ToggleRow {
+                        title: Strings.settings-game-toasts;
+                        description: Strings.settings-game-toasts-hint;
+                        value <=> Preferences.game-toasts;
+                        default-value: true;
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.settings-privacy;
+                    title: Strings.settings-security;
+                    description: Strings.settings-security-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-root-loading;
+                        description: Strings.settings-root-loading-hint;
+                        value <=> Preferences.root-loading;
+                        default-value: false;
+                        info-kind: InfoKind.danger;
+                        info-shown: Preferences.root-loading;
+                        info: [{ text: Strings.settings-security-warning }];
+                    }
+                    ToggleRow {
+                        title: Strings.settings-lua;
+                        description: Strings.settings-lua-hint;
+                        value <=> Preferences.lua-scripting;
+                        default-value: false;
+                        info-kind: InfoKind.danger;
+                        info-shown: Preferences.lua-scripting;
+                        info: [{ text: Strings.settings-security-warning }];
+                    }
+                    ToggleRow {
+                        title: Strings.settings-third-party;
+                        description: Strings.settings-third-party-hint;
+                        value <=> Preferences.third-party-modules;
+                        default-value: false;
+                        info-kind: InfoKind.danger;
+                        info-shown: Preferences.third-party-modules;
+                        info: [{ text: Strings.settings-security-warning }];
+                    }
+                    ToggleRow {
+                        title: Strings.settings-plugins;
+                        description: Strings.settings-plugins-hint;
+                        value <=> Preferences.aurora-plugins;
+                        default-value: true;
+                    }
+                    CheckRow {
+                        nested: true;
+                        shown: Preferences.aurora-plugins;
+                        title: Strings.settings-devtools;
+                        description: Strings.settings-devtools-hint;
+                        value <=> Preferences.developer-tools;
+                        default-value: false;
+                    }
+                }
+            }
+
+            TabPane {
+                active: root.tab == 3;
+                shown: root.shown;
+
+                SettingsCard {
+                    icon: Icons.settings-launch-arguments;
+                    title: Strings.settings-launch-options;
+                    description: Strings.settings-launch-options-hint;
+
+                    SettingRow {
+                        divider: false;
+                        title: Strings.settings-launch-options-row;
+                        description: Strings.settings-launch-options-row-hint;
+                        ActionButton { text: Strings.settings-configure; }
+                    }
+                    SettingRow {
+                        title: Strings.settings-view-online;
+                        description: Strings.settings-view-online-hint;
+                        ActionButton {
+                            icon: Icons.shared-arrow;
+                            text: Strings.settings-open;
+                            clicked => { Links.open("https://docs.getaurora.moe/engine/launch-arguments"); }
+                        }
+                    }
+                }
+            }
+
+            TabPane {
+                active: root.tab == 4;
+                shown: root.shown;
+
+                SettingsCard {
+                    icon: Icons.settings-hotkeys;
+                    title: Strings.hotkey-shortcuts;
+                    description: Strings.hotkey-shortcuts-hint;
+
+                    for title[index] in root.hotkey-titles: SettingRow {
+                        divider: index != 0;
+                        title: title;
+                        enabled: index < 4 || root.devtools-ready;
+                        description: index >= 4 && !root.devtools-ready ? Strings.hotkey-needs-devtools : "";
+                        modified: !root.equal(root.hotkeys[index], root.hotkey-defaults[index]);
+                        reset => { root.hotkeys[index] = root.hotkey-defaults[index]; }
+
+                        HotkeyField {
+                            hotkey: root.hotkeys[index];
+                            check(hotkey) => { return root.used-by(hotkey, index); }
+                            changed-to(hotkey) => { root.hotkeys[index] = hotkey; }
+                        }
+                    }
+                }
+            }
+
+            TabPane {
+                active: root.tab == 5;
+                shown: root.shown;
+
+                SettingsCard {
+                    icon: Icons.settings-privacy;
+                    title: Strings.settings-logs;
+                    description: Strings.settings-logs-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-telemetry;
+                        description: Strings.settings-telemetry-hint;
+                        value <=> Preferences.telemetry;
+                        default-value: true;
+                    }
+                    CheckRow {
+                        nested: true;
+                        shown: Preferences.telemetry;
+                        title: Strings.settings-session-info;
+                        value <=> Preferences.session-info;
+                        default-value: true;
+                        info: [
+                            { text: Strings.settings-session-info-1, link: "https://api.getaurora.moe/v2/app/ccu", link-text: "api.getaurora.moe/v2/app/ccu" },
+                            { text: Strings.settings-session-info-2 },
+                        ];
+                    }
+                    CheckRow {
+                        nested: true;
+                        shown: Preferences.telemetry;
+                        title: Strings.settings-critical-errors;
+                        value <=> Preferences.critical-errors;
+                        default-value: true;
+                        info: [
+                            { text: Strings.settings-critical-errors-1 },
+                            { text: Strings.settings-critical-errors-2 },
+                        ];
+                    }
+                    CheckRow {
+                        nested: true;
+                        shown: Preferences.telemetry;
+                        title: Strings.settings-app-data;
+                        value <=> Preferences.app-data;
+                        default-value: false;
+                        info: [
+                            { text: Strings.settings-app-data-1 },
+                            { text: Strings.settings-app-data-2 },
+                        ];
+                    }
+                }
+            }
+
+            TabPane {
+                active: root.tab == 6;
+                shown: root.shown;
+
+                SettingsCard {
+                    icon: Icons.settings-advanced;
+                    title: Strings.settings-developer;
+                    description: Strings.settings-developer-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-advanced-options;
+                        description: Strings.settings-advanced-options-hint;
+                        value <=> Preferences.advanced-options;
+                        default-value: false;
+                    }
+                    SettingRow {
+                        nested: true;
+                        shown: Preferences.advanced-options;
+                        title: Strings.settings-dev-console;
+                        description: Strings.settings-dev-console-hint;
+                        ActionButton { text: Strings.settings-open; }
+                    }
+                    ToggleRow {
+                        nested: true;
+                        shown: Preferences.advanced-options;
+                        title: Strings.settings-separate-console;
+                        description: Strings.settings-separate-console-hint;
+                        value <=> Preferences.separate-console;
+                        default-value: false;
+                    }
+                    SettingRow {
+                        nested: true;
+                        shown: Preferences.advanced-options;
+                        title: Strings.settings-export-history;
+                        description: Strings.settings-export-history-hint;
+                        ActionButton { text: Strings.settings-export; }
+                    }
+                    ToggleRow {
+                        nested: true;
+                        shown: Preferences.advanced-options;
+                        title: Strings.settings-clear-logs;
+                        description: Strings.settings-clear-logs-hint;
+                        value <=> Preferences.clear-logs-on-exit;
+                        default-value: false;
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.shared-delete;
+                    title: Strings.settings-cache;
+                    description: Strings.settings-cache-hint;
+
+                    ToggleRow {
+                        divider: false;
+                        title: Strings.settings-delete-cache-exit;
+                        description: Strings.settings-delete-cache-exit-hint;
+                        value <=> Preferences.delete-cache-on-exit;
+                        default-value: false;
+                    }
+                    SettingRow {
+                        title: Strings.settings-delete-cache;
+                        description: Strings.settings-delete-cache-hint;
+                        ActionButton { destructive: true; icon: Icons.shared-delete; text: Strings.settings-delete-cache; }
+                    }
+                    SettingRow {
+                        title: Strings.settings-reset-data;
+                        description: Strings.settings-reset-data-hint;
+                        ActionButton { destructive: true; icon: Icons.shared-retry; text: Strings.settings-reset-data; }
+                    }
+                }
+            }
+
+            TabPane {
+                active: root.tab == 7;
+                shown: root.shown;
+
+                SettingsCard {
+                    icon: Icons.settings-about;
+                    title: Strings.settings-software;
+                    description: Strings.settings-software-hint;
+
+                    SettingRow {
+                        divider: false;
+                        title: Strings.settings-app-version;
+                        description: Strings.settings-build + " " + Build.id;
+                        Text {
+                            text: "v" + Changelog.releases[0].version;
+                            color: Theme.primary-text;
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                    ExpandRow {
+                        title: Strings.settings-developers;
+                        description: Strings.settings-developers-hint;
+
+                        PersonRow {
+                            name: "Daturaxoxo";
+                            initial: "D";
+                            roles: Strings.settings-role-app + " • " + Strings.settings-role-engine + " • " + Strings.settings-role-website;
+                            url: "https://github.com/Daturaxoxo";
+                        }
+                        PersonRow {
+                            name: "Alawapr";
+                            initial: "A";
+                            roles: Strings.settings-role-app;
+                        }
+                    }
+                    LinkGrid {
+                        padding-top: 8px;
+                        items: [
+                            { title: Strings.settings-contributors, text: Strings.settings-contributors-hint, button: Strings.settings-visit + " " + Strings.settings-contributors, url: "https://github.com/Daturaxoxo/Aurora/graphs/contributors" },
+                        ];
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.settings-about;
+                    title: Strings.settings-tools;
+                    description: Strings.settings-tools-hint;
+
+                    LinkGrid {
+                        items: [
+                            { title: Strings.settings-rust, text: Strings.settings-rust-hint, button: Strings.settings-visit + " " + Strings.settings-rust, url: "https://rust-lang.org" },
+                            { title: Strings.settings-slint, text: Strings.settings-slint-hint, button: Strings.settings-visit + " " + Strings.settings-slint, url: "https://slint.dev" },
+                            { icon: Icons.home-gamebanana, title: Strings.link-gamebanana, text: Strings.settings-gamebanana-hint, button: Strings.settings-visit + " " + Strings.link-gamebanana, url: "https://gamebanana.com" },
+                        ];
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.home-links;
+                    title: Strings.settings-links;
+                    description: Strings.settings-links-hint;
+
+                    LinkGrid {
+                        items: [
+                            { icon: Icons.home-website, title: Strings.link-website, text: "getaurora.moe", button: Strings.settings-visit + " " + Strings.link-website, url: "https://getaurora.moe" },
+                            { icon: Icons.home-discord, title: Strings.link-discord, text: "discord.gg/565jfeYsbp", button: Strings.settings-visit + " " + Strings.link-discord, url: "https://discord.gg/565jfeYsbp" },
+                            { title: Strings.settings-github, text: "Daturaxoxo/Aurora", button: Strings.settings-visit + " " + Strings.settings-github, url: "https://github.com/Daturaxoxo/Aurora" },
+                            { title: Strings.settings-docs, text: "docs.getaurora.moe", button: Strings.settings-visit + " " + Strings.settings-docs, url: "https://docs.getaurora.moe" },
+                            { title: Strings.settings-blogs, text: "blogs.getaurora.moe", button: Strings.settings-visit + " " + Strings.settings-blogs, url: "https://blogs.getaurora.moe" },
+                        ];
+                    }
+                }
+
+                SettingsCard {
+                    icon: Icons.settings-privacy;
+                    title: Strings.settings-legal;
+                    description: Strings.settings-legal-hint;
+
+                    LinkGrid {
+                        items: [
+                            { title: Strings.settings-license, text: Strings.settings-license-hint, button: Strings.settings-visit + " " + Strings.settings-license, url: "https://github.com/Daturaxoxo/Aurora/blob/main/LICENSE" },
+                            { title: Strings.settings-terms, text: Strings.settings-terms-hint, button: Strings.settings-visit + " " + Strings.settings-terms, url: "https://getaurora.moe/terms" },
+                            { title: Strings.settings-privacy-policy, text: Strings.settings-privacy-policy-hint, button: Strings.settings-visit + " " + Strings.settings-privacy-policy, url: "https://getaurora.moe/privacy" },
+                        ];
+                    }
+                }
             }
         }
     }

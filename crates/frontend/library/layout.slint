@@ -1,0 +1,814 @@
+import { Theme } from "../global/theme.slint";
+import { Motion } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Links } from "../global/data.slint";
+import { FrostedPanel } from "effects.slint";
+import { ActionButton, Badge, Toggle, Checkbox, Dropdown, Slider } from "controls.slint";
+import { MenuOption } from "overlays.slint";
+
+export enum InfoKind {
+    info,
+    tip,
+    warning,
+    danger,
+}
+
+export struct InfoLine {
+    text: string,
+    link: string,
+    link-text: string,
+}
+
+global InfoKinds {
+    public pure function tint(kind: InfoKind) -> color {
+        if kind == InfoKind.tip { return Theme.success; }
+        if kind == InfoKind.warning { return Theme.warning; }
+        if kind == InfoKind.danger { return Theme.danger; }
+        return Theme.secondary-text;
+    }
+
+    public pure function icon(kind: InfoKind) -> image {
+        if kind == InfoKind.tip { return Icons.shared-tip; }
+        if kind == InfoKind.warning { return Icons.shared-warning; }
+        if kind == InfoKind.danger { return Icons.shared-danger; }
+        return Icons.shared-info;
+    }
+}
+
+component InfoLink inherits Rectangle {
+    in property <string> text;
+    in property <string> url;
+    in property <color> tint;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    height: 22px;
+    border-radius: 6px;
+    background: root.tint.with-alpha(touch.pressed ? 0.24 : touch.has-hover ? 0.18 : 0.1);
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Links.open(root.url); }
+    }
+
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        spacing: 4px;
+
+        Text {
+            text: root.text;
+            color: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+        Rectangle {
+            width: 12px;
+            Image {
+                x: touch.has-hover ? 2px : 0px;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 12px;
+                height: 12px;
+                source: Icons.shared-arrow;
+                colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                animate x, colorize { duration: Motion.hover; }
+            }
+        }
+    }
+}
+
+export component InfoBox inherits Rectangle {
+    in property <InfoKind> kind;
+    in property <[InfoLine]> lines;
+    in property <bool> shown: true;
+    in property <bool> dismissible;
+    callback dismissed();
+
+    property <color> tint: InfoKinds.tint(root.kind);
+    property <bool> closed;
+    property <bool> open: root.shown && !root.closed && root.lines.length > 0;
+
+    out property <length> full-height: ceil(body.preferred-height / 1phx) * 1phx;
+
+    height: root.open ? root.full-height : 0px;
+    clip: true;
+    opacity: root.open ? 1 : 0;
+    animate height { duration: Motion.toggle; easing: ease-out-quart; }
+    animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+    Rectangle {
+        height: root.full-height;
+        y: 0;
+        border-radius: 8px;
+        background: root.tint.with-alpha(0.08);
+        border-width: 1px;
+        border-color: root.tint.with-alpha(0.25);
+
+        body := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: root.dismissible ? 34px : 12px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 10px;
+
+            VerticalLayout {
+                alignment: start;
+                padding-top: 1px;
+
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    source: InfoKinds.icon(root.kind);
+                    colorize: root.tint;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+
+                for line[index] in root.lines: VerticalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: line.text;
+                        color: index == 0 ? Theme.primary-text : Theme.secondary-text;
+                        font-size: 12px;
+                        font-weight: index == 0 ? 500 : 400;
+                        wrap: word-wrap;
+                    }
+                    if line.link != "": HorizontalLayout {
+                        alignment: start;
+                        InfoLink {
+                            text: line.link-text != "" ? line.link-text : line.link;
+                            url: line.link;
+                            tint: root.tint;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.dismissible: Rectangle {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            width: 20px;
+            height: 20px;
+            border-radius: 6px;
+            background: close-touch.has-hover ? Theme.hover : transparent;
+            animate background { duration: Motion.hover; }
+
+            close-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.closed = true;
+                    root.dismissed();
+                }
+            }
+
+            Image {
+                x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 12px;
+                height: 12px;
+                source: Icons.close;
+                colorize: close-touch.has-hover ? Theme.primary-text : Theme.tertiary-text;
+                animate colorize { duration: Motion.hover; }
+            }
+        }
+    }
+}
+
+export struct LinkItem {
+    icon: image,
+    title: string,
+    text: string,
+    button: string,
+    url: string,
+}
+
+component LinkCard inherits Rectangle {
+    in property <LinkItem> item;
+
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+    min-height: body.min-height;
+    preferred-height: body.preferred-height;
+    border-radius: 10px;
+    background: Theme.hover;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.border-top.mix(Theme.secondary-text, 0.75) : Theme.glass-border;
+    animate border-color { duration: Motion.hover; }
+
+    touch := TouchArea { }
+
+    body := VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            if root.item.icon.width > 0: Rectangle {
+                width: 16px;
+                Image {
+                    y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                    width: 16px;
+                    height: 16px;
+                    source: root.item.icon;
+                    colorize: Theme.primary-text;
+                }
+            }
+            Text {
+                text: root.item.title;
+                color: Theme.primary-text;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            vertical-stretch: 1;
+            text: root.item.text;
+            color: Theme.secondary-text;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-top: 4px;
+            alignment: start;
+
+            ActionButton {
+                icon: Icons.shared-arrow;
+                text: root.item.button;
+                clicked => { Links.open(root.item.url); }
+            }
+        }
+    }
+}
+
+export component LinkGrid inherits VerticalLayout {
+    in property <[LinkItem]> items;
+    in property <int> columns: 2;
+
+    property <int> rows: ceil(root.items.length / root.columns);
+
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 4px;
+    padding-bottom: 12px;
+    spacing: 10px;
+
+    for row in root.rows: HorizontalLayout {
+        spacing: 10px;
+
+        for column in root.columns: Rectangle {
+            property <int> index: row * root.columns + column;
+
+            min-width: 0px;
+            preferred-width: 0px;
+            horizontal-stretch: 1;
+            min-height: self.index < root.items.length ? card.min-height : 0px;
+            preferred-height: self.index < root.items.length ? card.preferred-height : 0px;
+
+            card := LinkCard {
+                width: parent.width;
+                height: parent.height;
+                visible: parent.index < root.items.length;
+                item: parent.index < root.items.length ? root.items[parent.index] : { };
+            }
+        }
+    }
+}
+
+export component SettingsCard inherits FrostedPanel {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> description;
+    in property <string> action-text;
+    callback action();
+
+    border-radius: 12px;
+    min-height: column.min-height;
+    preferred-height: column.preferred-height;
+
+    column := VerticalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 14px;
+        padding-bottom: 6px;
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            padding-bottom: 6px;
+            spacing: 12px;
+
+            if root.icon.width > 0: VerticalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 9px;
+                    background: Theme.hover;
+                    border-width: 1px;
+                    border-color: Theme.glass-border;
+
+                    Image {
+                        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                        width: 18px;
+                        height: 18px;
+                        source: root.icon;
+                        colorize: Theme.primary-text;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+
+                Text {
+                    text: root.title;
+                    color: Theme.primary-text;
+                    font-size: 14px;
+                    font-weight: 600;
+                }
+                if root.description != "": Text {
+                    text: root.description;
+                    color: Theme.tertiary-text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+            if root.action-text != "": VerticalLayout {
+                alignment: center;
+                ActionButton {
+                    quiet: true;
+                    icon: Icons.shared-retry;
+                    text: root.action-text;
+                    clicked => { root.action(); }
+                }
+            }
+        }
+
+        @children
+    }
+}
+
+export component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <string> badge;
+    in property <color> badge-tint: Theme.accent-strong;
+    in property <bool> enabled: true;
+    in property <bool> modified;
+    in property <bool> stacked;
+    in property <bool> nested;
+    in property <bool> divider: true;
+    in property <bool> clickable;
+    in property <bool> shown: true;
+    in property <InfoKind> info-kind;
+    in property <[InfoLine]> info;
+    in property <bool> info-shown: true;
+    callback clicked();
+    callback reset();
+
+    property <length> pad: 12px;
+    property <length> pad-y: 12px;
+    property <length> indent: root.nested ? 28px : 0px;
+    property <length> content-x: root.pad + root.indent;
+    property <length> reset-size: 26px;
+    property <length> slot-width: root.stacked ? root.width - root.content-x - root.pad : ceil(slot.preferred-width / 1phx) * 1phx;
+    property <length> slot-height: ceil(slot.preferred-height / 1phx) * 1phx;
+    property <length> text-width: root.stacked
+        ? root.width - root.content-x - root.pad - root.reset-size - 8px
+        : root.width - root.content-x - root.pad - root.slot-width - root.reset-size - 32px;
+    property <length> text-height: ceil(texts.preferred-height / 1phx) * 1phx;
+    property <length> top-height: root.stacked
+        ? root.text-height + 10px + root.slot-height
+        : max(root.text-height, root.slot-height);
+    property <length> info-gap: info-box.height > 0 ? 10px : 0px;
+    property <length> natural: root.pad-y * 2 + root.top-height + root.info-gap + info-box.height;
+    property <bool> hovered: touch.has-hover && root.enabled;
+
+    height: root.shown ? root.natural : 0px;
+    clip: true;
+    opacity: !root.shown ? 0 : root.enabled ? 1 : 0.4;
+    animate height { duration: Motion.toggle; easing: ease-out-quart; }
+    animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.clickable && root.enabled ? pointer : default;
+        clicked => {
+            if root.clickable { root.clicked(); }
+        }
+
+        Rectangle {
+            x: root.hovered ? 0px : 6px;
+            y: root.hovered ? 0px : 3px;
+            width: root.width - self.x * 2;
+            height: root.natural - self.y * 2;
+            border-radius: root.hovered ? 9px : 7px;
+            background: touch.pressed && root.clickable ? Theme.pressed : Theme.hover;
+            opacity: root.hovered ? 1 : 0;
+            animate x, y, width, height, border-radius, opacity { duration: Motion.toggle; easing: ease-out-quart; }
+            animate background { duration: Motion.hover; }
+        }
+
+        if root.nested: Rectangle {
+            x: root.pad + 8px;
+            y: 0;
+            width: 2px;
+            height: max(root.natural - 10px, 0px);
+            border-radius: 1px;
+            background: root.hovered ? Theme.secondary-text : Theme.border-top;
+            animate background { duration: Motion.hover; }
+        }
+
+        if root.divider && !root.nested: Rectangle {
+            x: root.content-x;
+            y: 0;
+            width: root.width - root.content-x - root.pad;
+            height: 1px;
+            background: Theme.border-bottom;
+            opacity: root.hovered ? 0 : 1;
+            animate opacity { duration: Motion.hover; }
+        }
+
+        texts := VerticalLayout {
+            x: root.content-x;
+            y: root.stacked ? root.pad-y : root.pad-y + round((root.top-height - root.text-height) / 2 / 1phx) * 1phx;
+            width: max(root.text-width, 0px);
+            height: root.text-height;
+            spacing: 3px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: root.title;
+                    color: Theme.primary-text;
+                    font-size: 13px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+                if root.badge != "": VerticalLayout {
+                    alignment: center;
+                    Badge {
+                        text: root.badge;
+                        tint: root.badge-tint;
+                    }
+                }
+            }
+            if root.description != "": Text {
+                text: root.description;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        Rectangle {
+            x: root.stacked ? root.width - root.pad - self.width : root.width - root.pad - root.slot-width - 8px - self.width;
+            y: root.stacked ? root.pad-y - 2px : root.pad-y + round((root.top-height - self.height) / 2 / 1phx) * 1phx;
+            width: root.reset-size;
+            height: root.reset-size;
+            border-radius: 6px;
+            background: reset-touch.has-hover ? Theme.hover : transparent;
+            opacity: root.modified ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity, background { duration: Motion.hover; }
+
+            reset-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.reset(); }
+            }
+
+            Image {
+                x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 16px;
+                height: 16px;
+                source: Icons.shared-retry;
+                colorize: reset-touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                animate colorize { duration: Motion.hover; }
+            }
+        }
+
+        slot := HorizontalLayout {
+            x: root.stacked ? root.content-x : root.width - root.pad - root.slot-width;
+            y: root.stacked ? root.pad-y + root.text-height + 10px : root.pad-y + round((root.top-height - root.slot-height) / 2 / 1phx) * 1phx;
+            width: root.slot-width;
+            height: root.slot-height;
+            alignment: root.stacked ? LayoutAlignment.stretch : LayoutAlignment.end;
+
+            @children
+        }
+
+        info-box := InfoBox {
+            x: root.content-x;
+            y: root.pad-y + root.top-height + root.info-gap;
+            width: root.width - root.content-x - root.pad;
+            kind: root.info-kind;
+            lines: root.info;
+            shown: root.info-shown;
+        }
+    }
+
+    if !root.enabled: TouchArea {
+        mouse-cursor: default;
+    }
+}
+
+export component ExpandRow inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in-out property <bool> open;
+    in property <bool> divider: true;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    property <length> pad: 12px;
+    property <length> pad-y: 12px;
+    property <length> text-height: ceil(texts.preferred-height / 1phx) * 1phx;
+    property <length> header: root.pad-y * 2 + root.text-height;
+    property <length> content-x: root.pad + 20px;
+    property <length> content-height: ceil(content.preferred-height / 1phx) * 1phx;
+    property <bool> hovered: touch.has-hover && root.enabled;
+
+    function flip() {
+        root.open = !root.open;
+        root.toggled(root.open);
+    }
+
+    height: root.header + (root.open ? root.content-height + 8px : 0px);
+    clip: true;
+    opacity: root.enabled ? 1 : 0.4;
+    animate height { duration: Motion.toggle; easing: ease-out-quart; }
+    animate opacity { duration: Motion.hover; }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.flip();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        height: root.header;
+        y: 0;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            scope.focus();
+            root.flip();
+        }
+
+        Rectangle {
+            x: root.hovered ? 0px : 6px;
+            y: root.hovered ? 0px : 3px;
+            width: root.width - self.x * 2;
+            height: root.header - self.y * 2;
+            border-radius: root.hovered ? 9px : 7px;
+            background: touch.pressed ? Theme.pressed : Theme.hover;
+            opacity: root.hovered ? 1 : 0;
+            animate x, y, width, height, border-radius, opacity { duration: Motion.toggle; easing: ease-out-quart; }
+            animate background { duration: Motion.hover; }
+        }
+    }
+
+    if root.divider: Rectangle {
+        x: root.pad;
+        y: 0;
+        width: root.width - root.pad * 2;
+        height: 1px;
+        background: Theme.border-bottom;
+        opacity: root.hovered ? 0 : 1;
+        animate opacity { duration: Motion.hover; }
+    }
+
+    texts := VerticalLayout {
+        x: root.pad;
+        y: root.pad-y;
+        width: root.width - root.pad * 2 - 30px;
+        height: root.text-height;
+        spacing: 3px;
+
+        Text {
+            text: root.title;
+            color: Theme.primary-text;
+            font-size: 13px;
+            font-weight: 500;
+        }
+        if root.description != "": Text {
+            text: root.description;
+            color: Theme.secondary-text;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+
+    Image {
+        x: root.width - root.pad - self.width;
+        y: round((root.header - self.height) / 2 / 1phx) * 1phx;
+        width: 16px;
+        height: 16px;
+        source: Icons.shared-chevron;
+        colorize: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+        transform-rotation: root.open ? 180deg : 0deg;
+        animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
+        animate colorize { duration: Motion.hover; }
+    }
+
+    Rectangle {
+        x: root.pad + 8px;
+        y: root.header;
+        width: 2px;
+        height: root.content-height;
+        border-radius: 1px;
+        background: Theme.border-top;
+    }
+
+    content := VerticalLayout {
+        x: root.content-x;
+        y: root.header + (root.open ? 0px : -8px);
+        width: root.width - root.content-x - root.pad;
+        height: root.content-height;
+        spacing: 2px;
+        opacity: root.open ? 1 : 0;
+        animate y { duration: Motion.toggle; easing: ease-out-quart; }
+        animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+        @children
+    }
+}
+
+export component PersonRow inherits Rectangle {
+    in property <string> name;
+    in property <string> initial;
+    in property <image> avatar;
+    in property <string> roles;
+    in property <string> url;
+
+    property <bool> linked: root.url != "";
+    property <bool> hovered: touch.has-hover && root.linked;
+
+    height: 44px;
+
+    touch := TouchArea {
+        enabled: root.linked;
+        mouse-cursor: root.linked ? pointer : default;
+        clicked => { Links.open(root.url); }
+    }
+
+    Rectangle {
+        x: 0;
+        y: round((root.height - self.height) / 2 / 1phx) * 1phx;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: Theme.accent-soft;
+        clip: true;
+
+        if root.avatar.width > 0: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.avatar;
+            image-fit: cover;
+        }
+
+        if root.avatar.width == 0: Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.initial;
+            color: Theme.primary-text;
+            font-size: 12px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+        }
+    }
+
+    VerticalLayout {
+        x: 40px;
+        width: root.width - 40px;
+        alignment: center;
+        spacing: 1px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+
+            Text {
+                text: root.name;
+                color: root.hovered ? Theme.primary-text : Theme.primary-text.with-alpha(0.92);
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            if root.linked: Rectangle {
+                width: 12px;
+                Image {
+                    x: root.hovered ? 2px : 0px;
+                    y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                    width: 12px;
+                    height: 12px;
+                    source: Icons.shared-arrow;
+                    colorize: root.hovered ? Theme.primary-text : Theme.tertiary-text;
+                    opacity: root.hovered ? 1 : 0.6;
+                    animate x, colorize, opacity { duration: Motion.hover; }
+                }
+            }
+        }
+        Text {
+            text: root.roles;
+            color: Theme.tertiary-text;
+            font-size: 12px;
+            overflow: elide;
+        }
+    }
+}
+
+export component ToggleRow inherits SettingRow {
+    in-out property <bool> value;
+    in property <bool> default-value;
+
+    clickable: true;
+    modified: root.value != root.default-value;
+    clicked => { root.value = !root.value; }
+    reset => { root.value = root.default-value; }
+
+    Toggle { checked <=> root.value; }
+}
+
+export component CheckRow inherits SettingRow {
+    in-out property <bool> value;
+    in property <bool> default-value;
+
+    clickable: true;
+    modified: root.value != root.default-value;
+    clicked => { root.value = !root.value; }
+    reset => { root.value = root.default-value; }
+
+    Checkbox { checked <=> root.value; }
+}
+
+export component DropdownRow inherits SettingRow {
+    in property <[MenuOption]> options;
+    in-out property <int> value;
+    in property <int> default-value;
+    callback picked(int);
+
+    modified: root.value != root.default-value;
+    reset => {
+        root.value = root.default-value;
+        root.picked(root.value);
+    }
+
+    Dropdown {
+        options: root.options;
+        selected <=> root.value;
+        selected-changed(index) => { root.picked(index); }
+    }
+}
+
+export component SliderRow inherits SettingRow {
+    in-out property <float> value;
+    in property <float> default-value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <string> unit;
+
+    modified: root.value != root.default-value;
+    reset => { root.value = root.default-value; }
+
+    Slider {
+        value <=> root.value;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        unit: root.unit;
+        reset-value: root.default-value;
+    }
+}
