@@ -196,6 +196,15 @@ export struct LaunchOption {
     placeholder: string,
 }
 
+export struct LaunchConfig {
+    id: string,
+    name: string,
+    author: string,
+    description: string,
+    verified: bool,
+    options: [LaunchOption],
+}
+
 export global LaunchOptions {
     in-out property <bool> open;
     in-out property <bool> dirty;
@@ -218,7 +227,37 @@ export global LaunchOptions {
         { key: "-log", description: "Open a log window next to the game.", group: "Debug", kind: OptionKind.flag, placeholder: "" },
         { key: "-ExecCmds", description: "Run console commands at startup.", group: "Debug", kind: OptionKind.text, placeholder: "stat fps" },
     ];
+    in-out property <[LaunchConfig]> profiles;
+    in-out property <[LaunchConfig]> featured: [
+        { id: "aurora-performance", name: "Performance", author: "Aurora Team", verified: true, description: "Uses every CPU core and skips extra checks for steadier frame times on most PCs.", options: [
+            { key: "-USEALLAVAILABLECORES", enabled: true, kind: OptionKind.flag, description: "Let the game use every CPU core." },
+            { key: "-NoVerifyGC", enabled: true, kind: OptionKind.flag, description: "Skip garbage collection checks." },
+        ] },
+        { id: "aurora-compatibility", name: "Compatibility", author: "Aurora Team", verified: true, description: "Falls back to DirectX 11 and Shader Model 5 for older GPUs or driver trouble.", options: [
+            { key: "-dx11", enabled: true, kind: OptionKind.flag, description: "Render with DirectX 11." },
+            { key: "-sm5", enabled: true, kind: OptionKind.flag, description: "Force Shader Model 5." },
+        ] },
+    ];
+    in-out property <[LaunchConfig]> community: [
+        { id: "low-end-boost", name: "Low-end PC boost", author: "Placeholder", description: "Placeholder entry until the marketplace backend exists.", options: [
+            { key: "-dx11", enabled: true, kind: OptionKind.flag, description: "Render with DirectX 11." },
+            { key: "-sm5", enabled: true, kind: OptionKind.flag, description: "Force Shader Model 5." },
+            { key: "-USEALLAVAILABLECORES", enabled: true, kind: OptionKind.flag, description: "Let the game use every CPU core." },
+        ] },
+        { id: "streaming", name: "Streaming setup", author: "Placeholder", description: "Placeholder entry until the marketplace backend exists.", options: [
+            { key: "-windowed", enabled: true, kind: OptionKind.flag, description: "Start in a window." },
+            { key: "-ResX", value: "1920", enabled: true, kind: OptionKind.number, description: "Window width in pixels." },
+            { key: "-ResY", value: "1080", enabled: true, kind: OptionKind.number, description: "Window height in pixels." },
+        ] },
+        { id: "debugging", name: "Debugging", author: "Placeholder", description: "Placeholder entry until the marketplace backend exists.", options: [
+            { key: "-log", enabled: true, kind: OptionKind.flag, description: "Open a log window next to the game." },
+            { key: "-ExecCmds", value: "stat fps", enabled: true, kind: OptionKind.text, description: "Run console commands at startup." },
+        ] },
+    ];
     callback begin();
+    callback load();
+    callback save-profile(LaunchConfig);
+    pure callback has-profile(string, int) -> bool;
     callback add(int);
     callback add-custom(string);
     callback remove(int);

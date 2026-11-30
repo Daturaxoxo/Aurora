@@ -3,15 +3,16 @@ import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop } from "gl
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { LaunchOptions, LaunchOption, LaunchKey, OptionKind, ColorText, Files, PathKind, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState } from "global/data.slint";
+import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState } from "global/data.slint";
 import { ConfirmDialog, Confirm, LaunchDialog } from "library/dialogs.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
 import { GamesPage } from "pages/games.slint";
 import { DownloadsPage } from "pages/downloads.slint";
+import { LaunchPage } from "pages/launch.slint";
 import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint";
 import { Tooltip, DropdownMenu, Menu } from "library/overlays.slint";
-export { SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, OptionKind, ColorText, Files, PathKind, Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting }
+export { SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -519,6 +520,10 @@ export component MainWindow inherits Window {
                     downloads-page := PageSlot {
                         active: Navigation.current == Page.downloads;
                         DownloadsPage { shown: downloads-page.shown; }
+                    }
+                    launch-page := PageSlot {
+                        active: Navigation.current == Page.launch-arguments;
+                        LaunchPage { shown: launch-page.shown; }
                     }
                     settings-page := PageSlot {
                         active: Navigation.current == Page.settings;

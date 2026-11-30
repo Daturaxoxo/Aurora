@@ -1,4 +1,4 @@
-use crate::{LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
+use crate::{LaunchConfig, LaunchKey, LaunchOption,LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
 use log::*;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
@@ -18,13 +18,20 @@ pub fn register(main_window: &MainWindow) {
 
     let weak = main_window.as_weak();
     let model = draft.clone();
-    options.on_begin(move || {
+    options.on_load(move || {
         let Some(w) = weak.upgrade() else { return };
         let options = w.global::<LaunchOptions>();
         model.set_vec(options.get_saved().iter().collect::<Vec<_>>());
         options.set_dirty(false);
-        options.set_open(true);
         refresh(&w, &model, false);
+    });
+
+    let weak = main_window.as_weak();
+    options.on_begin(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let options = w.global::<LaunchOptions>();
+        options.invoke_load();
+        options.set_open(true);
     });
 
     let weak = main_window.as_weak();
@@ -80,7 +87,7 @@ pub fn register(main_window: &MainWindow) {
     options.on_set_value(move |index, value| {
         let Some(w) = weak.upgrade() else { return };
         if let Some(mut option) = model.row_data(index as usize) {
-            option.value = value;
+            option.value = limit(option.kind, &value).into();
             model.set_row_data(index as usize, option);
             refresh(&w, &model, true);
         }
@@ -111,7 +118,7 @@ pub fn register(main_window: &MainWindow) {
     options.on_discard(move || {
         let Some(w) = weak.upgrade() else { return };
         let options = w.global::<LaunchOptions>();
-        options.set_dirty(false);
+        options.invoke_load();
         options.set_open(false);
     });
 
@@ -151,6 +158,24 @@ pub fn register(main_window: &MainWindow) {
 
     let model = draft.clone();
     options.on_has(move |key, _| model.iter().any(|option| option.key == key));
+
+    let profiles: Rc<VecModel<LaunchConfig>> = Rc::new(VecModel::default());
+    options.set_profiles(ModelRc::from(profiles.clone()));
+
+    let weak = main_window.as_weak();
+    let model = profiles.clone();
+    options.on_save_profile(move |config| {
+        let Some(w) = weak.upgrade() else { return };
+        if model.iter().any(|profile| profile.id == config.id) {
+            return;
+        }
+        model.push(config);
+        let options = w.global::<LaunchOptions>();
+        options.set_revision(options.get_revision() + 1);
+    });
+
+    let model = profiles.clone();
+    options.on_has_profile(move |id, _| model.iter().any(|profile| profile.id == id));
 
     let weak = main_window.as_weak();
     options.on_matches(move |index, query| {
@@ -223,16 +248,28 @@ fn from_text(text: &str, catalog: &[LaunchKey]) -> Vec<LaunchOption> {
             continue;
         }
         let known = catalog.iter().find(|entry| entry.key == key);
+        let kind = known.map_or(OptionKind::Flag, |entry| entry.kind);
         options.push(LaunchOption {
             key: key.into(),
-            value: value.into(),
+            value: limit(kind, value).into(),
             enabled,
-            kind: known.map_or(OptionKind::Flag, |entry| entry.kind),
+            kind,
             description: known.map_or_else(SharedString::new, |entry| entry.description.clone()),
             placeholder: known.map_or_else(SharedString::new, |entry| entry.placeholder.clone()),
         });
     }
     options
+}
+
+fn limit(kind: OptionKind, value: &str) -> String {
+    match kind {
+        OptionKind::Number => {
+            let digits: String = value.chars().filter(char::is_ascii_digit).take(7).collect();
+            if digits.is_empty() { digits } else { digits.parse::<u32>().unwrap_or(0).min(1_000_000).to_string() }
+        }
+        OptionKind::Text => value.chars().take(256).collect(),
+        _ => value.to_string(),
+    }
 }
 
 fn refresh(main_window: &MainWindow, model: &VecModel<LaunchOption>, changed: bool) {

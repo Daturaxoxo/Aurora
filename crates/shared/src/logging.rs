@@ -173,6 +173,9 @@ impl Logger {
             builder.filter_module(module, LevelFilter::Off);
         }
 
+        #[cfg(not(any(debug_assertions, feature = "nightly")))]
+        builder.filter_module("femtovg::renderer::opengl", LevelFilter::Off);
+
         if let Ok(spec) = std::env::var(FILTER_ENV) {
             builder.parse(&spec);
         }

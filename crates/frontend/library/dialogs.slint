@@ -271,10 +271,13 @@ component OptionRow inherits Rectangle {
                 width: 140px;
                 numeric: root.option.kind == OptionKind.number;
                 minimum: 0;
+                maximum: 1000000;
+                max-length: root.option.kind == OptionKind.number ? 7 : 256;
                 text: root.option.value;
                 placeholder: root.option.placeholder;
                 enabled: root.option.enabled;
                 edited(text) => { LaunchOptions.set-value(root.index, text); }
+                accepted(text) => { LaunchOptions.set-value(root.index, text); }
             }
         }
         VerticalLayout {
@@ -349,6 +352,249 @@ component KeyRow inherits Rectangle {
             }
         }
     }
+}
+
+export component LaunchEditor inherits VerticalLayout {
+    in-out property <bool> picking;
+    in-out property <string> query;
+
+    spacing: 14px;
+
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 120px;
+            border-radius: 10px;
+            background: Theme.shadow.with-alpha(0.25);
+            border-width: 1px;
+            border-color: Theme.glass-border;
+            clip: true;
+
+            if !root.picking && LaunchOptions.draft.length == 0: VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        width: 28px;
+                        height: 28px;
+                        source: Icons.settings-launch-arguments;
+                        colorize: Theme.tertiary-text;
+                    }
+                }
+                Text {
+                    text: Strings.launch-empty;
+                    color: Theme.primary-text;
+                    font-size: 15px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: Strings.launch-empty-hint;
+                    color: Theme.secondary-text;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 8px;
+                    ActionButton {
+                        primary: true;
+                        icon: Icons.sidebar-launch-arguments;
+                        text: Strings.launch-add;
+                        clicked => { root.picking = true; }
+                    }
+                }
+            }
+
+            if !root.picking && LaunchOptions.draft.length > 0: list := Flickable {
+                interactive: !Gestures.locked;
+                content-height: rows.preferred-height;
+
+                rows := VerticalLayout {
+                    width: list.width;
+                    padding: 8px;
+                    spacing: 0px;
+                    alignment: start;
+
+                    for option[index] in LaunchOptions.draft: OptionRow {
+                        option: option;
+                        index: index;
+                    }
+                    HorizontalLayout {
+                        padding: 6px;
+                        alignment: start;
+                        ActionButton {
+                            quiet: true;
+                            icon: Icons.sidebar-launch-arguments;
+                            text: Strings.launch-add;
+                            clicked => { root.picking = true; }
+                        }
+                    }
+                }
+            }
+
+            if root.picking: VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+
+                    ActionButton {
+                        quiet: true;
+                        icon: Icons.shared-arrow;
+                        icon-rotation: 180deg;
+                        clicked => { root.picking = false; }
+                    }
+                    Text {
+                        text: Strings.launch-add-title;
+                        color: Theme.primary-text;
+                        font-size: 14px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+                TextField {
+                    icon: Icons.settings-search;
+                    placeholder: Strings.launch-search;
+                    init => { self.start-editing(); }
+                    edited(text) => { root.query = text; }
+                }
+
+                picker := Flickable {
+                    vertical-stretch: 1;
+                    interactive: !Gestures.locked;
+                    content-height: keys-list.preferred-height;
+
+                    keys-list := VerticalLayout {
+                        width: picker.width;
+                        spacing: 0px;
+                        alignment: start;
+
+                        for item[index] in LaunchOptions.catalog: VerticalLayout {
+                            property <bool> shown: LaunchOptions.matches(index, root.query);
+
+                            if self.shown && root.query == "" && (index == 0 || LaunchOptions.catalog[index - 1].group != item.group): HorizontalLayout {
+                                padding-left: 16px;
+                                height: 30px;
+
+                                Text {
+                                    text: item.group;
+                                    color: Theme.tertiary-text;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    vertical-alignment: bottom;
+                                }
+                            }
+                            if self.shown: KeyRow {
+                                item: item;
+                                added: LaunchOptions.has(item.key, LaunchOptions.revision);
+                                clicked => {
+                                    LaunchOptions.add(index);
+                                    root.picking = false;
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-top: 12px;
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            padding-bottom: 4px;
+                            spacing: 8px;
+
+                            custom := TextField {
+                                horizontal-stretch: 1;
+                                placeholder: Strings.launch-custom;
+                                accepted(text) => {
+                                    LaunchOptions.add-custom(text);
+                                    root.picking = false;
+                                }
+                            }
+                            ActionButton {
+                                text: Strings.launch-add-button;
+                                enabled: custom.text != "";
+                                clicked => {
+                                    LaunchOptions.add-custom(custom.text);
+                                    root.picking = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            vertical-stretch: 0;
+            spacing: 6px;
+
+            Text {
+                text: Strings.launch-preview;
+                color: Theme.tertiary-text;
+                font-size: 11px;
+                font-weight: 600;
+            }
+            Rectangle {
+                height: max(34px, min(line.preferred-height, probe.preferred-height * 4) + 16px);
+                border-radius: 8px;
+                background: Theme.hover;
+                border-width: 1px;
+                border-color: Theme.glass-border;
+
+                probe := Text {
+                    visible: false;
+                    text: "X";
+                    font-size: 12px;
+                }
+
+                command := Flickable {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    height: parent.height - 16px;
+                    interactive: !Gestures.locked;
+                    content-height: max(self.height, line.preferred-height);
+
+                    line := Text {
+                        width: command.width;
+                        height: max(command.height, self.preferred-height);
+                        text: LaunchOptions.preview != "" ? LaunchOptions.preview : Strings.launch-preview-empty;
+                        color: LaunchOptions.preview != "" ? Theme.primary-text : Theme.tertiary-text;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 8px;
+
+            ActionButton {
+                quiet: true;
+                icon: Icons.shared-arrow;
+                text: Strings.settings-view-online;
+                clicked => { Links.open("https://docs.getaurora.moe/engine/launch-arguments"); }
+            }
+            ActionButton {
+                icon: Icons.shared-folder;
+                text: Strings.launch-import;
+                clicked => { LaunchOptions.import(); }
+            }
+            ActionButton {
+                icon: Icons.sidebar-downloads;
+                text: Strings.launch-export;
+                enabled: LaunchOptions.draft.length > 0;
+                clicked => { LaunchOptions.export(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            @children
+        }
 }
 
 export component LaunchDialog inherits Rectangle {
@@ -455,224 +701,10 @@ export component LaunchDialog inherits Rectangle {
                     }
                 }
 
-                Rectangle {
-                    vertical-stretch: 1;
-                    min-height: 120px;
-                    border-radius: 10px;
-                    background: Theme.shadow.with-alpha(0.25);
-                    border-width: 1px;
-                    border-color: Theme.glass-border;
-                    clip: true;
+                LaunchEditor {
+                    picking <=> root.picking;
+                    query <=> root.query;
 
-                    if !root.picking && LaunchOptions.draft.length == 0: VerticalLayout {
-                        alignment: center;
-                        spacing: 6px;
-
-                        HorizontalLayout {
-                            alignment: center;
-                            Image {
-                                width: 28px;
-                                height: 28px;
-                                source: Icons.settings-launch-arguments;
-                                colorize: Theme.tertiary-text;
-                            }
-                        }
-                        Text {
-                            text: Strings.launch-empty;
-                            color: Theme.primary-text;
-                            font-size: 15px;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: Strings.launch-empty-hint;
-                            color: Theme.secondary-text;
-                            font-size: 12px;
-                            horizontal-alignment: center;
-                        }
-                        HorizontalLayout {
-                            alignment: center;
-                            padding-top: 8px;
-                            ActionButton {
-                                primary: true;
-                                icon: Icons.sidebar-launch-arguments;
-                                text: Strings.launch-add;
-                                clicked => { root.picking = true; }
-                            }
-                        }
-                    }
-
-                    if !root.picking && LaunchOptions.draft.length > 0: list := Flickable {
-                        interactive: !Gestures.locked;
-                        content-height: rows.preferred-height;
-
-                        rows := VerticalLayout {
-                            width: list.width;
-                            padding: 8px;
-                            spacing: 0px;
-                            alignment: start;
-
-                            for option[index] in LaunchOptions.draft: OptionRow {
-                                option: option;
-                                index: index;
-                            }
-                            HorizontalLayout {
-                                padding: 6px;
-                                alignment: start;
-                                ActionButton {
-                                    quiet: true;
-                                    icon: Icons.sidebar-launch-arguments;
-                                    text: Strings.launch-add;
-                                    clicked => { root.picking = true; }
-                                }
-                            }
-                        }
-                    }
-
-                    if root.picking: VerticalLayout {
-                        padding: 12px;
-                        spacing: 10px;
-
-                        HorizontalLayout {
-                            spacing: 6px;
-                            alignment: start;
-
-                            ActionButton {
-                                quiet: true;
-                                icon: Icons.shared-arrow;
-                                icon-rotation: 180deg;
-                                clicked => { root.picking = false; }
-                            }
-                            Text {
-                                text: Strings.launch-add-title;
-                                color: Theme.primary-text;
-                                font-size: 14px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
-                        }
-                        TextField {
-                            icon: Icons.settings-search;
-                            placeholder: Strings.launch-search;
-                            init => { self.start-editing(); }
-                            edited(text) => { root.query = text; }
-                        }
-
-                        picker := Flickable {
-                            vertical-stretch: 1;
-                            interactive: !Gestures.locked;
-                            content-height: keys-list.preferred-height;
-
-                            keys-list := VerticalLayout {
-                                width: picker.width;
-                                spacing: 0px;
-                                alignment: start;
-
-                                for item[index] in LaunchOptions.catalog: VerticalLayout {
-                                    property <bool> shown: LaunchOptions.matches(index, root.query);
-
-                                    if self.shown && root.query == "" && (index == 0 || LaunchOptions.catalog[index - 1].group != item.group): HorizontalLayout {
-                                        padding-left: 16px;
-                                        height: 30px;
-
-                                        Text {
-                                            text: item.group;
-                                            color: Theme.tertiary-text;
-                                            font-size: 11px;
-                                            font-weight: 600;
-                                            vertical-alignment: bottom;
-                                        }
-                                    }
-                                    if self.shown: KeyRow {
-                                        item: item;
-                                        added: LaunchOptions.has(item.key, LaunchOptions.revision);
-                                        clicked => {
-                                            LaunchOptions.add(index);
-                                            root.picking = false;
-                                        }
-                                    }
-                                }
-
-                                HorizontalLayout {
-                                    padding-top: 12px;
-                                    padding-left: 8px;
-                                    padding-right: 8px;
-                                    padding-bottom: 4px;
-                                    spacing: 8px;
-
-                                    custom := TextField {
-                                        horizontal-stretch: 1;
-                                        placeholder: Strings.launch-custom;
-                                        accepted(text) => {
-                                            LaunchOptions.add-custom(text);
-                                            root.picking = false;
-                                        }
-                                    }
-                                    ActionButton {
-                                        text: Strings.launch-add-button;
-                                        enabled: custom.text != "";
-                                        clicked => {
-                                            LaunchOptions.add-custom(custom.text);
-                                            root.picking = false;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                VerticalLayout {
-                    vertical-stretch: 0;
-                    spacing: 6px;
-
-                    Text {
-                        text: Strings.launch-preview;
-                        color: Theme.tertiary-text;
-                        font-size: 11px;
-                        font-weight: 600;
-                    }
-                    Rectangle {
-                        height: max(34px, line.preferred-height + 16px);
-                        border-radius: 8px;
-                        background: Theme.hover;
-                        border-width: 1px;
-                        border-color: Theme.glass-border;
-
-                        line := Text {
-                            x: 10px;
-                            width: parent.width - 20px;
-                            text: LaunchOptions.preview != "" ? LaunchOptions.preview : Strings.launch-preview-empty;
-                            color: LaunchOptions.preview != "" ? Theme.primary-text : Theme.tertiary-text;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-
-                HorizontalLayout {
-                    vertical-stretch: 0;
-                    spacing: 8px;
-
-                    ActionButton {
-                        quiet: true;
-                        icon: Icons.shared-arrow;
-                        text: Strings.settings-view-online;
-                        clicked => { Links.open("https://docs.getaurora.moe/engine/launch-arguments"); }
-                    }
-                    ActionButton {
-                        icon: Icons.shared-folder;
-                        text: Strings.launch-import;
-                        clicked => { LaunchOptions.import(); }
-                    }
-                    ActionButton {
-                        icon: Icons.sidebar-downloads;
-                        text: Strings.launch-export;
-                        enabled: LaunchOptions.draft.length > 0;
-                        clicked => { LaunchOptions.export(); }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
                     ActionButton {
                         text: Strings.confirm-cancel;
                         clicked => { root.close-request(); }
