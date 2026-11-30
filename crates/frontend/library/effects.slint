@@ -50,6 +50,7 @@ export component Reveal inherits Rectangle {
     in property <bool> shown;
     in property <duration> delay;
     in property <length> rise: 16px;
+    out property <float> fade: content.opacity;
 
     min-width: content.min-width;
     preferred-width: content.preferred-width;

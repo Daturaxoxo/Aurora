@@ -947,7 +947,7 @@ export component HomePage inherits Rectangle {
         width: root.width;
         height: root.height - root.content-top;
         content-height: grid.height;
-        visible: !root.spacious || banner-row.opacity > 0;
+        visible: !root.spacious || banner-row.fade > 0;
 
         grid := VerticalLayout {
             width: compact.width;
