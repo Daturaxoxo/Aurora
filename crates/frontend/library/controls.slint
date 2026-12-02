@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Typography, Gestures } from "../global/global.slint";
+import { Motion, Typography, Gestures, Hotkey, Shortcuts } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Menu, MenuOption } from "overlays.slint";
 import { Strings } from "../global/translations.slint";
@@ -1103,13 +1103,7 @@ export component PathPicker inherits Rectangle {
     }
 }
 
-export struct Hotkey {
-    ctrl: bool,
-    shift: bool,
-    alt: bool,
-    meta: bool,
-    key: string,
-}
+export { Hotkey }
 
 component KeyCap inherits Rectangle {
     in property <string> text;
@@ -1164,6 +1158,8 @@ export component HotkeyField inherits Rectangle {
     property <bool> hovered: touch.has-hover && root.enabled;
     property <bool> empty: root.hotkey.key == "";
     property <bool> live-any: root.live.ctrl || root.live.shift || root.live.alt || root.live.meta;
+
+    changed recording => { Shortcuts.recording = root.recording; }
 
     pure function name(text: string) -> string {
         if text == Key.Return { return "Enter"; }
@@ -2269,5 +2265,33 @@ export component HoldButton inherits Rectangle {
             vertical-alignment: center;
             animate color { duration: Motion.hover; }
         }
+    }
+}
+
+export component WindowButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> is-close;
+    callback clicked();
+
+    width: 46px;
+    background: touch.pressed
+        ? (is-close ? Theme.danger-pressed : Theme.pressed)
+        : touch.has-hover
+            ? (is-close ? Theme.danger-hover : Theme.hover)
+            : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        width: 16px;
+        height: 16px;
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        source: root.icon;
+        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        animate colorize { duration: Motion.hover; }
     }
 }

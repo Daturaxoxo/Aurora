@@ -208,7 +208,7 @@ fn search(main_window: &MainWindow, query: &str) {
         }
     }
     found.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
-    let mut counts = vec![0; 8];
+    let mut counts = vec![0; 10];
     for (tab, ..) in &found {
         if let Some(count) = counts.get_mut(*tab as usize) {
             *count += 1;

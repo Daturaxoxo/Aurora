@@ -21,7 +21,10 @@ fn main() {
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=Cargo.toml");
+    println!("cargo:rerun-if-env-changed=AURORA_CHANNEL");
     println!("cargo:rustc-env=AURORA_BUILD_ID={}", build_id());
+    let nightly = std::env::var("AURORA_CHANNEL").map_or(true, |channel| !channel.eq_ignore_ascii_case("stable"));
+    println!("cargo:rustc-env=AURORA_NIGHTLY={nightly}");
 
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");

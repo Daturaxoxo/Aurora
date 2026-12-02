@@ -16,6 +16,16 @@ const FALLBACKS: &[(&[&str], &[&str])] = &[(
 
 #[cfg(not(target_os = "linux"))]
 const FALLBACKS: &[(&[&str], &[&str])] = &[];
+const BUNDLED: &[&[u8]] = &[
+    include_bytes!("../../../frontend/assets/fonts/inter/Inter.ttf"),
+    include_bytes!("../../../frontend/assets/fonts/inter/InterMed.ttf"),
+    include_bytes!("../../../frontend/assets/fonts/inter/InterSemi.ttf"),
+    include_bytes!("../../../frontend/assets/fonts/inter/InterBold.ttf"),
+    include_bytes!("../../../frontend/assets/fonts/geist/Geist-Regular.otf"),
+    include_bytes!("../../../frontend/assets/fonts/geist/Geist-Medium.otf"),
+    include_bytes!("../../../frontend/assets/fonts/geist/Geist-SemiBold.otf"),
+    include_bytes!("../../../frontend/assets/fonts/geist/Geist-Bold.otf"),
+];
 
 pub fn register(main_window: &MainWindow) {
     let typography = main_window.global::<Typography>();
@@ -31,6 +41,13 @@ pub fn register(main_window: &MainWindow) {
             }
         });
     });
+}
+
+pub fn register_bundled() {
+    let mut collection = slint::fontique_012::shared_collection();
+    for data in BUNDLED {
+        collection.register_fonts(fontique::Blob::new(Arc::new(*data)), None);
+    }
 }
 
 pub fn register_cjk_fallbacks() {

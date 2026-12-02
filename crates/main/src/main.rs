@@ -19,6 +19,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }));
 
     info!("Aurora build: {}", env!("AURORA_BUILD_ID"));
+    fonts::register_bundled();
     fonts::register_cjk_fallbacks();
     let main_window = MainWindow::new()?;
     let _home = home::register(&main_window);
@@ -27,6 +28,7 @@ fn main() -> Result<(), slint::PlatformError> {
     main_window
         .global::<Build>()
         .set_id(env!("AURORA_BUILD_ID").into());
+    main_window.global::<Build>().set_nightly(env!("AURORA_NIGHTLY") == "true");
 
     window::register(&main_window);
     links::register(&main_window);

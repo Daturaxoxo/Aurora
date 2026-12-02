@@ -1,5 +1,5 @@
 import { Theme } from "global/theme.slint";
-import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop } from "global/global.slint";
+import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop, Shortcuts, Hotkey } from "global/global.slint";
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
@@ -12,6 +12,7 @@ import { DownloadsPage } from "pages/downloads.slint";
 import { LaunchPage } from "pages/launch.slint";
 import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint";
 import { Tooltip, DropdownMenu, Menu } from "library/overlays.slint";
+import { WindowButton } from "library/controls.slint";
 export { SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting }
 
 component SectionLabel inherits Rectangle {
@@ -146,34 +147,6 @@ component PageSlot inherits Rectangle {
     }
 
     @children
-}
-
-component WindowButton inherits Rectangle {
-    in property <image> icon;
-    in property <bool> is-close;
-    callback clicked();
-
-    width: 46px;
-    background: touch.pressed
-        ? (is-close ? Theme.danger-pressed : Theme.pressed)
-        : touch.has-hover
-            ? (is-close ? Theme.danger-hover : Theme.hover)
-            : transparent;
-    animate background { duration: Motion.hover; }
-
-    touch := TouchArea {
-        clicked => { root.clicked(); }
-    }
-
-    Image {
-        width: 16px;
-        height: 16px;
-        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
-        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
-        source: root.icon;
-        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
-        animate colorize { duration: Motion.hover; }
-    }
 }
 
 component LaunchButton inherits Rectangle {

@@ -18,7 +18,7 @@ export global Typography {
     in-out property <string> family: families[Preferences.font];
     pure callback installed(string) -> bool;
     callback add-font();
-    out property <[string]> families: ["Segoe UI", "Segoe UI Variable Text", "Leelawadee UI", "Inter", "Manrope", "Noto Sans CJK SC", "Microsoft YaHei", "WenQuanYi Micro Hei"];
+    out property <[string]> families: ["Segoe UI", "Segoe UI Variable Text", "Leelawadee UI", "Inter", "Geist", "Noto Sans CJK SC", "Microsoft YaHei", "WenQuanYi Micro Hei"];
 }
 
 export global Gestures {
@@ -26,6 +26,40 @@ export global Gestures {
     in-out property <int> hover-owner;
     in-out property <int> next-id: 1;
     out property <bool> locked: holding || hover-owner != 0;
+}
+
+export struct Hotkey {
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    meta: bool,
+    key: string,
+}
+
+export global Shortcuts {
+    in-out property <bool> recording;
+    in-out property <[Hotkey]> defaults: [
+        { key: "Insert" },
+        { key: "F12" },
+        { ctrl: true, key: "Enter" },
+        { ctrl: true, shift: true, key: "Enter" },
+        { key: "Period" },
+        { alt: true, key: "6" },
+        { alt: true, key: "7" },
+        { alt: true, key: "8" },
+        { alt: true, key: "9" },
+    ];
+    in-out property <[Hotkey]> bindings: [
+        { key: "Insert" },
+        { key: "F12" },
+        { ctrl: true, key: "Enter" },
+        { ctrl: true, shift: true, key: "Enter" },
+        { key: "Period" },
+        { alt: true, key: "6" },
+        { alt: true, key: "7" },
+        { alt: true, key: "8" },
+        { alt: true, key: "9" },
+    ];
 }
 
 export global Spotlight {
@@ -80,12 +114,14 @@ export global Preferences {
     in-out property <bool> confirm-close-playing: true;
     in-out property <bool> confirm-mod-deletion: true;
     in-out property <int> windows-notifications: 0;
-    in-out property <float> notification-duration: 3;
-    in-out property <bool> rich-presence: false;
-    in-out property <bool> global-presence: false;
-    in-out property <bool> presence-show-game: true;
-    in-out property <bool> presence-status: true;
-    in-out property <bool> presence-username: false;
+    in-out property <float> app-notification-duration: 5;
+    in-out property <float> windows-notification-duration: 3;
+    in-out property <bool> rich-presence: true;
+    in-out property <bool> minimal-presence: false;
+    in-out property <bool> presence-idle: true;
+    in-out property <bool> presence-managing: true;
+    in-out property <bool> presence-browsing: true;
+    in-out property <bool> presence-gaming: true;
     in-out property <bool> auto-update: true;
     in-out property <int> update-channel: 0;
 
@@ -101,6 +137,15 @@ export global Preferences {
     in-out property <bool> animations: true;
     in-out property <float> animation-speed: 1;
     in-out property <int> button-sound: 0;
+
+    in-out property <bool> online: true;
+    in-out property <bool> minimal-allowance: true;
+    in-out property <bool> use-proxies: true;
+    in-out property <bool> retry-on-failure: true;
+    in-out property <float> retry-count: 3;
+    in-out property <float> connection-timeout: 5;
+    in-out property <int> download-routing: 0;
+    in-out property <bool> split-connection: false;
 
     in-out property <string> game-directory;
     in-out property <bool> path-finding: true;
