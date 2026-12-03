@@ -4,7 +4,8 @@ use crate::{Console, Hotkey, MainWindow, Menu, Preferences, Shortcuts};
 use slint::winit_030::winit::event::{ElementState, KeyEvent, WindowEvent};
 use slint::winit_030::winit::keyboard::{Key, ModifiersState, NamedKey};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use slint::{ComponentHandle, Model};
+use shared::config::{self, File, Value, key};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 fn key_name(key: &Key) -> Option<String> {
     let name = match key {
@@ -108,8 +109,51 @@ pub fn listen(window: &slint::Window, main: slint::Weak<MainWindow>, escape_clos
 }
 
 pub fn register(main_window: &MainWindow) {
+    if let Some(Value::Table(defaults)) = config::default::<Value>(&File::Settings, key::HOTKEYS) {
+        let defaults: Vec<Hotkey> = defaults.values().map(|value| parse(value.as_str().unwrap_or_default())).collect();
+        main_window.global::<Shortcuts>().set_defaults(ModelRc::new(VecModel::from(defaults)));
+    }
+
     listen(main_window.window(), main_window.as_weak(), |w| {
         let console = w.global::<Console>();
         console.get_open() && !console.get_detached() && !w.global::<Menu>().get_open()
     });
+}
+
+pub fn format(hotkey: &Hotkey) -> String {
+    if hotkey.key.is_empty() {
+        return String::new();
+    }
+    let mut text = String::new();
+    for (held, name) in [(hotkey.ctrl, "Ctrl+"), (hotkey.shift, "Shift+"), (hotkey.alt, "Alt+"), (hotkey.meta, "Meta+")] {
+        if held {
+            text.push_str(name);
+        }
+    }
+    text.push_str(&hotkey.key);
+    text
+}
+
+pub fn parse(text: &str) -> Hotkey {
+    let mut hotkey = Hotkey::default();
+    let mut rest = text.trim();
+    loop {
+        if let Some(next) = rest.strip_prefix("Ctrl+") {
+            hotkey.ctrl = true;
+            rest = next;
+        } else if let Some(next) = rest.strip_prefix("Shift+") {
+            hotkey.shift = true;
+            rest = next;
+        } else if let Some(next) = rest.strip_prefix("Alt+") {
+            hotkey.alt = true;
+            rest = next;
+        } else if let Some(next) = rest.strip_prefix("Meta+") {
+            hotkey.meta = true;
+            rest = next;
+        } else {
+            break;
+        }
+    }
+    hotkey.key = rest.into();
+    hotkey
 }

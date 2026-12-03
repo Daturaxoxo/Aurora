@@ -1,4 +1,6 @@
-use crate::{Game, GameState, Games, MainWindow};
+use crate::handlers::config;
+use crate::{Confirm, ConfirmKind, Game, GameState, Games, MainWindow, Strings};
+use shared::config::{File, key};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::rc::Rc;
 
@@ -12,13 +14,27 @@ pub fn register(main_window: &MainWindow) {
     let weak = main_window.as_weak();
     games.on_switch(move |index| {
         let Some(w) = weak.upgrade() else { return };
-        if model.row_data(index as usize).is_some_and(|game| ready(game.state)) {
-            w.global::<Games>().set_active(index);
-        }
+        let Some(game) = model.row_data(index as usize).filter(|game| ready(game.state)) else { return };
+        config::save(&w);
+        w.global::<Games>().set_active(index);
+        config::reload(&w);
+        super::settings::load_launch(&w);
+        heads_up(&w, &game.id);
     });
 }
 
 // [PRIVATE]
+fn heads_up(main_window: &MainWindow, id: &str) {
+    let mut seen: Vec<String> = shared::config::get(&File::State, key::GAMES_SEEN).unwrap_or_default();
+    if seen.iter().any(|game| game == id) || File::game(id).path().exists() {
+        return;
+    }
+    seen.push(id.to_string());
+    shared::config::set(&File::State, key::GAMES_SEEN, seen);
+    let strings = main_window.global::<Strings>();
+    main_window.global::<Confirm>().invoke_ask(20, ConfirmKind::Info, strings.get_confirm_new_game(), strings.get_confirm_new_game_text(), strings.get_confirm_new_game_button());
+}
+
 fn ready(state: GameState) -> bool {
     matches!(state, GameState::Installed | GameState::UpdateAvailable)
 }

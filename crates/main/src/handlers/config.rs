@@ -1,12 +1,19 @@
-use crate::handlers::colors;
-use crate::{Config, HomeLayout, MainWindow, Preferences, Typography};
+use crate::handlers::{colors, shortcuts};
+use crate::{ColorText, Config, Console, Games, HomeLayout, Hotkey, MainWindow, Preferences, Shortcuts, Typography};
 use shared::config::{self, File, Value, key};
-use slint::{Color, ComponentHandle, Model, SharedString, Timer, TimerMode};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::time::Duration;
 const SAVE_INTERVAL: Duration = Duration::from_millis(250);
 
+enum Scope {
+    Settings,
+    State,
+    Game,
+}
+
 struct Field {
+    scope: Scope,
     key: &'static str,
     read: fn(&MainWindow) -> Option<Value>,
     write: fn(&MainWindow, Value),
@@ -24,9 +31,10 @@ thread_local! {
 }
 
 macro_rules! bind {
-    ($($global:ident { $($key:ident => $prop:ident,)* })*) => {
+    ($($global:ident in $scope:ident { $($key:ident => $prop:ident,)* })*) => {
         pastey::paste! {
             vec![$($(Field {
+                scope: Scope::$scope,
                 key: key::$key,
                 read: |w| Stored::encode(w.global::<$global>().[<get_ $prop>](), w, key::$key),
                 write: |w, value| {
@@ -41,15 +49,6 @@ macro_rules! bind {
 
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) {
-    let fields = fields();
-    let baseline = fields.iter().map(|field| config::default(&File::Settings, field.key).or_else(|| (field.read)(main_window))).collect();
-    for field in &fields {
-        if let Some(value) = config::get::<Value>(&File::Settings, field.key) {
-            (field.write)(main_window, value);
-        }
-    }
-    let last = fields.iter().map(|field| (field.read)(main_window)).collect();
-
     let timer = Timer::default();
     let weak = main_window.as_weak();
     timer.start(TimerMode::Repeated, SAVE_INTERVAL, move || {
@@ -58,7 +57,44 @@ pub fn register(main_window: &MainWindow) {
         }
     });
 
-    STATE.with_borrow_mut(|state| *state = Some(State { fields, baseline, last, _timer: timer }));
+    STATE.with_borrow_mut(|state| *state = Some(State { fields: fields(), baseline: Vec::new(), last: Vec::new(), _timer: timer }));
+    reload(main_window);
+}
+
+pub fn reload(main_window: &MainWindow) {
+    STATE.with_borrow_mut(|state| {
+        let Some(state) = state else { return };
+        state.baseline.clear();
+        state.last.clear();
+        for field in &state.fields {
+            let file = place(main_window, field);
+            let fallback = config::default::<Value>(&File::Settings, field.key);
+            if let Some(value) = config::get::<Value>(&file, field.key).or_else(|| fallback.clone()) {
+                (field.write)(main_window, value);
+            }
+            let baseline = config::default(&file, field.key).or(fallback).or_else(|| (field.read)(main_window));
+            state.baseline.push(baseline);
+            state.last.push((field.read)(main_window));
+        }
+    });
+}
+
+pub fn save(main_window: &MainWindow) {
+    STATE.with_borrow_mut(|state| {
+        let Some(state) = state else { return };
+        for (i, field) in state.fields.iter().enumerate() {
+            let current = (field.read)(main_window);
+            if current == state.last[i] {
+                continue;
+            }
+            let file = place(main_window, field);
+            match &current {
+                Some(value) if Some(value) != state.baseline[i].as_ref() => config::set(&file, field.key, value),
+                _ => config::remove(&file, field.key),
+            }
+            state.last[i] = current;
+        }
+    });
 }
 
 pub fn close(main_window: &MainWindow) {
@@ -67,26 +103,35 @@ pub fn close(main_window: &MainWindow) {
 }
 
 // [PRIVATE]
-fn save(main_window: &MainWindow) {
-    STATE.with_borrow_mut(|state| {
-        let Some(state) = state else { return };
-        for (i, field) in state.fields.iter().enumerate() {
-            let current = (field.read)(main_window);
-            if current == state.last[i] {
-                continue;
-            }
-            match &current {
-                Some(value) if Some(value) != state.baseline[i].as_ref() => config::set(&File::Settings, field.key, value),
-                _ => config::remove(&File::Settings, field.key),
-            }
-            state.last[i] = current;
-        }
-    });
+fn place(main_window: &MainWindow, field: &Field) -> File {
+    match field.scope {
+        Scope::State => File::State,
+        Scope::Game => File::game(&active_game(main_window)),
+        Scope::Settings if config::per_game(field.key) => File::game(&active_game(main_window)),
+        Scope::Settings => File::Settings,
+    }
+}
+
+fn active_game(main_window: &MainWindow) -> String {
+    let games = main_window.global::<Games>();
+    usize::try_from(games.get_active())
+        .ok()
+        .and_then(|index| games.get_supported().row_data(index))
+        .map_or_else(|| "unknown".to_string(), |game| game.id.to_string())
 }
 
 fn fields() -> Vec<Field> {
     bind! {
-        Preferences {
+        Games in State {
+            ACTIVE_GAME => active,
+        }
+        Console in State {
+            CONSOLE_LEVELS => levels,
+        }
+        ColorText in State {
+            RECENT_COLOURS => recent,
+        }
+        Preferences in Settings {
             LANGUAGE => language,
             ALWAYS_ON_TOP => always_on_top,
             WINDOW_RESIZING => window_resizing,
@@ -125,7 +170,7 @@ fn fields() -> Vec<Field> {
             ADVANCED_OPTIONS => advanced_options,
             SEPARATE_CONSOLE => separate_console,
         }
-        Config {
+        Config in Settings {
             GAME_TOASTS => game_toasts,
 
             RICH_PRESENCE => rich_presence,
@@ -147,7 +192,6 @@ fn fields() -> Vec<Field> {
             DOWNLOAD_ROUTING => download_routing,
             SPLIT_CONNECTION => split_connection,
 
-            GAME_DIRECTORY => game_directory,
             PATH_FINDING => path_finding,
             LOADER_PROVIDER => loader_provider,
             LOADER_PROXY => loader_proxy,
@@ -169,12 +213,23 @@ fn fields() -> Vec<Field> {
             CLEAR_LOGS_ON_EXIT => clear_logs_on_exit,
             DELETE_CACHE_ON_EXIT => delete_cache_on_exit,
         }
+        Config in Game {
+            GAME_DIRECTORY => game_directory,
+        }
+        Shortcuts in Settings {
+            HOTKEYS => bindings,
+        }
     }
 }
 
 fn names(w: &MainWindow, k: &str) -> Option<Vec<SharedString>> {
     let names = match k {
         key::FONT => return Some(w.global::<Typography>().get_families().iter().collect()),
+        key::HOTKEYS => match config::default::<Value>(&File::Settings, k)? {
+            Value::Table(actions) => return Some(actions.keys().map(SharedString::from).collect()),
+            _ => return None,
+        },
+        key::ACTIVE_GAME => return Some(w.global::<Games>().get_supported().iter().map(|game| game.id).collect()),
         key::LOADER_PROXY => {
             let providers = config::options(&File::Settings, key::LOADER_PROVIDER, None)?;
             let provider = usize::try_from(w.global::<Config>().get_loader_provider()).ok().and_then(|index| providers.get(index).cloned());
@@ -251,5 +306,36 @@ impl Stored for HomeLayout {
             "spacious" => Some(HomeLayout::Spacious),
             _ => None,
         }
+    }
+}
+
+impl<T: Stored + Clone + 'static> Stored for ModelRc<T> {
+    fn encode(self, w: &MainWindow, k: &str) -> Option<Value> {
+        let items = self.iter().map(|item| item.encode(w, k)).collect::<Option<Vec<_>>>()?;
+        match names(w, k) {
+            Some(slots) => Some(Value::Table(slots.iter().map(|slot| slot.to_string()).zip(items).collect())),
+            None => Some(Value::Array(items)),
+        }
+    }
+    fn decode(value: Value, w: &MainWindow, k: &str) -> Option<Self> {
+        let items = match (value, names(w, k)) {
+            (Value::Table(mut table), Some(slots)) => slots
+                .iter()
+                .map(|slot| table.remove(slot.as_str()).or_else(|| config::default(&File::Settings, &format!("{k}.{slot}"))))
+                .map(|item| item.and_then(|item| T::decode(item, w, k)))
+                .collect::<Option<Vec<_>>>()?,
+            (Value::Array(items), None) => items.into_iter().map(|item| T::decode(item, w, k)).collect::<Option<Vec<_>>>()?,
+            _ => return None,
+        };
+        Some(ModelRc::new(VecModel::from(items)))
+    }
+}
+
+impl Stored for Hotkey {
+    fn encode(self, _: &MainWindow, _: &str) -> Option<Value> {
+        Some(Value::String(shortcuts::format(&self)))
+    }
+    fn decode(value: Value, _: &MainWindow, _: &str) -> Option<Self> {
+        value.as_str().map(shortcuts::parse)
     }
 }

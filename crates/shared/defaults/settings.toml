@@ -7,7 +7,7 @@ tray_on_close = true
 exit_after_game = false
 confirm_close_playing = true
 confirm_mod_deletion = true
-game_toasts = true
+game_toasts = { default = true, per_game = true }
 app_notification_duration = 5
 windows_notifications = { default = "off", options = ["off", "when-hidden", "always"] }
 windows_notification_duration = 3
@@ -55,13 +55,12 @@ animation_speed = 1
 button_sound = { default = "off", options = ["off", "tap", "click"] }
 
 [engine]
-game_directory = ""
 path_finding = true
-loader_provider = { default = "everlight", options = ["everlight", "ual"] }
-loader_proxy = { default = "version", options = { everlight = ["version", "dbghelp", "winmm", "winhttp", "dwmapi"], ual = ["version", "dsound"] } }
-mod_loading = { default = "signature", options = ["signature", "asset-loader"] }
-skip_version_checks = false
-start_method = { default = "manual", options = ["manual", "direct"] }
+loader_provider = { default = "everlight", options = ["everlight", "ual"], per_game = true }
+loader_proxy = { default = "version", options = { everlight = ["version", "dbghelp", "winmm", "winhttp", "dwmapi"], ual = ["version", "dsound"] }, per_game = true }
+mod_loading = { default = "signature", options = ["signature", "asset-loader"], per_game = true }
+skip_version_checks = { default = false, per_game = true }
+start_method = { default = "manual", options = ["manual", "direct"], per_game = true }
 
 [network]
 online = true
@@ -74,11 +73,11 @@ download_routing = { default = "standard", options = ["standard", "alternate"] }
 split_connection = false
 
 [security]
-root_loading = false
-lua_scripting = false
-third_party_modules = false
-aurora_plugins = true
-developer_tools = false
+root_loading = { default = false, per_game = true }
+lua_scripting = { default = false, per_game = true }
+third_party_modules = { default = false, per_game = true }
+aurora_plugins = { default = true, per_game = true }
+developer_tools = { default = false, per_game = true }
 
 [privacy]
 telemetry = true
@@ -95,3 +94,14 @@ advanced_options = false
 separate_console = false
 clear_logs_on_exit = false
 delete_cache_on_exit = false
+
+[hotkeys]
+toggle_window = "Insert"
+dev_console = "F12"
+launch_mods = "Ctrl+Enter"
+launch_vanilla = "Ctrl+Shift+Enter"
+devtools = "Period"
+dump_memory = "Alt+6"
+dump_characters = "Alt+7"
+list_mods = "Alt+8"
+game_console = "Alt+9"

@@ -1,4 +1,5 @@
-use crate::{LaunchConfig, LaunchKey, LaunchOption,LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
+use crate::{Games, LaunchConfig, LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
+use shared::config::{self, File, Table, Value, key};
 use log::*;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
@@ -112,6 +113,7 @@ pub fn register(main_window: &MainWindow) {
         options.set_saved(ModelRc::new(VecModel::from(model.iter().collect::<Vec<_>>())));
         options.set_dirty(false);
         options.set_open(false);
+        save_launch(&w);
     });
 
     let weak = main_window.as_weak();
@@ -124,7 +126,8 @@ pub fn register(main_window: &MainWindow) {
 
     let model = draft.clone();
     options.on_export(move || {
-        let text = to_text(&model);
+        let text = to_lines(model.iter()).join("
+");
         std::thread::spawn(move || {
             let Some(path) = rfd::FileDialog::new().add_filter("Launch options", &["txt"]).set_file_name("launch-options.txt").save_file() else { return };
             if let Err(e) = std::fs::write(&path, text) {
@@ -172,6 +175,7 @@ pub fn register(main_window: &MainWindow) {
         model.push(config);
         let options = w.global::<LaunchOptions>();
         options.set_revision(options.get_revision() + 1);
+        save_launch(&w);
     });
 
     let model = profiles.clone();
@@ -189,6 +193,23 @@ pub fn register(main_window: &MainWindow) {
             .row_data(index as usize)
             .is_some_and(|key| key.key.to_lowercase().contains(&query) || key.description.to_lowercase().contains(&query))
     });
+
+    load_launch(main_window);
+}
+
+pub fn load_launch(main_window: &MainWindow) {
+    let options = main_window.global::<LaunchOptions>();
+    let catalog: Vec<LaunchKey> = options.get_catalog().iter().collect();
+    let file = launch_file(main_window);
+    let lines: Vec<String> = file.as_ref().and_then(|file| config::get(file, key::LAUNCH_OPTIONS)).unwrap_or_default();
+    options.set_saved(ModelRc::new(VecModel::from(from_text(&lines.join("\n"), &catalog))));
+
+    let stored: Vec<Table> = file.as_ref().and_then(|file| config::get(file, key::LAUNCH_PROFILES)).unwrap_or_default();
+    if let Some(model) = options.get_profiles().as_any().downcast_ref::<VecModel<LaunchConfig>>() {
+        model.set_vec(stored.iter().map(|profile| profile_from(profile, &catalog)).collect::<Vec<_>>());
+    }
+    options.set_revision(options.get_revision() + 1);
+    options.invoke_load();
 }
 
 // [PRIVATE]
@@ -220,9 +241,45 @@ fn search(main_window: &MainWindow, query: &str) {
     search.set_selected(0);
 }
 
-fn to_text(model: &VecModel<LaunchOption>) -> String {
-    model
-        .iter()
+fn launch_file(main_window: &MainWindow) -> Option<File> {
+    let games = main_window.global::<Games>();
+    let game = games.get_supported().row_data(usize::try_from(games.get_active()).ok()?)?;
+    Some(File::launch(&game.id))
+}
+
+fn save_launch(main_window: &MainWindow) {
+    let Some(file) = launch_file(main_window) else { return };
+    let options = main_window.global::<LaunchOptions>();
+    config::set(&file, key::LAUNCH_OPTIONS, to_lines(options.get_saved().iter()));
+    config::set(&file, key::LAUNCH_PROFILES, options.get_profiles().iter().map(|profile| profile_to(&profile)).collect::<Vec<_>>());
+}
+
+fn profile_to(profile: &LaunchConfig) -> Value {
+    let mut table = Table::new();
+    table.insert("id".into(), Value::String(profile.id.to_string()));
+    table.insert("name".into(), Value::String(profile.name.to_string()));
+    table.insert("author".into(), Value::String(profile.author.to_string()));
+    table.insert("description".into(), Value::String(profile.description.to_string()));
+    table.insert("verified".into(), Value::Boolean(profile.verified));
+    table.insert("options".into(), Value::Array(to_lines(profile.options.iter()).into_iter().map(Value::String).collect()));
+    Value::Table(table)
+}
+
+fn profile_from(table: &Table, catalog: &[LaunchKey]) -> LaunchConfig {
+    let text = |name: &str| SharedString::from(table.get(name).and_then(Value::as_str).unwrap_or_default());
+    let lines: Vec<&str> = table.get("options").and_then(Value::as_array).map(|lines| lines.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    LaunchConfig {
+        id: text("id"),
+        name: text("name"),
+        author: text("author"),
+        description: text("description"),
+        verified: table.get("verified").and_then(Value::as_bool).unwrap_or(false),
+        options: ModelRc::new(VecModel::from(from_text(&lines.join("\n"), catalog))),
+    }
+}
+
+fn to_lines(options: impl Iterator<Item = LaunchOption>) -> Vec<String> {
+    options
         .map(|option| {
             let line = match option.kind {
                 OptionKind::Flag => option.key.to_string(),
@@ -230,8 +287,7 @@ fn to_text(model: &VecModel<LaunchOption>) -> String {
             };
             if option.enabled { line } else { format!("# {line}") }
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect()
 }
 
 fn from_text(text: &str, catalog: &[LaunchKey]) -> Vec<LaunchOption> {

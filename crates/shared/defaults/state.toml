@@ -1,0 +1,14 @@
+[window]
+width = 1320
+height = 792
+maximized = false
+
+[games]
+active = "nte"
+seen = []
+
+[console]
+levels = [true, true, true, true, true]
+
+[colours]
+recent = []

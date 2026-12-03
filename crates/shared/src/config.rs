@@ -6,8 +6,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use toml::Table;
-pub use toml::Value;
+pub use toml::{Table, Value};
 
 const VERSION: i64 = 1;
 const SAVE_DELAY: Duration = Duration::from_millis(300);
@@ -65,7 +64,6 @@ pub mod key {
     pub const CONNECTION_TIMEOUT: &str = "network.connection_timeout";
     pub const DOWNLOAD_ROUTING: &str = "network.download_routing";
     pub const SPLIT_CONNECTION: &str = "network.split_connection";
-    pub const GAME_DIRECTORY: &str = "engine.game_directory";
     pub const PATH_FINDING: &str = "engine.path_finding";
     pub const LOADER_PROVIDER: &str = "engine.loader_provider";
     pub const LOADER_PROXY: &str = "engine.loader_proxy";
@@ -83,6 +81,24 @@ pub mod key {
     pub const APP_DATA: &str = "privacy.app_data";
     pub const CLEAR_LOGS_ON_EXIT: &str = "advanced.clear_logs_on_exit";
     pub const DELETE_CACHE_ON_EXIT: &str = "advanced.delete_cache_on_exit";
+
+    pub const WINDOW_WIDTH: &str = "window.width";
+    pub const WINDOW_HEIGHT: &str = "window.height";
+    pub const WINDOW_X: &str = "window.x";
+    pub const WINDOW_Y: &str = "window.y";
+    pub const WINDOW_MAXIMIZED: &str = "window.maximized";
+
+    pub const ACTIVE_GAME: &str = "games.active";
+    pub const GAMES_SEEN: &str = "games.seen";
+    pub const CONSOLE_LEVELS: &str = "console.levels";
+    pub const RECENT_COLOURS: &str = "colours.recent";
+
+    pub const HOTKEYS: &str = "hotkeys";
+
+    pub const GAME_DIRECTORY: &str = "path";
+
+    pub const LAUNCH_OPTIONS: &str = "options";
+    pub const LAUNCH_PROFILES: &str = "profiles";
 }
 
 static STORE: LazyLock<Mutex<HashMap<File, Entry>>> = LazyLock::new(Mutex::default);
@@ -94,6 +110,7 @@ pub enum File {
     State,
     Game(String),
     Mods(String),
+    Launch(String),
 }
 
 struct Bundled {
@@ -116,12 +133,17 @@ impl File {
         Self::Mods(id.to_string())
     }
 
+    pub fn launch(id: &str) -> Self {
+        Self::Launch(id.to_string())
+    }
+
     pub fn path(&self) -> PathBuf {
         match self {
             Self::Settings => root().join("settings.toml"),
             Self::State => root().join("state.toml"),
             Self::Game(id) => root().join("games").join(folder(id)).join("game.toml"),
             Self::Mods(id) => root().join("games").join(folder(id)).join("mods.toml"),
+            Self::Launch(id) => root().join("games").join(folder(id)).join("launch.toml"),
         }
     }
 }
@@ -169,6 +191,17 @@ pub fn options(file: &File, key: &str, by: Option<&str>) -> Option<Vec<String>> 
     list.as_array()?.iter().map(|name| name.as_str().map(String::from)).collect()
 }
 
+pub fn per_game(key: &str) -> bool {
+    lookup(&bundled(&File::Settings).schema, key).and_then(Value::as_table).and_then(|entry| entry.get("per_game")).and_then(Value::as_bool).unwrap_or(false)
+}
+
+pub fn setting<T: DeserializeOwned>(game: &str, key: &str) -> Option<T> {
+    if per_game(key) {
+        return get(&File::game(game), key).or_else(|| default(&File::Settings, key));
+    }
+    get(&File::Settings, key)
+}
+
 pub fn get_or<T: DeserializeOwned>(file: &File, key: &str, fallback: T) -> T {
     get(file, key).unwrap_or(fallback)
 }
@@ -214,6 +247,19 @@ pub fn reset(file: &File) {
     schedule();
 }
 
+pub fn snapshot(file: &File) -> Table {
+    with_entry(file, |entry| entry.table.clone())
+}
+
+pub fn replace(file: &File, mut table: Table) {
+    with_entry(file, |entry| {
+        table.insert("version".into(), Value::Integer(VERSION));
+        entry.table = table;
+        entry.dirty = true;
+    });
+    schedule();
+}
+
 pub fn flush() {
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let pending: Vec<(File, Table)> = store()
@@ -251,12 +297,13 @@ fn defaults(file: &File) -> &'static Table {
 }
 
 fn bundled(file: &File) -> &'static Bundled {
-    static BUNDLED: LazyLock<[Bundled; 4]> = LazyLock::new(|| {
+    static BUNDLED: LazyLock<[Bundled; 5]> = LazyLock::new(|| {
         [
             parse_bundled("settings", include_str!("../defaults/settings.toml")),
             parse_bundled("state", include_str!("../defaults/state.toml")),
             parse_bundled("game", include_str!("../defaults/game.toml")),
             parse_bundled("mods", include_str!("../defaults/mods.toml")),
+            parse_bundled("launch", include_str!("../defaults/launch.toml")),
         ]
     });
     let index = match file {
@@ -264,6 +311,7 @@ fn bundled(file: &File) -> &'static Bundled {
         File::State => 1,
         File::Game(_) => 2,
         File::Mods(_) => 3,
+        File::Launch(_) => 4,
     };
     &BUNDLED[index]
 }
@@ -341,7 +389,7 @@ fn write(path: &Path, table: &Table) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let text = toml::to_string_pretty(table).map_err(std::io::Error::other)?;
+    let text = toml::to_string(table).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("toml.tmp");
     let staged = fs::File::create(&tmp).and_then(|mut file| {
         file.write_all(text.as_bytes())?;

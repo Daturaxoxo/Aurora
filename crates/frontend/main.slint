@@ -4,7 +4,7 @@ import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
 import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Console, LogLevel, LogRow } from "global/data.slint";
-import { ConfirmDialog, Confirm, LaunchDialog } from "library/dialogs.slint";
+import { ConfirmDialog, Confirm, ConfirmKind, LaunchDialog } from "library/dialogs.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
 import { GamesPage } from "pages/games.slint";
@@ -14,7 +14,7 @@ import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint"
 import { ConsolePage, ConsoleWindow } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu, MenuOption } from "library/overlays.slint";
 import { WindowButton } from "library/controls.slint";
-export { SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption }
+export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -209,12 +209,19 @@ export component MainWindow inherits Window {
     property <color> chrome-mid: Theme.background-top.mix(Theme.background-bottom, 1 - Sizes.topbar-height / max(root.height, 1px));
     property <brush> sidebar-glass: @linear-gradient(180deg, root.chrome-mid 0%, Theme.background-bottom 100%);
     property <bool> frosted: Preferences.background-whole-window && Preferences.frosted-glass && Theme.image-frosted.width > 0;
-
     property <Page> page: Navigation.current;
     property <bool> advanced: Preferences.advanced-options;
+    property <int> confirm-answers: Confirm.answers;
 
     changed advanced => {
         if !root.advanced && Console.open { Console.close(); }
+    }
+
+    changed confirm-answers => {
+        if Confirm.answer && Confirm.answer-owner == 20 {
+            Navigation.settings-tab = 2;
+            Navigation.current = Page.settings;
+        }
     }
 
     init => { Backdrop.width = root.width; Backdrop.height = root.height; }
