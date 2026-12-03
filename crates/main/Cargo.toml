@@ -10,5 +10,6 @@ open = { workspace = true }
 rfd = { workspace = true }
 jiff = { workspace = true }
 log = { workspace = true }
+arboard = "3.7"
 shared = { path = "../shared/" }
 ui = { path = "../ui/" }

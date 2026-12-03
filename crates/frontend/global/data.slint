@@ -286,6 +286,7 @@ export struct LogRow {
     level: LogLevel,
     source: string,
     message: string,
+    full: string,
 }
 
 export global Console {
@@ -294,15 +295,11 @@ export global Console {
     in-out property <string> query;
     in-out property <[bool]> levels: [true, true, true, true, true];
     in-out property <int> source;
-    in-out property <[MenuOption]> sources: [
-        { text: "All Sources" },
-        { text: "aurora" },
-        { text: "aurora::handlers::files" },
-        { text: "shared::logging" },
-    ];
+    in-out property <[MenuOption]> sources;
     in-out property <[LogRow]> rows;
     callback toggle();
     callback close();
+    callback filter-changed();
     callback copy();
     callback clear();
     callback pop-out();

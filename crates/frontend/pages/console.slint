@@ -68,31 +68,46 @@ component LevelFilter inherits Rectangle {
             text: Strings.console-error;
             tint: Theme.log-error;
             on: Console.levels[0];
-            clicked => { Console.levels[0] = !Console.levels[0]; }
+            clicked => {
+                Console.levels[0] = !Console.levels[0];
+                Console.filter-changed();
+            }
         }
         LevelToggle {
             text: Strings.console-warn;
             tint: Theme.log-warn;
             on: Console.levels[1];
-            clicked => { Console.levels[1] = !Console.levels[1]; }
+            clicked => {
+                Console.levels[1] = !Console.levels[1];
+                Console.filter-changed();
+            }
         }
         LevelToggle {
             text: Strings.console-info;
             tint: Theme.log-info;
             on: Console.levels[2];
-            clicked => { Console.levels[2] = !Console.levels[2]; }
+            clicked => {
+                Console.levels[2] = !Console.levels[2];
+                Console.filter-changed();
+            }
         }
         LevelToggle {
             text: Strings.console-debug;
             tint: Theme.log-debug;
             on: Console.levels[3];
-            clicked => { Console.levels[3] = !Console.levels[3]; }
+            clicked => {
+                Console.levels[3] = !Console.levels[3];
+                Console.filter-changed();
+            }
         }
         LevelToggle {
             text: Strings.console-trace;
             tint: Theme.log-trace;
             on: Console.levels[4];
-            clicked => { Console.levels[4] = !Console.levels[4]; }
+            clicked => {
+                Console.levels[4] = !Console.levels[4];
+                Console.filter-changed();
+            }
         }
     }
 }
@@ -168,6 +183,13 @@ export component ConsolePage inherits Rectangle {
     callback close();
 
     property <length> bar: Sizes.topbar-height;
+    property <bool> copied;
+
+    Timer {
+        interval: 1500ms;
+        running: root.copied;
+        triggered => { root.copied = false; }
+    }
 
     Rectangle {
         y: 0;
@@ -199,20 +221,25 @@ export component ConsolePage inherits Rectangle {
                 icon: Icons.settings-search;
                 placeholder: Strings.console-search;
                 text <=> Console.query;
+                edited => { Console.filter-changed(); }
             }
             LevelFilter { }
             Dropdown {
                 least-width: 150px;
                 options: Console.sources;
                 selected <=> Console.source;
+                selected-changed => { Console.filter-changed(); }
             }
 
             Rectangle { horizontal-stretch: 1; }
 
             ActionButton {
-                icon: Icons.shared-copy;
-                text: Strings.console-copy;
-                clicked => { Console.copy(); }
+                icon: root.copied ? Icons.shared-check : Icons.shared-copy;
+                text: root.copied ? Strings.console-copied : Strings.console-copy;
+                clicked => {
+                    Console.copy();
+                    root.copied = true;
+                }
             }
             ActionButton {
                 icon: Icons.shared-delete;
@@ -243,6 +270,15 @@ export component ConsolePage inherits Rectangle {
         background: Theme.glass-border;
     }
 
+    if Console.rows.length == 0: Text {
+        y: root.bar + 24px;
+        width: root.width;
+        text: Strings.console-empty;
+        color: Theme.tertiary-text;
+        font-size: 12px;
+        horizontal-alignment: center;
+    }
+
     list := Flickable {
         property <length> line: 26px;
         property <bool> follow: true;
@@ -250,7 +286,11 @@ export component ConsolePage inherits Rectangle {
         property <int> count: max(0, min(Console.rows.length - self.first, ceil(self.height / self.line) + 1));
 
         function stick() {
-            if self.follow { self.content-y = min(0px, self.height - self.content-height); }
+            if self.follow {
+                self.content-y = min(0px, self.height - self.content-height);
+            } else {
+                self.content-y = max(self.content-y, min(0px, self.height - self.content-height));
+            }
         }
 
         interactive: !Gestures.locked;

@@ -2,11 +2,22 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 use crate::handlers::shortcuts;
-use crate::{Console, ConsoleWindow, LogLevel, LogRow, MainWindow, Menu, Preferences, Theme};
+use crate::{Console, ConsoleWindow, LogLevel, LogRow, MainWindow, Menu, MenuOption, Preferences, Strings, Theme};
 use log::{Level, error};
 use shared::logging::{LOG_BUFFER_CAPACITY, LogEntry, for_each_log_since};
-use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
-type Slot = Rc<RefCell<Option<ConsoleWindow>>>;
+use slint::{CloseRequestResponse, ComponentHandle, FilterModel, Model, ModelRc, Timer, TimerMode, VecModel};
+type Shown = FilterModel<Rc<VecModel<LogRow>>, Box<dyn Fn(&LogRow) -> bool>>;
+const LABELS: [&str; 5] = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
+
+fn index(level: LogLevel) -> usize {
+    match level {
+        LogLevel::Error => 0,
+        LogLevel::Warn => 1,
+        LogLevel::Info => 2,
+        LogLevel::Debug => 3,
+        LogLevel::Trace => 4,
+    }
+}
 
 fn row(entry: &LogEntry, clock_24h: bool) -> LogRow {
     let level = match entry.level {
@@ -18,14 +29,27 @@ fn row(entry: &LogEntry, clock_24h: bool) -> LogRow {
     };
 
     LogRow {
-        time: entry
-            .local
-            .strftime(if clock_24h { "%H:%M:%S" } else { "%-I:%M:%S %p" })
-            .to_string()
-            .into(),
+        time: entry.local.strftime(if clock_24h { "%H:%M:%S" } else { "%-I:%M:%S %p" }).to_string().into(),
         level,
         source: entry.module.as_str().into(),
         message: entry.message.lines().collect::<Vec<_>>().join("  ").into(),
+        full: entry.message.as_str().into(),
+    }
+}
+
+struct Filter {
+    query: String,
+    levels: [bool; 5],
+    source: Option<String>,
+}
+
+impl Filter {
+    fn accepts(&self, row: &LogRow) -> bool {
+        self.levels[index(row.level)]
+            && self.source.as_deref().is_none_or(|source| row.source == source)
+            && (self.query.is_empty()
+                || row.message.to_lowercase().contains(&self.query)
+                || row.source.to_lowercase().contains(&self.query))
     }
 }
 
@@ -60,156 +84,249 @@ fn mirror_appearance(main: &MainWindow, window: &ConsoleWindow) {
     mirror!(from, to, get_image => set_image, get_image_frosted => set_image_frosted);
 }
 
-fn close(main: &MainWindow, slot: &Slot) {
-    let console = main.global::<Console>();
-    if console.get_detached()
-        && let Some(window) = slot.borrow().as_ref()
-    {
-        mirror_filters(&window.global::<Console>(), &console);
-        let _ = window.hide();
-    }
-    console.set_detached(false);
-    console.set_open(false);
+struct State {
+    main: slint::Weak<MainWindow>,
+    window: RefCell<Option<ConsoleWindow>>,
+    rows: Rc<VecModel<LogRow>>,
+    shown: Rc<Shown>,
+    filter: Rc<RefCell<Filter>>,
+    names: RefCell<Vec<String>>,
+    sources: Rc<VecModel<MenuOption>>,
+    clipboard: RefCell<Option<arboard::Clipboard>>,
 }
 
-fn create(main: &MainWindow, slot: &Slot) -> Option<ConsoleWindow> {
-    let window = match ConsoleWindow::new() {
-        Ok(window) => window,
-        Err(e) => {
-            error!("Failed to create the console window: {e}");
-            return None;
+fn bind(state: &Rc<State>, action: impl Fn(&Rc<State>, &MainWindow) + 'static) -> impl Fn() + 'static {
+    let weak = Rc::downgrade(state);
+    move || {
+        if let Some(state) = weak.upgrade()
+            && let Some(main) = state.main.upgrade()
+        {
+            action(&state, &main);
         }
-    };
-
-    let weak = main.as_weak();
-    let rc = Rc::downgrade(slot);
-    window.global::<Console>().on_close(move || {
-        if let (Some(main), Some(slot)) = (weak.upgrade(), rc.upgrade()) {
-            close(&main, &slot);
-        }
-    });
-
-    let weak = main.as_weak();
-    let rc = Rc::downgrade(slot);
-    window.window().on_close_requested(move || {
-        if let (Some(main), Some(slot)) = (weak.upgrade(), rc.upgrade()) {
-            close(&main, &slot);
-        }
-        CloseRequestResponse::HideWindow
-    });
-
-    let own = window.as_weak();
-    shortcuts::listen(window.window(), main.as_weak(), move |_| {
-        own.upgrade().is_some_and(|w| !w.global::<Menu>().get_open())
-    });
-
-    Some(window)
-}
-
-fn detach(main: &MainWindow, slot: &Slot) {
-    if slot.borrow().is_none() {
-        let Some(window) = create(main, slot) else {
-            return;
-        };
-        *slot.borrow_mut() = Some(window);
-    }
-
-    let slot = slot.borrow();
-    let Some(window) = slot.as_ref() else {
-        return;
-    };
-
-    let console = main.global::<Console>();
-    let own = window.global::<Console>();
-    own.set_rows(console.get_rows());
-    own.set_sources(console.get_sources());
-    mirror_filters(&console, &own);
-    mirror_appearance(main, window);
-
-    console.set_detached(true);
-    console.set_open(true);
-    if let Err(e) = window.show() {
-        error!("Failed to show the console window: {e}");
-        console.set_detached(false);
-        console.set_open(false);
     }
 }
 
-pub fn register(main_window: &MainWindow) -> Timer {
-    let rows = Rc::new(VecModel::<LogRow>::default());
-    let slot: Slot = Rc::new(RefCell::new(None));
-    let console = main_window.global::<Console>();
-    console.set_rows(ModelRc::from(rows.clone()));
-    let weak = main_window.as_weak();
-    let rc = slot.clone();
-    console.on_toggle(move || {
-        let Some(main) = weak.upgrade() else {
-            return;
-        };
-        let console = main.global::<Console>();
-        if console.get_open() {
-            close(&main, &rc);
-        } else if main.global::<Preferences>().get_separate_console() {
-            detach(&main, &rc);
-        } else {
-            console.set_open(true);
-        }
-    });
+impl State {
+    fn new(main: &MainWindow) -> Rc<Self> {
+        let rows = Rc::new(VecModel::<LogRow>::default());
+        let filter = Rc::new(RefCell::new(Filter { query: String::new(), levels: [true; 5], source: None }));
+        let rule = filter.clone();
+        let accepts: Box<dyn Fn(&LogRow) -> bool> = Box::new(move |row| rule.borrow().accepts(row));
 
-    let weak = main_window.as_weak();
-    let rc = slot.clone();
-    console.on_close(move || {
-        if let Some(main) = weak.upgrade() {
-            close(&main, &rc);
-        }
-    });
+        Rc::new(Self {
+            main: main.as_weak(),
+            window: RefCell::new(None),
+            shown: Rc::new(FilterModel::new(rows.clone(), accepts)),
+            rows,
+            filter,
+            names: RefCell::new(Vec::new()),
+            sources: Rc::new(VecModel::default()),
+            clipboard: RefCell::new(None),
+        })
+    }
 
-    let weak = main_window.as_weak();
-    let rc = slot.clone();
-    console.on_pop_out(move || {
-        if let Some(main) = weak.upgrade() {
-            detach(&main, &rc);
+    fn apply(&self, console: &Console) {
+        let mut levels = [true; 5];
+        for (slot, on) in levels.iter_mut().zip(console.get_levels().iter()) {
+            *slot = on;
         }
-    });
+        let source = usize::try_from(console.get_source())
+            .ok()
+            .and_then(|index| index.checked_sub(1))
+            .and_then(|index| self.names.borrow().get(index).cloned());
 
-    let rc = slot.clone();
-    main_window.window().on_close_requested(move || {
-        if let Some(window) = rc.borrow().as_ref() {
-            let _ = window.hide();
+        *self.filter.borrow_mut() = Filter { query: console.get_query().to_lowercase(), levels, source };
+        self.shown.reset();
+    }
+
+    fn apply_detached(&self) {
+        if let Some(window) = self.window.borrow().as_ref() {
+            self.apply(&window.global::<Console>());
         }
-        CloseRequestResponse::HideWindow
-    });
+    }
 
-    let weak = main_window.as_weak();
-    let mut cursor = 0;
-    let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_millis(200), move || {
-        let Some(main) = weak.upgrade() else {
-            return;
-        };
+    fn refresh_sources(&self, main: &MainWindow) {
+        let names = self.names.borrow();
+        let all = MenuOption { text: main.global::<Strings>().get_console_all_sources(), details: Default::default() };
+        let options = std::iter::once(all).chain(names.iter().map(|name| MenuOption { text: name.as_str().into(), details: Default::default() }));
+        self.sources.set_vec(options.collect::<Vec<_>>());
+
+        let selected = self.filter.borrow().source.as_ref().and_then(|source| names.iter().position(|name| name == source));
+        let index = selected.map_or(0, |index| index as i32 + 1);
+        main.global::<Console>().set_source(index);
+        if let Some(window) = self.window.borrow().as_ref() {
+            window.global::<Console>().set_source(index);
+        }
+    }
+
+    fn clear(&self) {
+        self.rows.clear();
+    }
+
+    fn copy(&self) {
+        let text = self
+            .shown
+            .iter()
+            .map(|row| format!("[{} {:<5} {}] {}", row.time, LABELS[index(row.level)], row.source, row.full))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        let mut clipboard = self.clipboard.borrow_mut();
+        if clipboard.is_none() {
+            *clipboard = arboard::Clipboard::new().inspect_err(|e| error!("Failed to open the clipboard: {e}")).ok();
+        }
+        if let Some(clipboard) = clipboard.as_mut()
+            && let Err(e) = clipboard.set_text(text)
+        {
+            error!("Failed to copy console logs: {e}");
+        }
+    }
+
+    fn push(&self, fresh: Vec<LogRow>, main: &MainWindow) {
+        let mut added = false;
+        for row in &fresh {
+            let mut names = self.names.borrow_mut();
+            if let Err(at) = names.binary_search_by(|name| name.as_str().cmp(row.source.as_str())) {
+                names.insert(at, row.source.to_string());
+                added = true;
+            }
+        }
+        if added {
+            self.refresh_sources(main);
+        }
+
+        self.rows.extend(fresh);
+        let overflow = self.rows.row_count().saturating_sub(LOG_BUFFER_CAPACITY);
+        if overflow > 0 {
+            self.rows.set_vec(self.rows.iter().skip(overflow).collect::<Vec<_>>());
+        }
+    }
+
+    fn poll(&self, main: &MainWindow, cursor: u64) -> u64 {
         let console = main.global::<Console>();
         if !console.get_open() {
-            return;
+            return cursor;
         }
 
         if console.get_detached()
-            && let Some(window) = slot.borrow().as_ref()
+            && let Some(window) = self.window.borrow().as_ref()
         {
-            mirror_appearance(&main, window);
+            mirror_appearance(main, window);
         }
 
         let clock_24h = main.global::<Preferences>().get_clock_24h();
         let mut fresh = Vec::new();
-        cursor = for_each_log_since(cursor, |entry| fresh.push(row(entry, clock_24h)));
-        if fresh.is_empty() {
-            return;
+        let cursor = for_each_log_since(cursor, |entry| fresh.push(row(entry, clock_24h)));
+        if !fresh.is_empty() {
+            self.push(fresh, main);
+        }
+        cursor
+    }
+
+    fn toggle(self: &Rc<Self>, main: &MainWindow) {
+        let console = main.global::<Console>();
+        if console.get_open() {
+            self.close(main);
+        } else if main.global::<Preferences>().get_separate_console() {
+            self.detach(main);
+        } else {
+            console.set_open(true);
+        }
+    }
+
+    fn close(&self, main: &MainWindow) {
+        let console = main.global::<Console>();
+        if console.get_detached() {
+            self.hide();
+            if let Some(window) = self.window.borrow().as_ref() {
+                mirror_filters(&window.global::<Console>(), &console);
+            }
+        }
+        console.set_detached(false);
+        console.set_open(false);
+    }
+
+    fn hide(&self) {
+        if let Some(window) = self.window.borrow().as_ref() {
+            let _ = window.hide();
+        }
+    }
+
+    fn create(self: &Rc<Self>, main: &MainWindow) -> Option<ConsoleWindow> {
+        let window = ConsoleWindow::new().inspect_err(|e| error!("Failed to create the console window: {e}")).ok()?;
+        let console = window.global::<Console>();
+        console.set_rows(ModelRc::from(self.shown.clone()));
+        console.set_sources(ModelRc::from(self.sources.clone()));
+        console.on_clear(bind(self, |state, _| state.clear()));
+        console.on_copy(bind(self, |state, _| state.copy()));
+        console.on_filter_changed(bind(self, |state, _| state.apply_detached()));
+        console.on_close(bind(self, |state, main| state.close(main)));
+
+        let close = bind(self, |state, main| state.close(main));
+        window.window().on_close_requested(move || {
+            close();
+            CloseRequestResponse::HideWindow
+        });
+
+        let own = window.as_weak();
+        shortcuts::listen(window.window(), main.as_weak(), move |_| own.upgrade().is_some_and(|w| !w.global::<Menu>().get_open()));
+
+        Some(window)
+    }
+
+    fn detach(self: &Rc<Self>, main: &MainWindow) {
+        if self.window.borrow().is_none() {
+            let Some(window) = self.create(main) else {
+                return;
+            };
+            *self.window.borrow_mut() = Some(window);
         }
 
-        rows.extend(fresh);
-        let overflow = rows.row_count().saturating_sub(LOG_BUFFER_CAPACITY);
-        if overflow > 0 {
-            let kept: Vec<LogRow> = rows.iter().skip(overflow).collect();
-            rows.set_vec(kept);
+        let window = self.window.borrow();
+        let Some(window) = window.as_ref() else {
+            return;
+        };
+
+        let console = main.global::<Console>();
+        mirror_filters(&console, &window.global::<Console>());
+        mirror_appearance(main, window);
+
+        console.set_detached(true);
+        console.set_open(true);
+        if let Err(e) = window.show() {
+            error!("Failed to show the console window: {e}");
+            console.set_detached(false);
+            console.set_open(false);
+        }
+    }
+}
+
+pub fn register(main_window: &MainWindow) -> Timer {
+    let state = State::new(main_window);
+    let console = main_window.global::<Console>();
+    console.set_rows(ModelRc::from(state.shown.clone()));
+    console.set_sources(ModelRc::from(state.sources.clone()));
+    state.refresh_sources(main_window);
+    state.apply(&console);
+
+    console.on_clear(bind(&state, |state, _| state.clear()));
+    console.on_copy(bind(&state, |state, _| state.copy()));
+    console.on_filter_changed(bind(&state, |state, main| state.apply(&main.global::<Console>())));
+    console.on_toggle(bind(&state, |state, main| state.toggle(main)));
+    console.on_close(bind(&state, |state, main| state.close(main)));
+    console.on_pop_out(bind(&state, |state, main| state.detach(main)));
+
+    let hide = bind(&state, |state, _| state.hide());
+    main_window.window().on_close_requested(move || {
+        hide();
+        CloseRequestResponse::HideWindow
+    });
+
+    let mut cursor = 0;
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_millis(200), move || {
+        if let Some(main) = state.main.upgrade() {
+            cursor = state.poll(&main, cursor);
         }
     });
 
