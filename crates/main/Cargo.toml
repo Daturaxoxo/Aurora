@@ -13,3 +13,4 @@ log = { workspace = true }
 arboard = "3.7"
 shared = { path = "../shared/" }
 ui = { path = "../ui/" }
+pastey = "0.2.3"

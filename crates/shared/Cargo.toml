@@ -12,3 +12,5 @@ env_filter = { version = "2.1", default-features = false, features = ["std"] }
 termcolor = "1.4"
 log = { workspace = true }
 jiff = { workspace = true }
+toml = { version = "1.2.3", features = ["preserve_order"] }
+serde = { version = "1.0.229", features = ["derive"] }

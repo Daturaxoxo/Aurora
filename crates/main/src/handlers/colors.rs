@@ -23,7 +23,7 @@ pub fn register(main_window: &MainWindow) {
 }
 
 // [PRIVATE]
-fn hex(color: Color, alpha: bool) -> String {
+pub fn hex(color: Color, alpha: bool) -> String {
     if alpha && color.alpha() != 255 {
         format!("#{:02X}{:02X}{:02X}{:02X}", color.red(), color.green(), color.blue(), color.alpha())
     } else {
@@ -31,7 +31,7 @@ fn hex(color: Color, alpha: bool) -> String {
     }
 }
 
-fn parse(text: &str) -> Option<Color> {
+pub fn parse(text: &str) -> Option<Color> {
     let digits = text.trim().trim_start_matches('#');
     if !digits.chars().all(|c| c.is_ascii_hexdigit()) {
         return None;

@@ -116,14 +116,6 @@ export global Preferences {
     in-out property <int> windows-notifications: 0;
     in-out property <float> app-notification-duration: 5;
     in-out property <float> windows-notification-duration: 3;
-    in-out property <bool> rich-presence: true;
-    in-out property <bool> minimal-presence: false;
-    in-out property <bool> presence-idle: true;
-    in-out property <bool> presence-managing: true;
-    in-out property <bool> presence-browsing: true;
-    in-out property <bool> presence-gaming: true;
-    in-out property <bool> auto-update: true;
-    in-out property <int> update-channel: 0;
 
     in-out property <int> theme: 0;
     in-out property <int> font: 1;
@@ -138,36 +130,45 @@ export global Preferences {
     in-out property <float> animation-speed: 1;
     in-out property <int> button-sound: 0;
 
-    in-out property <bool> online: true;
-    in-out property <bool> minimal-allowance: true;
-    in-out property <bool> use-proxies: true;
-    in-out property <bool> retry-on-failure: true;
-    in-out property <float> retry-count: 3;
-    in-out property <float> connection-timeout: 5;
-    in-out property <int> download-routing: 0;
-    in-out property <bool> split-connection: false;
-
-    in-out property <string> game-directory;
-    in-out property <bool> path-finding: true;
-    in-out property <int> loader-provider: 0;
-    in-out property <int> loader-proxy: 0;
-    in-out property <int> mod-loading: 0;
-    in-out property <bool> skip-version-checks: false;
-    in-out property <int> start-method: 0;
-    in-out property <bool> game-toasts: true;
-    in-out property <bool> root-loading: false;
-    in-out property <bool> lua-scripting: false;
-    in-out property <bool> third-party-modules: false;
-    in-out property <bool> aurora-plugins: true;
-    in-out property <bool> developer-tools: false;
-
-    in-out property <bool> telemetry: true;
-    in-out property <bool> session-info: true;
-    in-out property <bool> critical-errors: true;
-    in-out property <bool> app-data: false;
-
     in-out property <bool> advanced-options: false;
     in-out property <bool> separate-console: false;
-    in-out property <bool> clear-logs-on-exit: false;
-    in-out property <bool> delete-cache-on-exit: false;
 }
+
+export global Config {
+    in-out property <bool> rich-presence;
+    in-out property <bool> minimal-presence;
+    in-out property <bool> presence-idle;
+    in-out property <bool> presence-managing;
+    in-out property <bool> presence-browsing;
+    in-out property <bool> presence-gaming;
+    in-out property <bool> auto-update;
+    in-out property <int> update-channel;
+    in-out property <bool> online;
+    in-out property <bool> minimal-allowance;
+    in-out property <bool> use-proxies;
+    in-out property <bool> retry-on-failure;
+    in-out property <float> retry-count;
+    in-out property <float> connection-timeout;
+    in-out property <int> download-routing;
+    in-out property <bool> split-connection;
+    in-out property <string> game-directory;
+    in-out property <bool> path-finding;
+    in-out property <int> loader-provider;
+    in-out property <int> loader-proxy;
+    in-out property <int> mod-loading;
+    in-out property <bool> skip-version-checks;
+    in-out property <int> start-method;
+    in-out property <bool> game-toasts;
+    in-out property <bool> root-loading;
+    in-out property <bool> lua-scripting;
+    in-out property <bool> third-party-modules;
+    in-out property <bool> aurora-plugins;
+    in-out property <bool> developer-tools;
+    in-out property <bool> telemetry;
+    in-out property <bool> session-info;
+    in-out property <bool> critical-errors;
+    in-out property <bool> app-data;
+    in-out property <bool> clear-logs-on-exit;
+    in-out property <bool> delete-cache-on-exit;
+}
+

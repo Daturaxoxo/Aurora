@@ -1,0 +1,97 @@
+[application]
+language = { default = "en", options = ["en"] }
+always_on_top = false
+window_resizing = true
+save_window_size = true
+tray_on_close = true
+exit_after_game = false
+confirm_close_playing = true
+confirm_mod_deletion = true
+game_toasts = true
+app_notification_duration = 5
+windows_notifications = { default = "off", options = ["off", "when-hidden", "always"] }
+windows_notification_duration = 3
+preferred_name = ""
+clock_24h = true
+sidebar_compact = true
+
+[discord]
+rich_presence = true
+minimal_presence = false
+idle = true
+managing = true
+browsing = true
+gaming = true
+
+[appearance]
+theme = { default = "aurora", options = [
+    "aurora",
+    "midnight",
+    "ember",
+    "love",
+    "grove",
+    "amethyst",
+    "paper",
+    "desert",
+    "sakura",
+    "nte",
+    "silver-palace",
+] }
+font = "Segoe UI Variable Text"
+background = { default = "black-hole", options = ["black-hole"] }
+mac_buttons = false
+show_app_name = false
+show_app_version = false
+window_radius = 8
+window_border = 1
+background_whole_window = true
+frosted_glass = true
+frost_blur = 3
+banner_clock = true
+banner_drift = true
+home_layout = "spacious"
+animations = true
+animation_speed = 1
+button_sound = { default = "off", options = ["off", "tap", "click"] }
+
+[engine]
+game_directory = ""
+path_finding = true
+loader_provider = { default = "everlight", options = ["everlight", "ual"] }
+loader_proxy = { default = "version", options = { everlight = ["version", "dbghelp", "winmm", "winhttp", "dwmapi"], ual = ["version", "dsound"] } }
+mod_loading = { default = "signature", options = ["signature", "asset-loader"] }
+skip_version_checks = false
+start_method = { default = "manual", options = ["manual", "direct"] }
+
+[network]
+online = true
+minimal_allowance = true
+use_proxies = true
+retry_on_failure = true
+retry_count = 3
+connection_timeout = 5
+download_routing = { default = "standard", options = ["standard", "alternate"] }
+split_connection = false
+
+[security]
+root_loading = false
+lua_scripting = false
+third_party_modules = false
+aurora_plugins = true
+developer_tools = false
+
+[privacy]
+telemetry = true
+session_info = true
+critical_errors = true
+app_data = false
+
+[updates]
+auto_update = true
+channel = { default = "stable", options = ["stable", "nightly"] }
+
+[advanced]
+advanced_options = false
+separate_console = false
+clear_logs_on_exit = false
+delete_cache_on_exit = false

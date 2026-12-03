@@ -1,7 +1,7 @@
 mod handlers;
 mod library;
 use handlers::pages::{console, games, home, settings};
-use handlers::{colors, files, fonts, links, shortcuts, window};
+use handlers::{colors, config, files, fonts, links, shortcuts, window};
 use library::effects;
 use log::*;
 use shared::logging::Logger;
@@ -20,6 +20,7 @@ fn main() -> Result<(), slint::PlatformError> {
     fonts::register_bundled();
     fonts::register_cjk_fallbacks();
     let main_window = MainWindow::new()?;
+    config::register(&main_window);
     let _home = home::register(&main_window);
     games::register(&main_window);
     settings::register(&main_window);
@@ -37,5 +38,7 @@ fn main() -> Result<(), slint::PlatformError> {
     colors::register(&main_window);
     effects::update_frosted_image(&main_window);
 
-    main_window.run()
+    let result = main_window.run();
+    config::close(&main_window);
+    result
 }

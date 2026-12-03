@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Gestures, Spotlight, Preferences, Typography, HomeLayout, Shortcuts } from "../global/global.slint";
+import { Motion, Gestures, Spotlight, Preferences, Config, Typography, HomeLayout, Shortcuts } from "../global/global.slint";
 import { Strings } from "../global/translations.slint";
 import { Icons } from "../global/icons.slint";
 import { Navigation } from "../global/navigation.slint";
@@ -411,17 +411,17 @@ export component SettingsPage inherits Rectangle {
     property <int> tab: Navigation.settings-tab;
     property <bool> on-windows: Platform.os == OperatingSystemType.windows;
     property <int> answers: Confirm.answers;
-    property <int> proxy: Preferences.loader-proxy;
+    property <int> proxy: Config.loader-proxy;
     property <int> last-proxy;
     property <bool> allow-proxy;
-    property <bool> skip-on: Preferences.skip-version-checks;
-    property <bool> root-on: Preferences.root-loading;
-    property <bool> lua-on: Preferences.lua-scripting;
-    property <bool> third-on: Preferences.third-party-modules;
+    property <bool> skip-on: Config.skip-version-checks;
+    property <bool> root-on: Config.root-loading;
+    property <bool> lua-on: Config.lua-scripting;
+    property <bool> third-on: Config.third-party-modules;
     property <bool> allow-root;
     property <bool> allow-lua;
     property <bool> allow-third;
-    property <bool> devtools-ready: Preferences.aurora-plugins && Preferences.developer-tools;
+    property <bool> devtools-ready: Config.aurora-plugins && Config.developer-tools;
     property <[string]> hotkey-titles: [
         Strings.hotkey-toggle-window,
         Strings.hotkey-dev-console,
@@ -458,48 +458,48 @@ export component SettingsPage inherits Rectangle {
 
     changed answers => {
         if !Confirm.answer { return; }
-        if Confirm.answer-owner == 3 { root.allow-root = true; Preferences.root-loading = true; }
-        if Confirm.answer-owner == 4 { root.allow-lua = true; Preferences.lua-scripting = true; }
-        if Confirm.answer-owner == 5 { root.allow-third = true; Preferences.third-party-modules = true; }
-        if Confirm.answer-owner == 6 { root.allow-skip = true; Preferences.skip-version-checks = true; }
-        if Confirm.answer-owner == 7 { root.allow-proxy = true; Preferences.loader-proxy = 4; }
+        if Confirm.answer-owner == 3 { root.allow-root = true; Config.root-loading = true; }
+        if Confirm.answer-owner == 4 { root.allow-lua = true; Config.lua-scripting = true; }
+        if Confirm.answer-owner == 5 { root.allow-third = true; Config.third-party-modules = true; }
+        if Confirm.answer-owner == 6 { root.allow-skip = true; Config.skip-version-checks = true; }
+        if Confirm.answer-owner == 7 { root.allow-proxy = true; Config.loader-proxy = 4; }
     }
 
     changed root-on => {
         if !root.root-on { return; }
         if root.allow-root { root.allow-root = false; return; }
-        Preferences.root-loading = false;
+        Config.root-loading = false;
         Confirm.ask(3, ConfirmKind.danger, Strings.confirm-root-loading, Strings.settings-security-warning, Strings.confirm-turn-on);
     }
 
     changed lua-on => {
         if !root.lua-on { return; }
         if root.allow-lua { root.allow-lua = false; return; }
-        Preferences.lua-scripting = false;
+        Config.lua-scripting = false;
         Confirm.ask(4, ConfirmKind.danger, Strings.confirm-lua, Strings.settings-security-warning, Strings.confirm-turn-on);
     }
 
     changed third-on => {
         if !root.third-on { return; }
         if root.allow-third { root.allow-third = false; return; }
-        Preferences.third-party-modules = false;
+        Config.third-party-modules = false;
         Confirm.ask(5, ConfirmKind.danger, Strings.confirm-third-party, Strings.settings-security-warning, Strings.confirm-turn-on);
     }
 
     changed skip-on => {
         if !root.skip-on { return; }
         if root.allow-skip { root.allow-skip = false; return; }
-        Preferences.skip-version-checks = false;
+        Config.skip-version-checks = false;
         Confirm.ask(6, ConfirmKind.warning, Strings.confirm-skip-version, Strings.settings-skip-version-warning, Strings.confirm-skip-version-button);
     }
 
     changed proxy => {
-        if root.proxy != 4 || Preferences.loader-provider != 0 {
+        if root.proxy != 4 || Config.loader-provider != 0 {
             root.last-proxy = root.proxy;
             return;
         }
         if root.allow-proxy { root.allow-proxy = false; return; }
-        Preferences.loader-proxy = root.last-proxy;
+        Config.loader-proxy = root.last-proxy;
         Confirm.ask(7, ConfirmKind.warning, Strings.confirm-extended, Strings.settings-proxy-extended-warning, Strings.confirm-extended-button);
         Confirm.note = Strings.settings-proxy-extended-warning-2;
     }
@@ -686,7 +686,7 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-game-toasts";
                         title: Strings.settings-game-toasts;
                         description: Strings.settings-game-toasts-hint;
-                        value <=> Preferences.game-toasts;
+                        value <=> Config.game-toasts;
                         default-value: true;
                     }
                     SliderRow {
@@ -737,56 +737,56 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-rich-presence";
                         title: Strings.settings-rich-presence;
                         description: Strings.settings-rich-presence-hint;
-                        value <=> Preferences.rich-presence;
+                        value <=> Config.rich-presence;
                         default-value: true;
                     }
                     ToggleRow {
                         nested: true;
-                        shown: Preferences.rich-presence;
+                        shown: Config.rich-presence;
                         search-id: "settings-minimal-presence";
                         title: Strings.settings-minimal-presence;
                         description: Strings.settings-minimal-presence-hint;
-                        value <=> Preferences.minimal-presence;
+                        value <=> Config.minimal-presence;
                         default-value: false;
                     }
                     CheckRow {
                         nested: true;
-                        shown: Preferences.rich-presence;
-                        enabled: !Preferences.minimal-presence;
+                        shown: Config.rich-presence;
+                        enabled: !Config.minimal-presence;
                         search-id: "settings-presence-idle";
                         title: Strings.settings-presence-idle;
-                        description: Preferences.minimal-presence ? Strings.settings-minimal-overrides : Strings.settings-presence-idle-hint;
-                        value <=> Preferences.presence-idle;
+                        description: Config.minimal-presence ? Strings.settings-minimal-overrides : Strings.settings-presence-idle-hint;
+                        value <=> Config.presence-idle;
                         default-value: true;
                     }
                     CheckRow {
                         nested: true;
-                        shown: Preferences.rich-presence;
-                        enabled: !Preferences.minimal-presence;
+                        shown: Config.rich-presence;
+                        enabled: !Config.minimal-presence;
                         search-id: "settings-presence-managing";
                         title: Strings.settings-presence-managing;
-                        description: Preferences.minimal-presence ? Strings.settings-minimal-overrides : Strings.settings-presence-managing-hint;
-                        value <=> Preferences.presence-managing;
+                        description: Config.minimal-presence ? Strings.settings-minimal-overrides : Strings.settings-presence-managing-hint;
+                        value <=> Config.presence-managing;
                         default-value: true;
                     }
                     CheckRow {
                         nested: true;
-                        shown: Preferences.rich-presence;
-                        enabled: !Preferences.minimal-presence;
+                        shown: Config.rich-presence;
+                        enabled: !Config.minimal-presence;
                         search-id: "settings-presence-browsing";
                         title: Strings.settings-presence-browsing;
-                        description: Preferences.minimal-presence ? Strings.settings-minimal-overrides : Strings.settings-presence-browsing-hint;
-                        value <=> Preferences.presence-browsing;
+                        description: Config.minimal-presence ? Strings.settings-minimal-overrides : Strings.settings-presence-browsing-hint;
+                        value <=> Config.presence-browsing;
                         default-value: true;
                     }
                     CheckRow {
                         nested: true;
-                        shown: Preferences.rich-presence;
-                        enabled: !Preferences.minimal-presence;
+                        shown: Config.rich-presence;
+                        enabled: !Config.minimal-presence;
                         search-id: "settings-presence-gaming";
                         title: Strings.settings-presence-gaming;
-                        description: Preferences.minimal-presence ? Strings.settings-minimal-overrides : Strings.settings-presence-gaming-hint;
-                        value <=> Preferences.presence-gaming;
+                        description: Config.minimal-presence ? Strings.settings-minimal-overrides : Strings.settings-presence-gaming-hint;
+                        value <=> Config.presence-gaming;
                         default-value: true;
                     }
                 }
@@ -1121,7 +1121,7 @@ export component SettingsPage inherits Rectangle {
                         title: Strings.settings-game-folder;
                         description: Strings.settings-game-folder-hint;
                         PathPicker {
-                            path <=> Preferences.game-directory;
+                            path <=> Config.game-directory;
                             detectable: true;
                         }
                     }
@@ -1129,7 +1129,7 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-path-finding";
                         title: Strings.settings-path-finding;
                         description: Strings.settings-path-finding-hint;
-                        value <=> Preferences.path-finding;
+                        value <=> Config.path-finding;
                         default-value: true;
                     }
                 }
@@ -1145,16 +1145,16 @@ export component SettingsPage inherits Rectangle {
                         title: Strings.settings-loader-provider;
                         description: Strings.settings-loader-provider-hint;
                         options: [{ text: "Everlight" }, { text: "UAL" }];
-                        value <=> Preferences.loader-provider;
+                        value <=> Config.loader-provider;
                         picked(index) => {
-                            if index == 1 && Preferences.loader-proxy > 1 { Preferences.loader-proxy = 0; }
+                            if index == 1 && Config.loader-proxy > 1 { Config.loader-proxy = 0; }
                         }
                     }
                     DropdownRow {
                         search-id: "settings-loader-proxy";
                         title: Strings.settings-loader-proxy;
                         description: Strings.settings-loader-proxy-hint;
-                        options: Preferences.loader-provider == 0 ? [
+                        options: Config.loader-provider == 0 ? [
                             { text: Strings.settings-proxy-recommended, details: "version.dll · " + Strings.settings-proxy-recommended-hint },
                             { text: Strings.settings-proxy-crash, details: "dbghelp.dll · " + Strings.settings-proxy-crash-hint },
                             { text: Strings.settings-proxy-audio, details: "winmm.dll · " + Strings.settings-proxy-audio-hint },
@@ -1164,14 +1164,14 @@ export component SettingsPage inherits Rectangle {
                             { text: Strings.settings-proxy-recommended, details: "version.dll · " + Strings.settings-proxy-recommended-hint },
                             { text: Strings.settings-proxy-audio, details: "dsound.dll · " + Strings.settings-proxy-audio-hint },
                         ];
-                        value <=> Preferences.loader-proxy;
+                        value <=> Config.loader-proxy;
                         default-value: 0;
                         info-kind: InfoKind.warning;
-                        info-shown: Preferences.loader-provider == 0 && Preferences.loader-proxy == 4;
+                        info-shown: Config.loader-provider == 0 && Config.loader-proxy == 4;
                         info: [{ text: Strings.settings-proxy-extended-warning }, { text: Strings.settings-proxy-extended-warning-2 }];
                     }
                     DropdownRow {
-                        enabled: Preferences.loader-provider == 0;
+                        enabled: Config.loader-provider == 0;
                         search-id: "settings-mod-loading";
                         title: Strings.settings-mod-loading;
                         description: Strings.settings-mod-loading-hint;
@@ -1179,7 +1179,7 @@ export component SettingsPage inherits Rectangle {
                             { text: Strings.settings-signature, details: Strings.settings-signature-hint },
                             { text: Strings.settings-asset-loader, details: Strings.settings-asset-loader-hint },
                         ];
-                        value <=> Preferences.mod-loading;
+                        value <=> Config.mod-loading;
                         default-value: 0;
                     }
                 }
@@ -1194,10 +1194,10 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-skip-version";
                         title: Strings.settings-skip-version;
                         description: Strings.settings-skip-version-hint;
-                        value <=> Preferences.skip-version-checks;
+                        value <=> Config.skip-version-checks;
                         default-value: false;
                         info-kind: InfoKind.warning;
-                        info-shown: Preferences.skip-version-checks;
+                        info-shown: Config.skip-version-checks;
                         info: [{ text: Strings.settings-skip-version-warning }];
                     }
                     DropdownRow {
@@ -1208,7 +1208,7 @@ export component SettingsPage inherits Rectangle {
                             { text: Strings.settings-manual, details: Strings.settings-manual-hint },
                             { text: Strings.settings-direct, details: Strings.settings-direct-hint },
                         ];
-                        value <=> Preferences.start-method;
+                        value <=> Config.start-method;
                         default-value: 0;
                     }
                 }
@@ -1286,39 +1286,39 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-online";
                         title: Strings.settings-online;
                         description: Strings.settings-online-hint;
-                        value <=> Preferences.online;
+                        value <=> Config.online;
                         default-value: true;
                     }
                     ToggleRow {
                         nested: true;
-                        shown: !Preferences.online;
+                        shown: !Config.online;
                         search-id: "settings-minimal-allowance";
                         title: Strings.settings-minimal-allowance;
                         description: Strings.settings-minimal-allowance-hint;
-                        value <=> Preferences.minimal-allowance;
+                        value <=> Config.minimal-allowance;
                         default-value: true;
                     }
                     ToggleRow {
                         nested: true;
-                        shown: Preferences.online;
+                        shown: Config.online;
                         search-id: "settings-proxies";
                         title: Strings.settings-proxies;
                         description: Strings.settings-proxies-hint;
-                        value <=> Preferences.use-proxies;
+                        value <=> Config.use-proxies;
                         default-value: true;
                     }
                     ToggleRow {
                         nested: true;
-                        shown: Preferences.online;
+                        shown: Config.online;
                         search-id: "settings-retry";
                         title: Strings.settings-retry;
                         description: Strings.settings-retry-hint;
-                        value <=> Preferences.retry-on-failure;
+                        value <=> Config.retry-on-failure;
                         default-value: true;
                     }
                     SliderRow {
                         nested: true;
-                        shown: Preferences.online && Preferences.retry-on-failure;
+                        shown: Config.online && Config.retry-on-failure;
                         search-id: "settings-retry-count";
                         title: Strings.settings-retry-count;
                         description: Strings.settings-retry-count-hint;
@@ -1326,12 +1326,12 @@ export component SettingsPage inherits Rectangle {
                         maximum: 5;
                         step: 1;
                         unit: "x";
-                        value <=> Preferences.retry-count;
+                        value <=> Config.retry-count;
                         default-value: 3;
                     }
                     SliderRow {
                         nested: true;
-                        shown: Preferences.online;
+                        shown: Config.online;
                         search-id: "settings-timeout";
                         title: Strings.settings-timeout;
                         description: Strings.settings-timeout-hint;
@@ -1339,12 +1339,12 @@ export component SettingsPage inherits Rectangle {
                         maximum: 10;
                         step: 1;
                         unit: " s";
-                        value <=> Preferences.connection-timeout;
+                        value <=> Config.connection-timeout;
                         default-value: 5;
                     }
                 }
 
-                if Preferences.online: SettingsCard {
+                if Config.online: SettingsCard {
                     icon: Icons.sidebar-mod-browser;
                     title: Strings.settings-mod-browser;
                     description: Strings.settings-mod-browser-hint;
@@ -1358,17 +1358,17 @@ export component SettingsPage inherits Rectangle {
                             { text: Strings.settings-standard-api },
                             { text: Strings.settings-alternate-api },
                         ];
-                        value <=> Preferences.download-routing;
+                        value <=> Config.download-routing;
                         default-value: 0;
                     }
                     ToggleRow {
                         search-id: "settings-split-connection";
                         title: Strings.settings-split-connection;
                         description: Strings.settings-split-connection-hint;
-                        value <=> Preferences.split-connection;
+                        value <=> Config.split-connection;
                         default-value: false;
                         info-kind: InfoKind.info;
-                        info-shown: Preferences.split-connection;
+                        info-shown: Config.split-connection;
                         info: [{ text: Strings.settings-split-connection-info }];
                     }
                 }
@@ -1388,46 +1388,46 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-root-loading";
                         title: Strings.settings-root-loading;
                         description: Strings.settings-root-loading-hint;
-                        value <=> Preferences.root-loading;
+                        value <=> Config.root-loading;
                         default-value: false;
                         info-kind: InfoKind.danger;
-                        info-shown: Preferences.root-loading;
+                        info-shown: Config.root-loading;
                         info: [{ text: Strings.settings-security-warning }];
                     }
                     ToggleRow {
                         search-id: "settings-lua";
                         title: Strings.settings-lua;
                         description: Strings.settings-lua-hint;
-                        value <=> Preferences.lua-scripting;
+                        value <=> Config.lua-scripting;
                         default-value: false;
                         info-kind: InfoKind.danger;
-                        info-shown: Preferences.lua-scripting;
+                        info-shown: Config.lua-scripting;
                         info: [{ text: Strings.settings-security-warning }];
                     }
                     ToggleRow {
                         search-id: "settings-third-party";
                         title: Strings.settings-third-party;
                         description: Strings.settings-third-party-hint;
-                        value <=> Preferences.third-party-modules;
+                        value <=> Config.third-party-modules;
                         default-value: false;
                         info-kind: InfoKind.danger;
-                        info-shown: Preferences.third-party-modules;
+                        info-shown: Config.third-party-modules;
                         info: [{ text: Strings.settings-security-warning }];
                     }
                     ToggleRow {
                         search-id: "settings-plugins";
                         title: Strings.settings-plugins;
                         description: Strings.settings-plugins-hint;
-                        value <=> Preferences.aurora-plugins;
+                        value <=> Config.aurora-plugins;
                         default-value: true;
                     }
                     CheckRow {
                         nested: true;
-                        shown: Preferences.aurora-plugins;
+                        shown: Config.aurora-plugins;
                         search-id: "settings-devtools";
                         title: Strings.settings-devtools;
                         description: Strings.settings-devtools-hint;
-                        value <=> Preferences.developer-tools;
+                        value <=> Config.developer-tools;
                         default-value: false;
                     }
                 }
@@ -1447,15 +1447,15 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-telemetry";
                         title: Strings.settings-telemetry;
                         description: Strings.settings-telemetry-hint;
-                        value <=> Preferences.telemetry;
+                        value <=> Config.telemetry;
                         default-value: true;
                     }
                     CheckRow {
                         nested: true;
-                        shown: Preferences.telemetry;
+                        shown: Config.telemetry;
                         search-id: "settings-session-info";
                         title: Strings.settings-session-info;
-                        value <=> Preferences.session-info;
+                        value <=> Config.session-info;
                         default-value: true;
                         info: [
                             { text: Strings.settings-session-info-1, link: "https://api.getaurora.moe/v2/app/ccu", link-text: "api.getaurora.moe/v2/app/ccu" },
@@ -1464,10 +1464,10 @@ export component SettingsPage inherits Rectangle {
                     }
                     CheckRow {
                         nested: true;
-                        shown: Preferences.telemetry;
+                        shown: Config.telemetry;
                         search-id: "settings-critical-errors";
                         title: Strings.settings-critical-errors;
-                        value <=> Preferences.critical-errors;
+                        value <=> Config.critical-errors;
                         default-value: true;
                         info: [
                             { text: Strings.settings-critical-errors-1 },
@@ -1476,10 +1476,10 @@ export component SettingsPage inherits Rectangle {
                     }
                     CheckRow {
                         nested: true;
-                        shown: Preferences.telemetry;
+                        shown: Config.telemetry;
                         search-id: "settings-app-data";
                         title: Strings.settings-app-data;
-                        value <=> Preferences.app-data;
+                        value <=> Config.app-data;
                         default-value: false;
                         info: [
                             { text: Strings.settings-app-data-1 },
@@ -1516,7 +1516,7 @@ export component SettingsPage inherits Rectangle {
                             { text: Strings.settings-stable, details: Strings.settings-stable-hint },
                             { text: Strings.settings-nightly, details: Strings.settings-nightly-hint },
                         ];
-                        value <=> Preferences.update-channel;
+                        value <=> Config.update-channel;
                         default-value: 0;
                     }
                     SettingRow {
@@ -1553,7 +1553,7 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-clear-logs";
                         title: Strings.settings-clear-logs;
                         description: Strings.settings-clear-logs-hint;
-                        value <=> Preferences.clear-logs-on-exit;
+                        value <=> Config.clear-logs-on-exit;
                         default-value: false;
                     }
                 }
@@ -1568,7 +1568,7 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-delete-cache-exit";
                         title: Strings.settings-delete-cache-exit;
                         description: Strings.settings-delete-cache-exit-hint;
-                        value <=> Preferences.delete-cache-on-exit;
+                        value <=> Config.delete-cache-on-exit;
                         default-value: false;
                     }
                     SettingRow {

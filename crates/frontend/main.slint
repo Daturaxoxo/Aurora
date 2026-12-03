@@ -1,5 +1,5 @@
 import { Theme } from "global/theme.slint";
-import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop, Shortcuts, Hotkey } from "global/global.slint";
+import { Sizes, Typography, Motion, Preferences, Config, HomeLayout, Backdrop, Shortcuts, Hotkey } from "global/global.slint";
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
@@ -14,7 +14,7 @@ import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint"
 import { ConsolePage, ConsoleWindow } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu, MenuOption } from "library/overlays.slint";
 import { WindowButton } from "library/controls.slint";
-export { SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption }
+export { SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
