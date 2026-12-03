@@ -2,7 +2,7 @@ mod handlers;
 mod library;
 
 use handlers::pages::{games, home, settings};
-use handlers::{colors, files, fonts, links, window};
+use handlers::{colors, files, fonts, links, shortcuts, window};
 use library::effects;
 use log::*;
 use shared::logging::Logger;
@@ -31,6 +31,7 @@ fn main() -> Result<(), slint::PlatformError> {
     main_window.global::<Build>().set_nightly(env!("AURORA_NIGHTLY") == "true");
 
     window::register(&main_window);
+    shortcuts::register(&main_window);
     links::register(&main_window);
     files::register(&main_window);
     fonts::register(&main_window);

@@ -3,7 +3,7 @@
 // will be handled by the app to create real-time theme changes in the future.
 
 export global Theme {
-    // Pallette
+    // Palette
     in-out property <color> background-top: #0c0c0ee6;
     in-out property <color> background-bottom: #070708e6;
     in-out property <color> border-top: #ffffff1f;
@@ -14,7 +14,6 @@ export global Theme {
     in-out property <image> image: @image-url("../assets/backgrounds/global/blackhole.jpg");
     in-out property <image> image-frosted;
     in-out property <image> banner: @image-url("../assets/banners/banner.svg");
-
     in-out property <color> surface: background-bottom.with-alpha(1).mix(primary-text, 0.95);
     in-out property <color> backdrop: background-bottom.with-alpha(1).darker(0.35);
     in-out property <color> scrim-top: shadow.with-alpha(0.08); // OVERLAY[0]
@@ -34,6 +33,11 @@ export global Theme {
     in-out property <color> checkbox-on: accent;
     in-out property <color> checkbox-tick: text-on-accent;
     in-out property <color> selection: accent.with-alpha(0.3);
+    in-out property <color> log-error: danger;
+    in-out property <color> log-warn: warning;
+    in-out property <color> log-info: accent-strong;
+    in-out property <color> log-debug: adjustment;
+    in-out property <color> log-trace: overhaul;
     in-out property <color> banner-glow-left: #7445d4;
     in-out property <color> banner-glow-center: #2d72ad;
     in-out property <color> banner-glow-right: #b75e42;

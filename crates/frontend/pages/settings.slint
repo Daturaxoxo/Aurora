@@ -5,7 +5,7 @@ import { Icons } from "../global/icons.slint";
 import { Navigation } from "../global/navigation.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { TextField, ActionButton, HotkeyField, Hotkey, Slider, PathPicker, PillSwitch, FontPicker, ThemeGrid, ThemeChoice } from "../library/controls.slint";
-import { Games, Links, LaunchOptions, Build, Changelog } from "../global/data.slint";
+import { Games, Links, LaunchOptions, Build, Changelog, Console } from "../global/data.slint";
 import { Confirm, ConfirmKind } from "../library/dialogs.slint";
 import { SettingsCard, SettingRow, InfoKind, PersonRow, LinkGrid, DropdownRow, ToggleRow, CheckRow, SliderRow, ColorRow } from "../library/layout.slint";
 
@@ -1525,7 +1525,10 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-dev-console";
                         title: Strings.settings-dev-console;
                         description: Strings.settings-dev-console-hint;
-                        ActionButton { text: Strings.settings-open; }
+                        ActionButton {
+                            text: Console.open ? Strings.settings-close : Strings.settings-open;
+                            clicked => { Console.open = !Console.open; }
+                        }
                     }
                     ToggleRow {
                         nested: true;

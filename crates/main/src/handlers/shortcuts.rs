@@ -1,0 +1,110 @@
+use std::cell::Cell;
+use std::rc::Rc;
+use crate::{Console, Hotkey, MainWindow, Menu, Preferences, Shortcuts};
+use slint::winit_030::winit::event::{ElementState, KeyEvent, WindowEvent};
+use slint::winit_030::winit::keyboard::{Key, ModifiersState, NamedKey};
+use slint::winit_030::{EventResult, WinitWindowAccessor};
+use slint::{ComponentHandle, Model};
+
+fn key_name(key: &Key) -> Option<String> {
+    let name = match key {
+        Key::Named(named) => match named {
+            NamedKey::Enter => "Enter",
+            NamedKey::Tab => "Tab",
+            NamedKey::Backspace => "Backspace",
+            NamedKey::Space => "Space",
+            NamedKey::Insert => "Insert",
+            NamedKey::Delete => "Delete",
+            NamedKey::Home => "Home",
+            NamedKey::End => "End",
+            NamedKey::PageUp => "Page Up",
+            NamedKey::PageDown => "Page Down",
+            NamedKey::ArrowUp => "Up",
+            NamedKey::ArrowDown => "Down",
+            NamedKey::ArrowLeft => "Left",
+            NamedKey::ArrowRight => "Right",
+            NamedKey::F1 => "F1",
+            NamedKey::F2 => "F2",
+            NamedKey::F3 => "F3",
+            NamedKey::F4 => "F4",
+            NamedKey::F5 => "F5",
+            NamedKey::F6 => "F6",
+            NamedKey::F7 => "F7",
+            NamedKey::F8 => "F8",
+            NamedKey::F9 => "F9",
+            NamedKey::F10 => "F10",
+            NamedKey::F11 => "F11",
+            NamedKey::F12 => "F12",
+            _ => return None,
+        }
+        .to_string(),
+        Key::Character(text) => match text.as_str() {
+            "." => "Period".to_string(),
+            "," => "Comma".to_string(),
+            " " => "Space".to_string(),
+            other => other.to_uppercase(),
+        },
+        _ => return None,
+    };
+    Some(name)
+}
+
+fn pressed(main_window: &MainWindow, index: usize, name: &str, modifiers: ModifiersState) -> bool {
+    let Some(hotkey): Option<Hotkey> = main_window.global::<Shortcuts>().get_bindings().row_data(index) else {
+        return false;
+    };
+
+    !hotkey.key.is_empty()
+        && hotkey.key == name
+        && hotkey.ctrl == modifiers.control_key()
+        && hotkey.shift == modifiers.shift_key()
+        && hotkey.alt == modifiers.alt_key()
+        && hotkey.meta == modifiers.super_key()
+}
+
+fn handle(main_window: &MainWindow, event: &KeyEvent, modifiers: ModifiersState) -> EventResult {
+    if event.state != ElementState::Pressed || main_window.global::<Shortcuts>().get_recording() {
+        return EventResult::Propagate;
+    }
+
+    let console = main_window.global::<Console>();
+
+    if event.logical_key == Key::Named(NamedKey::Escape) {
+        if console.get_open() && !main_window.global::<Menu>().get_open() {
+            console.set_open(false);
+            return EventResult::PreventDefault;
+        }
+        return EventResult::Propagate;
+    }
+
+    let Some(name) = key_name(&event.logical_key) else {
+        return EventResult::Propagate;
+    };
+
+    if main_window.global::<Preferences>().get_advanced_options()
+        && pressed(main_window, 1, &name, modifiers)
+    {
+        if !event.repeat {
+            console.set_open(!console.get_open());
+        }
+        return EventResult::PreventDefault;
+    }
+
+    EventResult::Propagate
+}
+
+pub fn register(main_window: &MainWindow) {
+    let weak = main_window.as_weak();
+    let modifiers = Rc::new(Cell::new(ModifiersState::empty()));
+
+    main_window.window().on_winit_window_event(move |_, event| match event {
+        WindowEvent::ModifiersChanged(state) => {
+            modifiers.set(state.state());
+            EventResult::Propagate
+        }
+        WindowEvent::KeyboardInput { event, .. } => weak
+            .upgrade()
+            .map_or(EventResult::Propagate, |w| handle(&w, event, modifiers.get())),
+        _ => EventResult::Propagate,
+    });
+}

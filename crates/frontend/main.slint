@@ -3,7 +3,7 @@ import { Sizes, Typography, Motion, Preferences, HomeLayout, Backdrop, Shortcuts
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState } from "global/data.slint";
+import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Console } from "global/data.slint";
 import { ConfirmDialog, Confirm, LaunchDialog } from "library/dialogs.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
@@ -11,9 +11,10 @@ import { GamesPage } from "pages/games.slint";
 import { DownloadsPage } from "pages/downloads.slint";
 import { LaunchPage } from "pages/launch.slint";
 import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint";
+import { ConsolePage } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu } from "library/overlays.slint";
 import { WindowButton } from "library/controls.slint";
-export { SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting }
+export { SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Theme, Preferences, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting, Console, Shortcuts, Hotkey, Menu }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -210,6 +211,11 @@ export component MainWindow inherits Window {
     property <bool> frosted: Preferences.background-whole-window && Preferences.frosted-glass && Theme.image-frosted.width > 0;
 
     property <Page> page: Navigation.current;
+    property <bool> advanced: Preferences.advanced-options;
+
+    changed advanced => {
+        if !root.advanced { Console.open = false; }
+    }
 
     init => { Backdrop.width = root.width; Backdrop.height = root.height; }
     changed width => { Backdrop.width = root.width; Menu.close(); }
@@ -518,6 +524,33 @@ export component MainWindow inherits Window {
         y: SidebarTip.y;
         text: SidebarTip.text;
         shown: SidebarTip.shown && Preferences.sidebar-compact;
+    }
+
+    Rectangle {
+        property <bool> shown: Console.open && !Console.detached;
+
+        border-radius: root.edge-to-edge ? 0px : Sizes.window-radius;
+        background: Theme.backdrop;
+        clip: true;
+        opacity: self.shown ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: self.shown ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+        TouchArea { }
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Preferences.frosted-glass && Theme.image-frosted.width > 0 ? Theme.image-frosted : Theme.image;
+            image-fit: cover;
+        }
+
+        Rectangle { background: Theme.scrim; }
+        Rectangle { background: Theme.glass-background; }
+
+        ConsolePage {
+            close => { Console.open = false; }
+        }
     }
 
     DropdownMenu { }

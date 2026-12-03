@@ -1,0 +1,262 @@
+import { Theme } from "../global/theme.slint";
+import { Motion, Gestures, Sizes } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Console, LogLevel, LogRow } from "../global/data.slint";
+import { ActionButton, Dropdown, TextField } from "../library/controls.slint";
+
+component LevelToggle inherits Rectangle {
+    in property <string> text;
+    in property <color> tint;
+    in property <bool> on;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    border-radius: 6px;
+    background: touch.pressed ? Theme.pressed : root.hovered ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 6px;
+
+        Rectangle {
+            width: 6px;
+            Rectangle {
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.on ? root.tint : Theme.tertiary-text.with-alpha(0.35);
+                animate background { duration: Motion.hover; }
+            }
+        }
+        Text {
+            text: root.text;
+            color: !root.on ? Theme.tertiary-text.with-alpha(0.6)
+                : root.hovered ? Theme.primary-text
+                : Theme.secondary-text;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+    }
+}
+
+component LevelFilter inherits Rectangle {
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    border-radius: 8px;
+    background: Theme.hover;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+
+    row := HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+
+        LevelToggle {
+            text: Strings.console-error;
+            tint: Theme.log-error;
+            on: Console.levels[0];
+            clicked => { Console.levels[0] = !Console.levels[0]; }
+        }
+        LevelToggle {
+            text: Strings.console-warn;
+            tint: Theme.log-warn;
+            on: Console.levels[1];
+            clicked => { Console.levels[1] = !Console.levels[1]; }
+        }
+        LevelToggle {
+            text: Strings.console-info;
+            tint: Theme.log-info;
+            on: Console.levels[2];
+            clicked => { Console.levels[2] = !Console.levels[2]; }
+        }
+        LevelToggle {
+            text: Strings.console-debug;
+            tint: Theme.log-debug;
+            on: Console.levels[3];
+            clicked => { Console.levels[3] = !Console.levels[3]; }
+        }
+        LevelToggle {
+            text: Strings.console-trace;
+            tint: Theme.log-trace;
+            on: Console.levels[4];
+            clicked => { Console.levels[4] = !Console.levels[4]; }
+        }
+    }
+}
+
+component LogLine inherits Rectangle {
+    in property <LogRow> entry;
+
+    pure function tint(level: LogLevel) -> color {
+        if level == LogLevel.error { return Theme.log-error; }
+        if level == LogLevel.warn { return Theme.log-warn; }
+        if level == LogLevel.info { return Theme.log-info; }
+        if level == LogLevel.debug { return Theme.log-debug; }
+        return Theme.log-trace;
+    }
+
+    pure function label(level: LogLevel) -> string {
+        if level == LogLevel.error { return Strings.console-error; }
+        if level == LogLevel.warn { return Strings.console-warn; }
+        if level == LogLevel.info { return Strings.console-info; }
+        if level == LogLevel.debug { return Strings.console-debug; }
+        return Strings.console-trace;
+    }
+
+    height: 26px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea { }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 14px;
+
+        Text {
+            width: 58px;
+            text: root.entry.time;
+            color: Theme.tertiary-text;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 40px;
+            text: root.label(root.entry.level);
+            color: root.tint(root.entry.level);
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 200px;
+            text: root.entry.source;
+            color: Theme.tertiary-text;
+            font-size: 12px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.entry.message;
+            color: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+            font-size: 12px;
+            overflow: elide;
+            vertical-alignment: center;
+            animate color { duration: Motion.hover; }
+        }
+    }
+}
+
+export component ConsolePage inherits Rectangle {
+    in property <bool> detached;
+    callback close();
+
+    property <length> bar: Sizes.topbar-height;
+
+    Rectangle {
+        y: 0;
+        height: root.bar;
+
+        WindowMoveArea { }
+
+        HorizontalLayout {
+            padding-left: round((Sizes.sidebar-compact-width - 28px) / 2 / 1phx) * 1phx;
+            padding-right: 8px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 8px;
+
+            Rectangle {
+                width: 28px;
+                Image {
+                    width: 28px;
+                    height: 22px;
+                    y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                    source: Icons.logo;
+                    image-fit: contain;
+                    colorize: Theme.primary-text;
+                }
+            }
+            Rectangle { width: 10px; }
+            TextField {
+                width: 240px;
+                icon: Icons.settings-search;
+                placeholder: Strings.console-search;
+                text <=> Console.query;
+            }
+            LevelFilter { }
+            Dropdown {
+                least-width: 150px;
+                options: Console.sources;
+                selected <=> Console.source;
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            ActionButton {
+                icon: Icons.shared-copy;
+                text: Strings.console-copy;
+                clicked => { Console.copy(); }
+            }
+            ActionButton {
+                icon: Icons.shared-delete;
+                text: Strings.console-clear;
+                clicked => { Console.clear(); }
+            }
+            Rectangle {
+                width: 1px;
+                background: Theme.glass-border;
+            }
+            if !root.detached: ActionButton {
+                quiet: true;
+                icon: Icons.console-pop-out;
+                icon-rotation: -45deg;
+                clicked => { Console.pop-out(); }
+            }
+            ActionButton {
+                quiet: true;
+                icon: Icons.close;
+                clicked => { root.close(); }
+            }
+        }
+    }
+
+    Rectangle {
+        y: root.bar;
+        height: 1px;
+        background: Theme.glass-border;
+    }
+
+    list := Flickable {
+        interactive: !Gestures.locked;
+        x: 8px;
+        y: root.bar + 9px;
+        width: root.width - 16px;
+        height: root.height - self.y - 8px;
+        content-height: column.preferred-height;
+
+        column := VerticalLayout {
+            width: list.width;
+            alignment: start;
+
+            for entry in Console.rows: LogLine {
+                entry: entry;
+            }
+        }
+    }
+}

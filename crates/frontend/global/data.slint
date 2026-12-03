@@ -3,6 +3,8 @@
 // a LOT of the stuff here are just placeholders for me to use until the backend is ready. please replace all temporary stuff here once we start writing the backend.component
 // for example when we create launch arguments, remove the placeholders there. this file should be kept tidy and neat.
 
+import { MenuOption } from "../library/overlays.slint";
+
 export enum ChangeKind {
     added,
     improved,
@@ -269,6 +271,50 @@ export global LaunchOptions {
     callback export();
     pure callback has(string, int) -> bool;
     pure callback matches(int, string) -> bool;
+}
+
+export enum LogLevel {
+    error,
+    warn,
+    info,
+    debug,
+    trace,
+}
+
+export struct LogRow {
+    time: string,
+    level: LogLevel,
+    source: string,
+    message: string,
+}
+
+export global Console {
+    in-out property <bool> open;
+    in-out property <bool> detached;
+    in-out property <string> query;
+    in-out property <[bool]> levels: [true, true, true, true, true];
+    in-out property <int> source;
+    in-out property <[MenuOption]> sources: [
+        { text: "All Sources" },
+        { text: "aurora" },
+        { text: "aurora::handlers::files" },
+        { text: "shared::logging" },
+    ];
+    in-out property <[LogRow]> rows: [
+        { time: "14:02:11", level: LogLevel.info, source: "aurora", message: "Aurora build: 3.0.0-nightly.41" },
+        { time: "14:02:11", level: LogLevel.debug, source: "aurora::handlers::fonts", message: "Registered 4 bundled fonts" },
+        { time: "14:02:11", level: LogLevel.trace, source: "aurora::handlers::fonts", message: "Skipping CJK fallback registration on Windows" },
+        { time: "14:02:12", level: LogLevel.warn, source: "aurora::handlers::files", message: "Game folder not set, path finding skipped" },
+        { time: "14:02:12", level: LogLevel.info, source: "aurora::library::effects", message: "Frosted image updated (1920x1080)" },
+        { time: "14:02:14", level: LogLevel.error, source: "shared::logging", message: "Failed to remove old log file aurora-2026-11-02.log: Access is denied. (os error 5)" },
+        { time: "14:02:15", level: LogLevel.debug, source: "aurora::handlers::pages::games", message: "Scanning 2 supported games" },
+        { time: "14:02:15", level: LogLevel.info, source: "aurora::handlers::pages::games", message: "Found Neverness To Everness" },
+        { time: "14:02:16", level: LogLevel.trace, source: "aurora::handlers::window", message: "Window resized to 1320x792" },
+        { time: "14:02:18", level: LogLevel.info, source: "aurora::handlers::pages::settings", message: "Preferences loaded" },
+    ];
+    callback copy();
+    callback clear();
+    callback pop-out();
 }
 
 export global Build {
