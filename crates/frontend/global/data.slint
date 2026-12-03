@@ -300,18 +300,9 @@ export global Console {
         { text: "aurora::handlers::files" },
         { text: "shared::logging" },
     ];
-    in-out property <[LogRow]> rows: [
-        { time: "14:02:11", level: LogLevel.info, source: "aurora", message: "Aurora build: 3.0.0-nightly.41" },
-        { time: "14:02:11", level: LogLevel.debug, source: "aurora::handlers::fonts", message: "Registered 4 bundled fonts" },
-        { time: "14:02:11", level: LogLevel.trace, source: "aurora::handlers::fonts", message: "Skipping CJK fallback registration on Windows" },
-        { time: "14:02:12", level: LogLevel.warn, source: "aurora::handlers::files", message: "Game folder not set, path finding skipped" },
-        { time: "14:02:12", level: LogLevel.info, source: "aurora::library::effects", message: "Frosted image updated (1920x1080)" },
-        { time: "14:02:14", level: LogLevel.error, source: "shared::logging", message: "Failed to remove old log file aurora-2026-11-02.log: Access is denied. (os error 5)" },
-        { time: "14:02:15", level: LogLevel.debug, source: "aurora::handlers::pages::games", message: "Scanning 2 supported games" },
-        { time: "14:02:15", level: LogLevel.info, source: "aurora::handlers::pages::games", message: "Found Neverness To Everness" },
-        { time: "14:02:16", level: LogLevel.trace, source: "aurora::handlers::window", message: "Window resized to 1320x792" },
-        { time: "14:02:18", level: LogLevel.info, source: "aurora::handlers::pages::settings", message: "Preferences loaded" },
-    ];
+    in-out property <[LogRow]> rows;
+    callback toggle();
+    callback close();
     callback copy();
     callback clear();
     callback pop-out();

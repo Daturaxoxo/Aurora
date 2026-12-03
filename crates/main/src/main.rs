@@ -1,12 +1,10 @@
 mod handlers;
 mod library;
-
-use handlers::pages::{games, home, settings};
+use handlers::pages::{console, games, home, settings};
 use handlers::{colors, files, fonts, links, shortcuts, window};
 use library::effects;
 use log::*;
 use shared::logging::Logger;
-
 pub use ui::*;
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -32,6 +30,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     window::register(&main_window);
     shortcuts::register(&main_window);
+    let _console = console::register(&main_window);
     links::register(&main_window);
     files::register(&main_window);
     fonts::register(&main_window);

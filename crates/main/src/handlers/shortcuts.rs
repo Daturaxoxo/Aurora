@@ -62,7 +62,7 @@ fn pressed(main_window: &MainWindow, index: usize, name: &str, modifiers: Modifi
         && hotkey.meta == modifiers.super_key()
 }
 
-fn handle(main_window: &MainWindow, event: &KeyEvent, modifiers: ModifiersState) -> EventResult {
+fn handle(main_window: &MainWindow, event: &KeyEvent, modifiers: ModifiersState, escape_closes: bool) -> EventResult {
     if event.state != ElementState::Pressed || main_window.global::<Shortcuts>().get_recording() {
         return EventResult::Propagate;
     }
@@ -70,8 +70,8 @@ fn handle(main_window: &MainWindow, event: &KeyEvent, modifiers: ModifiersState)
     let console = main_window.global::<Console>();
 
     if event.logical_key == Key::Named(NamedKey::Escape) {
-        if console.get_open() && !main_window.global::<Menu>().get_open() {
-            console.set_open(false);
+        if escape_closes {
+            console.invoke_close();
             return EventResult::PreventDefault;
         }
         return EventResult::Propagate;
@@ -85,7 +85,7 @@ fn handle(main_window: &MainWindow, event: &KeyEvent, modifiers: ModifiersState)
         && pressed(main_window, 1, &name, modifiers)
     {
         if !event.repeat {
-            console.set_open(!console.get_open());
+            console.invoke_toggle();
         }
         return EventResult::PreventDefault;
     }
@@ -93,18 +93,23 @@ fn handle(main_window: &MainWindow, event: &KeyEvent, modifiers: ModifiersState)
     EventResult::Propagate
 }
 
-pub fn register(main_window: &MainWindow) {
-    let weak = main_window.as_weak();
+pub fn listen(window: &slint::Window, main: slint::Weak<MainWindow>, escape_closes: impl Fn(&MainWindow) -> bool + 'static) {
     let modifiers = Rc::new(Cell::new(ModifiersState::empty()));
-
-    main_window.window().on_winit_window_event(move |_, event| match event {
+    window.on_winit_window_event(move |_, event| match event {
         WindowEvent::ModifiersChanged(state) => {
             modifiers.set(state.state());
             EventResult::Propagate
         }
-        WindowEvent::KeyboardInput { event, .. } => weak
+        WindowEvent::KeyboardInput { event, .. } => main
             .upgrade()
-            .map_or(EventResult::Propagate, |w| handle(&w, event, modifiers.get())),
+            .map_or(EventResult::Propagate, |w| handle(&w, event, modifiers.get(), escape_closes(&w))),
         _ => EventResult::Propagate,
+    });
+}
+
+pub fn register(main_window: &MainWindow) {
+    listen(main_window.window(), main_window.as_weak(), |w| {
+        let console = w.global::<Console>();
+        console.get_open() && !console.get_detached() && !w.global::<Menu>().get_open()
     });
 }

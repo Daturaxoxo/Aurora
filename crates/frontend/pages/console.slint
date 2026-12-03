@@ -1,9 +1,10 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Gestures, Sizes } from "../global/global.slint";
+import { Motion, Gestures, Sizes, Preferences, Typography } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Console, LogLevel, LogRow } from "../global/data.slint";
 import { ActionButton, Dropdown, TextField } from "../library/controls.slint";
+import { DropdownMenu, Menu } from "../library/overlays.slint";
 
 component LevelToggle inherits Rectangle {
     in property <string> text;
@@ -125,17 +126,17 @@ component LogLine inherits Rectangle {
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
-        spacing: 14px;
+        spacing: 8px;
 
         Text {
-            width: 58px;
+            width: Preferences.clock-24h ? 50px : 72px;
             text: root.entry.time;
             color: Theme.tertiary-text;
             font-size: 12px;
             vertical-alignment: center;
         }
         Text {
-            width: 40px;
+            width: 38px;
             text: root.label(root.entry.level);
             color: root.tint(root.entry.level);
             font-size: 12px;
@@ -143,7 +144,7 @@ component LogLine inherits Rectangle {
             vertical-alignment: center;
         }
         Text {
-            width: 200px;
+            width: 180px;
             text: root.entry.source;
             color: Theme.tertiary-text;
             font-size: 12px;
@@ -243,20 +244,77 @@ export component ConsolePage inherits Rectangle {
     }
 
     list := Flickable {
+        property <length> line: 26px;
+        property <bool> follow: true;
+        property <int> first: max(0, floor(-self.content-y / self.line));
+        property <int> count: max(0, min(Console.rows.length - self.first, ceil(self.height / self.line) + 1));
+
+        function stick() {
+            if self.follow { self.content-y = min(0px, self.height - self.content-height); }
+        }
+
         interactive: !Gestures.locked;
         x: 8px;
         y: root.bar + 9px;
         width: root.width - 16px;
         height: root.height - self.y - 8px;
-        content-height: column.preferred-height;
+        content-height: Console.rows.length * self.line;
 
-        column := VerticalLayout {
+        changed content-height => { self.stick(); }
+        changed height => { self.stick(); }
+        changed content-y => { self.follow = self.content-y <= self.height - self.content-height + 1px; }
+
+        for i in list.count: LogLine {
+            y: (list.first + i) * list.line;
             width: list.width;
-            alignment: start;
-
-            for entry in Console.rows: LogLine {
-                entry: entry;
-            }
+            entry: Console.rows[list.first + i];
         }
+    }
+}
+
+export component ConsoleWindow inherits Window {
+    title: Strings.console-window-title;
+    icon: Icons.logo;
+    preferred-width: 1100px;
+    preferred-height: 640px;
+    min-width: 720px;
+    min-height: 360px;
+    no-frame: true;
+    resize-border-width: 6px;
+    default-font-family: Typography.family;
+    background: transparent;
+
+    property <bool> edge-to-edge: root.maximized || root.full-screen;
+
+    changed width => { Menu.close(); }
+    changed height => { Menu.close(); }
+
+    Rectangle {
+        border-radius: root.edge-to-edge ? 0px : Sizes.window-radius;
+        background: Theme.backdrop;
+        clip: true;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Preferences.frosted-glass && Theme.image-frosted.width > 0 ? Theme.image-frosted : Theme.image;
+            image-fit: cover;
+        }
+
+        Rectangle { background: Theme.scrim; }
+        Rectangle { background: Theme.glass-background; }
+
+        ConsolePage {
+            detached: true;
+            close => { Console.close(); }
+        }
+    }
+
+    DropdownMenu { }
+
+    Rectangle {
+        border-radius: Sizes.window-radius;
+        border-width: root.edge-to-edge ? 0px : Preferences.window-border * 1px;
+        border-color: @linear-gradient(135deg, Preferences.border-colour 0%, Theme.border-bottom 100%);
     }
 }

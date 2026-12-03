@@ -1527,7 +1527,7 @@ export component SettingsPage inherits Rectangle {
                         description: Strings.settings-dev-console-hint;
                         ActionButton {
                             text: Console.open ? Strings.settings-close : Strings.settings-open;
-                            clicked => { Console.open = !Console.open; }
+                            clicked => { Console.toggle(); }
                         }
                     }
                     ToggleRow {

@@ -9,7 +9,6 @@ use termcolor::{Buffer, BufferWriter, Color, ColorChoice, ColorSpec, WriteColor}
 // use crate::telemetry::{ErrorEvent, spawn_error_worker};
 
 const FILTER_ENV: &str = "AURORA_LOG";
-
 const NOISY_MODULES: [&str; 9] = [
     "mslnk",
     "reqwest",
@@ -93,6 +92,7 @@ fn prune_old_logs(dir: &Path) {
 pub struct LogEntry {
     pub id: u64,
     pub timestamp: String,
+    pub local: ZonedDateTime,
     pub level: Level,
     pub module: String,
     pub message: String,
@@ -114,7 +114,7 @@ impl LogBuffer {
 
 static LOG_BUFFER: Mutex<LogBuffer> = Mutex::new(LogBuffer::new());
 
-fn buffer_record(timestamp: &str, record: &Record) {
+fn buffer_record(timestamp: &str, local: ZonedDateTime, record: &Record) {
     let Ok(mut buffer) = LOG_BUFFER.lock() else {
         return;
     };
@@ -129,6 +129,7 @@ fn buffer_record(timestamp: &str, record: &Record) {
     buffer.entries.push_back(LogEntry {
         id: seq,
         timestamp: timestamp.to_string(),
+        local,
         level: record.level(),
         module: record.module_path().unwrap_or_default().to_string(),
         message: record.args().to_string(),
@@ -245,12 +246,13 @@ impl Log for Logger {
             return;
         }
 
-        let timestamp = ZonedDateTime::now()
+        let local = ZonedDateTime::now();
+        let timestamp = local
             .with_time_zone(TimeZone::UTC)
             .timestamp()
             .to_string()
             .replace(":", "-");
-        buffer_record(&timestamp, record);
+        buffer_record(&timestamp, local, record);
 
         let level = record.level();
         let module = record.module_path().unwrap_or_default();
