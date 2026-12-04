@@ -24,7 +24,7 @@ export global SettingsSearch {
     in-out property <[SearchEntry]> results;
     in-out property <[int]> counts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     in-out property <[SearchEntry]> index: [
-        { id: "settings-language", title: Strings.settings-language, description: Strings.settings-language-hint, tab: 0, section: Strings.settings-display-language, keywords: "translation locale" },
+        { id: "settings-language", title: Strings.settings-display-language, description: Strings.settings-display-language-hint, tab: 0, section: Strings.settings-language, keywords: "translation locale" },
         { id: "settings-always-on-top", title: Strings.settings-always-on-top, description: Strings.settings-always-on-top-hint, tab: 0, section: Strings.settings-window, keywords: "pin window" },
         { id: "settings-window-resizing", title: Strings.settings-window-resizing, description: Strings.settings-window-resizing-hint, tab: 0, section: Strings.settings-window, keywords: "resize" },
         { id: "settings-save-window-size", title: Strings.settings-save-window-size, description: Strings.settings-save-window-size-hint, tab: 0, section: Strings.settings-window, keywords: "remember dimensions" },
@@ -591,14 +591,14 @@ export component SettingsPage inherits Rectangle {
 
                 SettingsCard {
                     icon: Icons.settings-application;
-                    title: Strings.settings-display-language;
-                    description: Strings.settings-display-language-hint;
+                    title: Strings.settings-language;
+                    description: Strings.settings-language-hint;
 
                     DropdownRow {
                         divider: false;
                         search-id: "settings-language";
-                        title: Strings.settings-language;
-                        description: Strings.settings-language-hint;
+                        title: Strings.settings-display-language;
+                        description: Strings.settings-display-language-hint;
                         options: Languages.options;
                         value <=> Preferences.language;
                         default-value: 0;
