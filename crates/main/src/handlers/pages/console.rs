@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-use crate::handlers::{language, shortcuts};
+use crate::handlers::{language, shortcuts, window};
 use crate::{Console, ConsoleWindow, LogLevel, LogRow, MainWindow, Menu, MenuOption, Preferences, Strings, Theme};
 use log::{Level, error};
 use shared::logging::{LOG_BUFFER_CAPACITY, LogEntry, for_each_log_since};
@@ -78,7 +78,10 @@ fn mirror_appearance(main: &MainWindow, window: &ConsoleWindow) {
         get_window_radius => set_window_radius,
         get_window_border => set_window_border,
         get_border_colour => set_border_colour,
+        get_always_on_top => set_always_on_top,
+        get_window_resizing => set_window_resizing,
     );
+    window::resizable(window.window(), from.get_window_resizing());
 
     let (from, to) = (main.global::<Theme>(), window.global::<Theme>());
     mirror!(from, to, get_image => set_image, get_image_frosted => set_image_frosted);

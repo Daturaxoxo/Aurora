@@ -3,7 +3,7 @@ import { Sizes, Typography, Motion, Preferences, Config, HomeLayout, Backdrop, S
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Console, LogLevel, LogRow } from "global/data.slint";
+import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Console, LogLevel, LogRow } from "global/data.slint";
 import { ConfirmDialog, Confirm, ConfirmKind, LaunchDialog } from "library/dialogs.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
@@ -14,7 +14,7 @@ import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint"
 import { ConsolePage, ConsoleWindow } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu, MenuOption } from "library/overlays.slint";
 import { WindowButton } from "library/controls.slint";
-export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption }
+export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -201,7 +201,8 @@ export component MainWindow inherits Window {
     min-width: 960px;
     min-height: 600px;
     no-frame: true;
-    resize-border-width: 6px;
+    always-on-top: Preferences.always-on-top;
+    resize-border-width: Preferences.window-resizing ? 6px : 0px;
     default-font-family: Typography.family;
     background: transparent;
 

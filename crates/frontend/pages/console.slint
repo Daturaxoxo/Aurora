@@ -320,7 +320,8 @@ export component ConsoleWindow inherits Window {
     min-width: 720px;
     min-height: 360px;
     no-frame: true;
-    resize-border-width: 6px;
+    always-on-top: Preferences.always-on-top;
+    resize-border-width: Preferences.window-resizing ? 6px : 0px;
     default-font-family: Typography.family;
     background: transparent;
 

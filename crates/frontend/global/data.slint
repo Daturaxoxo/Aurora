@@ -171,6 +171,10 @@ export global Files {
     pure callback shorten(string, int) -> string;
 }
 
+export global AppWindow {
+    callback reset-size();
+}
+
 export global ColorText {
     in-out property <[color]> recent;
     pure callback hex(color, bool) -> string;
