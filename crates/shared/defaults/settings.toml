@@ -1,5 +1,5 @@
 [application]
-language = { default = "en", options = ["en"] }
+language = "en"
 always_on_top = false
 window_resizing = true
 save_window_size = true

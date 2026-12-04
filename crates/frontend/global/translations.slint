@@ -1,7 +1,3 @@
-// self explanatory file. Every single user visible text element on the slint files will have their references here.
-// basically a copy of V2's system, maybe some improvements can be made.
-// will be auto-generated from build.rs
-
 export struct Greeting {
     before: string,
     after: string,
@@ -10,7 +6,7 @@ export struct Greeting {
 
 export global Strings {
     in-out property <string> app-name: "Aurora";
-    in-out property <string> launch: "Launch";
+    in-out property <string> app-launch: "Launch";
 
     in-out property <string> section-general: "General";
     in-out property <string> section-mods: "Mods";
@@ -100,6 +96,7 @@ export global Strings {
     in-out property <string> month-december: "December";
 
     in-out property <bool> date-day-first: true;
+
     in-out property <string> time-am: "AM";
     in-out property <string> time-pm: "PM";
 
@@ -168,6 +165,7 @@ export global Strings {
     in-out property <string> theme-show-less: "Show less";
     in-out property <string> theme-import: "Import theme";
     in-out property <string> theme-folder: "Open folder";
+
     in-out property <string> launch-title: "Launch options";
     in-out property <string> launch-empty: "No launch options yet";
     in-out property <string> launch-empty-hint: "Add options to change how the game starts.";
@@ -197,6 +195,7 @@ export global Strings {
     in-out property <string> launch-community-empty-hint: "Profiles made and shared by other players will show up here.";
     in-out property <string> launch-featured-empty: "Featured configurations";
     in-out property <string> launch-featured-empty-hint: "Configurations checked and confirmed by the Aurora team will show up here.";
+
     in-out property <string> confirm-cancel: "Cancel";
     in-out property <string> confirm-hold-hint: "Hold the button to confirm";
     in-out property <string> confirm-type-before: "Type";
@@ -217,12 +216,15 @@ export global Strings {
     in-out property <string> confirm-new-game: "Heads up!";
     in-out property <string> confirm-new-game-text: "You haven't configured this game yet. Its engine and security settings start from the defaults, so check them before you launch.";
     in-out property <string> confirm-new-game-button: "Open Settings";
+
     in-out property <string> font-add: "Add";
     in-out property <string> font-missing: "Not installed";
+
     in-out property <string> color-default: "Use theme default";
     in-out property <string> color-theme: "Theme colours";
     in-out property <string> color-recent: "Recent";
     in-out property <string> color-invalid: "Not a valid colour code";
+
     in-out property <string> hotkey-press: "Press a key…";
     in-out property <string> hotkey-shortcuts: "Shortcuts";
     in-out property <string> hotkey-shortcuts-hint: "Click a shortcut, then press the keys you want. Esc removes it, clicking it again cancels.";
@@ -245,9 +247,6 @@ export global Strings {
     in-out property <string> path-file-missing: "This file doesn't exist";
 
     in-out property <string> settings-search: "Search settings";
-    in-out property <string> search-results: "results";
-    in-out property <string> search-none: "No settings match";
-    in-out property <string> search-none-hint: "Try fewer or different words, like \"blur\", \"theme\" or \"discord\".";
     in-out property <string> settings-tab-application: "Application";
     in-out property <string> settings-tab-engine: "Engine";
     in-out property <string> settings-tab-hotkeys: "Hotkeys";
@@ -279,7 +278,6 @@ export global Strings {
     in-out property <string> settings-tab-privacy: "Privacy";
     in-out property <string> settings-tab-advanced: "Advanced";
     in-out property <string> settings-tab-about: "About";
-    in-out property <string> settings-english: "English";
     in-out property <string> settings-reset: "Reset";
     in-out property <string> settings-open: "Open";
     in-out property <string> settings-display-language: "Display Language";
@@ -537,8 +535,11 @@ export global Strings {
     in-out property <string> settings-name-hint: "What Aurora will call you.";
     in-out property <string> settings-game-folder: "Game Folder";
     in-out property <string> settings-game-folder-hint: "Where Neverness To Everness is installed.";
-
     in-out property <string> settings-close: "Close";
+
+    in-out property <string> search-results: "results";
+    in-out property <string> search-none: "No settings match";
+    in-out property <string> search-none-hint: "Try fewer or different words, like \"blur\", \"theme\" or \"discord\".";
 
     in-out property <string> console-window-title: "Aurora Console";
     in-out property <string> console-search: "Search logs…";

@@ -71,6 +71,10 @@ export global Session {
     callback pick-greeting();
 }
 
+export global Languages {
+    in-out property <[MenuOption]> options: [{ text: "English" }];
+}
+
 export global Activity {
     in-out property <bool> preview: true;
     in-out property <[int]> week: [2, 5, 1, 0, 3, 6, 4];

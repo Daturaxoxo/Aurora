@@ -1,5 +1,5 @@
 use crate::handlers::{colors, shortcuts};
-use crate::{ColorText, Config, Console, Games, HomeLayout, Hotkey, MainWindow, Preferences, Shortcuts, Typography};
+use crate::{ColorText, Config, Console, Games, HomeLayout, Hotkey, LANGUAGES, MainWindow, Preferences, Shortcuts, Typography};
 use shared::config::{self, File, Value, key};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -230,6 +230,7 @@ fn names(w: &MainWindow, k: &str) -> Option<Vec<SharedString>> {
             _ => return None,
         },
         key::ACTIVE_GAME => return Some(w.global::<Games>().get_supported().iter().map(|game| game.id).collect()),
+        key::LANGUAGE => return Some(LANGUAGES.iter().map(|(code, _, _)| SharedString::from(*code)).collect()),
         key::LOADER_PROXY => {
             let providers = config::options(&File::Settings, key::LOADER_PROVIDER, None)?;
             let provider = usize::try_from(w.global::<Config>().get_loader_provider()).ok().and_then(|index| providers.get(index).cloned());

@@ -1,7 +1,7 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-use crate::handlers::shortcuts;
+use crate::handlers::{language, shortcuts};
 use crate::{Console, ConsoleWindow, LogLevel, LogRow, MainWindow, Menu, MenuOption, Preferences, Strings, Theme};
 use log::{Level, error};
 use shared::logging::{LOG_BUFFER_CAPACITY, LogEntry, for_each_log_since};
@@ -82,6 +82,12 @@ fn mirror_appearance(main: &MainWindow, window: &ConsoleWindow) {
 
     let (from, to) = (main.global::<Theme>(), window.global::<Theme>());
     mirror!(from, to, get_image => set_image, get_image_frosted => set_image_frosted);
+
+    let loaded = language::loaded();
+    if window.global::<Preferences>().get_language() != loaded {
+        language::apply(window);
+        window.global::<Preferences>().set_language(loaded);
+    }
 }
 
 struct State {
@@ -93,6 +99,7 @@ struct State {
     names: RefCell<Vec<String>>,
     sources: Rc<VecModel<MenuOption>>,
     clipboard: RefCell<Option<arboard::Clipboard>>,
+    language: Cell<i32>,
 }
 
 fn bind(state: &Rc<State>, action: impl Fn(&Rc<State>, &MainWindow) + 'static) -> impl Fn() + 'static {
@@ -122,6 +129,7 @@ impl State {
             names: RefCell::new(Vec::new()),
             sources: Rc::new(VecModel::default()),
             clipboard: RefCell::new(None),
+            language: Cell::new(language::loaded()),
         })
     }
 
@@ -203,6 +211,11 @@ impl State {
     }
 
     fn poll(&self, main: &MainWindow, cursor: u64) -> u64 {
+        let loaded = language::loaded();
+        if self.language.replace(loaded) != loaded {
+            self.refresh_sources(main);
+        }
+
         let console = main.global::<Console>();
         if !console.get_open() {
             return cursor;
@@ -254,6 +267,7 @@ impl State {
 
     fn create(self: &Rc<Self>, main: &MainWindow) -> Option<ConsoleWindow> {
         let window = ConsoleWindow::new().inspect_err(|e| error!("Failed to create the console window: {e}")).ok()?;
+        window.global::<Preferences>().set_language(-1);
         let console = window.global::<Console>();
         console.set_rows(ModelRc::from(self.shown.clone()));
         console.set_sources(ModelRc::from(self.sources.clone()));

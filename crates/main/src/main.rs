@@ -1,7 +1,7 @@
 mod handlers;
 mod library;
 use handlers::pages::{console, games, home, settings};
-use handlers::{colors, config, files, fonts, links, shortcuts, window};
+use handlers::{colors, config, files, fonts, language, links, shortcuts, window};
 use library::effects;
 use log::*;
 use shared::logging::Logger;
@@ -25,6 +25,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let _home = home::register(&main_window);
     games::register(&main_window);
     settings::register(&main_window);
+    let _language = language::register(&main_window);
     main_window
         .global::<Build>()
         .set_id(env!("AURORA_BUILD_ID").into());

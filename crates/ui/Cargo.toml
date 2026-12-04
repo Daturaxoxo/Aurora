@@ -8,3 +8,4 @@ slint = { workspace = true }
 
 [build-dependencies]
 slint-build = { workspace = true }
+toml = { version = "1.2.3", features = ["preserve_order"] }
