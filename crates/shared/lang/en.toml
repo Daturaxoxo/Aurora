@@ -166,7 +166,7 @@ open-folder = "Open folder"
 show-in = "Show in"
 clear-finished = "Clear finished"
 empty = "Nothing downloaded yet"
-empty-hint = "Download something from the mod browser and it'll show up here."
+empty-hint = "Mods, addons, scripts and modules you download will show up here."
 
 [theme]
 app = "App themes"
