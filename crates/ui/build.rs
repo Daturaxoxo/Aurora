@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ struct Language {
     code: String,
     name: String,
     path: PathBuf,
+    table: Table,
 }
 
 fn main() {
@@ -20,6 +22,7 @@ fn main() {
     for language in &languages {
         println!("cargo:rerun-if-changed={}", language.path.display());
     }
+    check(&languages);
     generate_strings(&languages);
     slint_build::compile("../frontend/main.slint").expect("failed to compile main.slint");
 }
@@ -43,11 +46,62 @@ fn languages() -> Vec<Language> {
                 .and_then(Value::as_str)
                 .unwrap_or_else(|| panic!("{code}.toml needs a name under [{META}]"))
                 .to_string();
-            Some(Language { code, name, path })
+            Some(Language { code, name, path, table })
         })
         .collect();
     languages.sort_by(|a, b| (a.code != "en", &a.code).cmp(&(b.code != "en", &b.code)));
     languages
+}
+
+fn check(languages: &[Language]) {
+    let Some(english) = languages.iter().find(|language| language.code == "en") else {
+        return;
+    };
+    let reference = flatten(&english.table);
+    for language in languages.iter().filter(|language| language.code != "en") {
+        let entries = flatten(&language.table);
+        let missing: Vec<&str> = reference.keys().filter(|key| !entries.contains_key(*key)).map(String::as_str).collect();
+        let unknown: Vec<&str> = entries.keys().filter(|key| !reference.contains_key(*key)).map(String::as_str).collect();
+        let wrong: Vec<&str> = entries
+            .iter()
+            .filter(|(key, value)| reference.get(*key).is_some_and(|expected| kind(value) != kind(expected)))
+            .map(|(key, _)| key.as_str())
+            .collect();
+
+        report(&language.code, &missing, "missing, these show in English");
+        report(&language.code, &unknown, "not in en.toml, these are ignored");
+        report(&language.code, &wrong, "with the wrong kind of value, these show in English");
+    }
+}
+
+fn flatten(table: &Table) -> BTreeMap<String, &Value> {
+    let mut entries = BTreeMap::new();
+    for (section, keys) in table.iter().filter(|(section, _)| *section != META) {
+        match keys {
+            Value::Table(keys) => entries.extend(keys.iter().map(|(key, value)| (format!("{section}-{key}"), value))),
+            value => {
+                entries.insert(section.clone(), value);
+            }
+        }
+    }
+    entries
+}
+
+fn kind(value: &Value) -> Option<&'static str> {
+    slint_value(value).map(|(kind, _)| kind)
+}
+
+fn report(code: &str, keys: &[&str], problem: &str) {
+    const SHOWN: usize = 10;
+    if keys.is_empty() {
+        return;
+    }
+    let mut list = keys.iter().take(SHOWN).copied().collect::<Vec<_>>().join(", ");
+    if keys.len() > SHOWN {
+        write!(list, " (+{} more)", keys.len() - SHOWN).unwrap();
+    }
+    let plural = if keys.len() == 1 { "key" } else { "keys" };
+    println!("cargo:warning={code}.toml: {} {plural} {problem}: {list}", keys.len());
 }
 
 fn generate_strings(languages: &[Language]) {
