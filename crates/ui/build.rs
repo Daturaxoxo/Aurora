@@ -18,6 +18,7 @@ struct Language {
 
 fn main() {
     println!("cargo:rerun-if-changed={LANG_DIR}");
+    println!("cargo:rerun-if-changed={OUTPUT}");
     let languages = languages();
     for language in &languages {
         println!("cargo:rerun-if-changed={}", language.path.display());

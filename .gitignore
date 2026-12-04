@@ -6,7 +6,7 @@ cargo-home/
 /release
 /release-host
 /release-github
-/frontend/translations.slint
+/crates/frontend/global/translations.slint
 .slint-cache/
 
 /production/assets/processed/
