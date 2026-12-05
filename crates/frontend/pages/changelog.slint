@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion } from "../global/global.slint";
+import { Motion, Preferences, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Changelog, Links, Release, Section, Change, ChangeKind } from "../global/data.slint";
@@ -84,7 +84,7 @@ component BackButton inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     Image {
@@ -94,7 +94,7 @@ component BackButton inherits Rectangle {
         height: 14px;
         source: Icons.shared-arrow;
         transform-rotation: 180deg;
-        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        colorize: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
         animate x, colorize { duration: Motion.hover; }
     }
     label := Text {
@@ -124,7 +124,7 @@ component VersionItem inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     column := VerticalLayout {
@@ -230,7 +230,7 @@ component HighlightCard inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Links.open(root.url); }
+        clicked => { Sounds.play(); Links.open(root.url); }
     }
 
     row := HorizontalLayout {
@@ -263,7 +263,7 @@ component HighlightCard inherits Rectangle {
                 width: 16px;
                 height: 16px;
                 source: Icons.shared-arrow;
-                colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                colorize: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
                 animate x, colorize { duration: Motion.hover; }
             }
         }
@@ -316,7 +316,7 @@ component ShowMoreButton inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     Image {

@@ -1,0 +1,3 @@
+[app]
+version = "3.0.0"
+build = "nightly" 

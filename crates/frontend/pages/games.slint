@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion } from "../global/global.slint";
+import { Motion, Preferences } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Games, Game, GameState } from "../global/data.slint";
@@ -94,7 +94,7 @@ component Hero inherits Rectangle {
     clip: true;
 
     Timer {
-        interval: Motion.toggle;
+        interval: max(Motion.toggle, 1ms);
         running: root.fading;
         triggered => {
             root.shown-index = root.target;
@@ -187,7 +187,7 @@ component Hero inherits Rectangle {
                     width: 28px;
                     height: 28px;
                     source: Icons.sidebar-games;
-                    colorize: Theme.tertiary-text;
+                    colorize: Preferences.icon-dim;
                 }
             }
             Text {
@@ -265,7 +265,7 @@ component GameRow inherits Rectangle {
                     width: 20px;
                     height: 20px;
                     source: Icons.sidebar-games;
-                    colorize: Theme.tertiary-text;
+                    colorize: Preferences.icon-dim;
                 }
                 Rectangle {
                     border-radius: parent.border-radius;

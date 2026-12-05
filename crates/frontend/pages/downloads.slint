@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion } from "../global/global.slint";
+import { Motion, Preferences } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Navigation, Page } from "../global/navigation.slint";
@@ -81,7 +81,7 @@ component Thumbnail inherits Rectangle {
         width: 24px;
         height: 24px;
         source: Kinds.icon(root.item.kind);
-        colorize: Theme.tertiary-text;
+        colorize: Preferences.icon-dim;
     }
     Rectangle {
         border-radius: parent.border-radius;
@@ -107,7 +107,7 @@ component DownloadCard inherits Rectangle {
     }
 
     Timer {
-        interval: Motion.toggle;
+        interval: max(Motion.toggle, 1ms);
         running: root.leaving;
         triggered => {
             root.leaving = false;
@@ -265,7 +265,7 @@ component EmptyState inherits FrostedPanel {
                 width: 28px;
                 height: 28px;
                 source: Icons.sidebar-downloads;
-                colorize: Theme.tertiary-text;
+                colorize: Preferences.icon-dim;
             }
         }
         Text {

@@ -40,6 +40,8 @@ theme = { default = "aurora", options = [
 font = "Segoe UI Variable Text"
 background = { default = "black-hole", options = ["black-hole"] }
 mac_buttons = false
+mac_real_layout = false
+mac_colours = false
 show_app_name = false
 show_app_version = false
 window_radius = 8
@@ -48,11 +50,11 @@ background_whole_window = true
 frosted_glass = true
 frost_blur = 3
 banner_clock = true
-banner_drift = true
 home_layout = "spacious"
 animations = true
 animation_speed = 1
-button_sound = { default = "off", options = ["off", "tap", "click"] }
+button_sound = { default = "off", options = ["off", "tap", "click", "pop", "glass", "wood", "key"] }
+button_volume = 50
 
 [engine]
 path_finding = true

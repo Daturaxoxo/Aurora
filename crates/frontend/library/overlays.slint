@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Gestures } from "../global/global.slint";
+import { Motion, Gestures, Sounds } from "../global/global.slint";
 
 export component Tooltip inherits Rectangle {
     in property <string> text;
@@ -75,7 +75,7 @@ component MenuRow inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Menu.pick(root.index); }
+        clicked => { Sounds.play(); Menu.pick(root.index); }
     }
 
     property <bool> hovered: touch.has-hover;

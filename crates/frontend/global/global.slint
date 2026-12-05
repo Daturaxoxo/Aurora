@@ -69,9 +69,13 @@ export global Spotlight {
     in-out property <int> jumps;
 }
 
+export global Sounds {
+    callback play();
+}
+
 export global Motion {
-    in-out property <duration> hover: 120ms;
-    in-out property <duration> toggle: 220ms;
+    in-out property <duration> hover: Preferences.animations ? 120ms / max(Preferences.animation-speed, 0.1) : 0ms;
+    in-out property <duration> toggle: Preferences.animations ? 220ms / max(Preferences.animation-speed, 0.1) : 0ms;
     in-out property <duration> tooltip-delay: 750ms;
     in-out property <duration> tooltip-grace: 300ms;
     in-out property <duration> squeeze-delay: 100ms;
@@ -101,7 +105,6 @@ export global Preferences {
 
     in-out property <bool> clock-24h: true; // [T] 24-hour time (14:30) | [F] 12-hour time (2:30 PM) (default is true)
 
-    in-out property <bool> banner-drift: true; // [T] The home banner slowly drifts | [F] The home banner stays still (default is true)
 
     in-out property <HomeLayout> home-layout: HomeLayout.spacious; // [compact] Dense dashboard, like Lucid | [spacious] Fewer elements so the art shows (default is spacious)
 
@@ -121,14 +124,19 @@ export global Preferences {
     in-out property <int> font: 1;
     in-out property <int> background: 0;
     in-out property <bool> mac-buttons: false;
+    in-out property <bool> mac-real-layout: false;
+    in-out property <bool> mac-colours: false;
     in-out property <bool> show-app-version: false;
     in-out property <float> window-radius: 8;
     in-out property <float> window-border: 1;
     in-out property <color> border-colour: Theme.border-top;
     in-out property <color> icon-colour: Theme.secondary-text;
+    out property <color> icon-dim: icon-colour.transparentize(0.3);
+    out property <color> icon-hover: icon-colour.mix(Theme.primary-text, 0.8);
     in-out property <bool> animations: true;
     in-out property <float> animation-speed: 1;
     in-out property <int> button-sound: 0;
+    in-out property <float> button-volume: 50;
 
     in-out property <bool> advanced-options: false;
     in-out property <bool> separate-console: false;

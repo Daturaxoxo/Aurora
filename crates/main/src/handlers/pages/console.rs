@@ -1,8 +1,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-use crate::handlers::{language, shortcuts, window};
-use crate::{Console, ConsoleWindow, LogLevel, LogRow, MainWindow, Menu, MenuOption, Preferences, Strings, Theme};
+use crate::handlers::{language, shortcuts, sounds, window};
+use crate::{Console, ConsoleWindow, LogLevel, LogRow, MainWindow, Menu, MenuOption, Preferences, Sounds, Strings, Theme};
 use log::{Level, error};
 use shared::logging::{LOG_BUFFER_CAPACITY, LogEntry, for_each_log_since};
 use slint::{CloseRequestResponse, ComponentHandle, FilterModel, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -78,6 +78,9 @@ fn mirror_appearance(main: &MainWindow, window: &ConsoleWindow) {
         get_window_radius => set_window_radius,
         get_window_border => set_window_border,
         get_border_colour => set_border_colour,
+        get_icon_colour => set_icon_colour,
+        get_animations => set_animations,
+        get_animation_speed => set_animation_speed,
         get_always_on_top => set_always_on_top,
         get_window_resizing => set_window_resizing,
     );
@@ -278,6 +281,7 @@ impl State {
         console.on_copy(bind(self, |state, _| state.copy()));
         console.on_filter_changed(bind(self, |state, _| state.apply_detached()));
         console.on_close(bind(self, |state, main| state.close(main)));
+        window.global::<Sounds>().on_play(sounds::player_for(main.as_weak()));
 
         let close = bind(self, |state, main| state.close(main));
         window.window().on_close_requested(move || {

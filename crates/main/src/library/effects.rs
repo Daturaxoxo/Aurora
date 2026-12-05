@@ -2,6 +2,16 @@ use crate::{MainWindow, Preferences, Theme};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 
 // [PUBLIC]
+pub fn register(main_window: &MainWindow) {
+    update_frosted_image(main_window);
+    let weak = main_window.as_weak();
+    main_window.on_frost_changed(move || {
+        if let Some(w) = weak.upgrade() {
+            update_frosted_image(&w);
+        }
+    });
+}
+
 pub fn update_frosted_image(main_window: &MainWindow) {
     let theme = main_window.global::<Theme>();
     let radius = main_window.global::<Preferences>().get_frost_blur().max(0) as usize;

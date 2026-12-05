@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Spotlight } from "../global/global.slint";
+import { Motion, Spotlight, Preferences, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Links, ColorText } from "../global/data.slint";
 import { Strings } from "../global/translations.slint";
@@ -49,7 +49,7 @@ component InfoLink inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Links.open(root.url); }
+        clicked => { Sounds.play(); Links.open(root.url); }
     }
 
     row := HorizontalLayout {
@@ -73,7 +73,7 @@ component InfoLink inherits Rectangle {
                 width: 12px;
                 height: 12px;
                 source: Icons.shared-arrow;
-                colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                colorize: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
                 animate x, colorize { duration: Motion.hover; }
             }
         }
@@ -164,6 +164,7 @@ export component InfoBox inherits Rectangle {
             close-touch := TouchArea {
                 mouse-cursor: pointer;
                 clicked => {
+                    Sounds.play();
                     root.closed = true;
                     root.dismissed();
                 }
@@ -175,7 +176,7 @@ export component InfoBox inherits Rectangle {
                 width: 12px;
                 height: 12px;
                 source: Icons.close;
-                colorize: close-touch.has-hover ? Theme.primary-text : Theme.tertiary-text;
+                colorize: close-touch.has-hover ? Preferences.icon-hover : Preferences.icon-dim;
                 animate colorize { duration: Motion.hover; }
             }
         }
@@ -432,7 +433,10 @@ export component SettingRow inherits Rectangle {
         animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
         mouse-cursor: root.clickable && root.enabled ? pointer : default;
         clicked => {
-            if root.clickable { root.clicked(); }
+            if root.clickable {
+                Sounds.play();
+                root.clicked();
+            }
         }
 
         Rectangle {
@@ -450,7 +454,7 @@ export component SettingRow inherits Rectangle {
         Rectangle {
             border-radius: 9px;
             background: Theme.accent.with-alpha(0.16);
-            opacity: root.glowing ? abs(sin((animation-tick() - root.glow-start) / 1ms * 0.36deg)) : 0;
+            opacity: !root.glowing ? 0 : Preferences.animations ? abs(sin((animation-tick() - root.glow-start) / 1ms * 0.36deg)) : 1;
         }
 
         if root.nested: Rectangle {
@@ -520,7 +524,7 @@ export component SettingRow inherits Rectangle {
 
             reset-touch := TouchArea {
                 mouse-cursor: pointer;
-                clicked => { root.reset(); }
+                clicked => { Sounds.play(); root.reset(); }
             }
 
             Image {
@@ -529,7 +533,7 @@ export component SettingRow inherits Rectangle {
                 width: 16px;
                 height: 16px;
                 source: Icons.shared-retry;
-                colorize: reset-touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                colorize: reset-touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
                 animate colorize { duration: Motion.hover; }
             }
         }
@@ -603,6 +607,7 @@ export component ExpandRow inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
+            Sounds.play();
             scope.focus();
             root.flip();
         }
@@ -657,7 +662,7 @@ export component ExpandRow inherits Rectangle {
         width: 16px;
         height: 16px;
         source: Icons.shared-chevron;
-        colorize: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+        colorize: root.hovered || root.open ? Preferences.icon-hover : Preferences.icon-colour;
         transform-rotation: root.open ? 180deg : 0deg;
         animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
         animate colorize { duration: Motion.hover; }
@@ -701,7 +706,7 @@ export component PersonRow inherits Rectangle {
     touch := TouchArea {
         enabled: root.linked;
         mouse-cursor: root.linked ? pointer : default;
-        clicked => { Links.open(root.url); }
+        clicked => { Sounds.play(); Links.open(root.url); }
     }
 
     Rectangle {
@@ -763,7 +768,7 @@ export component PersonRow inherits Rectangle {
                     width: 12px;
                     height: 12px;
                     source: Icons.shared-arrow;
-                    colorize: root.hovered ? Theme.primary-text : Theme.tertiary-text;
+                    colorize: root.hovered ? Preferences.icon-hover : Preferences.icon-dim;
                     opacity: root.hovered ? 1 : 0.6;
                     animate x, colorize, opacity { duration: Motion.hover; }
                 }

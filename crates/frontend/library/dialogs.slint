@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Gestures } from "../global/global.slint";
+import { Motion, Gestures, Preferences, Sounds } from "../global/global.slint";
 import { LaunchOptions, LaunchOption, LaunchKey, OptionKind, Links } from "../global/data.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
@@ -313,7 +313,7 @@ component KeyRow inherits Rectangle {
     touch := TouchArea {
         enabled: !root.added;
         mouse-cursor: root.added ? default : pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     body := HorizontalLayout {
@@ -348,7 +348,7 @@ component KeyRow inherits Rectangle {
                 width: 14px;
                 height: 14px;
                 source: Icons.shared-check;
-                colorize: Theme.secondary-text;
+                colorize: Preferences.icon-colour;
             }
         }
     }
@@ -379,7 +379,7 @@ export component LaunchEditor inherits VerticalLayout {
                         width: 28px;
                         height: 28px;
                         source: Icons.settings-launch-arguments;
-                        colorize: Theme.tertiary-text;
+                        colorize: Preferences.icon-dim;
                     }
                 }
                 Text {

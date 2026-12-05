@@ -1,5 +1,5 @@
 import { Theme } from "global/theme.slint";
-import { Sizes, Typography, Motion, Preferences, Config, HomeLayout, Backdrop, Shortcuts, Hotkey } from "global/global.slint";
+import { Sizes, Typography, Motion, Preferences, Config, HomeLayout, Backdrop, Shortcuts, Hotkey, Sounds } from "global/global.slint";
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
@@ -13,8 +13,8 @@ import { LaunchPage } from "pages/launch.slint";
 import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint";
 import { ConsolePage, ConsoleWindow } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu, MenuOption } from "library/overlays.slint";
-import { WindowButton } from "library/controls.slint";
-export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption }
+import { WindowButton, MacButtons } from "library/controls.slint";
+export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -101,7 +101,7 @@ component NavItem inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     Image {
@@ -112,9 +112,7 @@ component NavItem inherits Rectangle {
         source: root.icon;
         transform-rotation: root.icon-rotation;
         animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
-        colorize: root.selected ? Theme.accent
-            : touch.has-hover ? Theme.primary-text
-            : Theme.secondary-text;
+        colorize: root.selected || touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
         animate colorize { duration: Motion.hover; }
     }
 
@@ -162,7 +160,7 @@ component LaunchButton inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     content := HorizontalLayout {
@@ -194,6 +192,7 @@ export component MainWindow inherits Window {
     callback minimize-window();
     callback close-window();
     callback launch();
+    callback frost-changed();
     title: Strings.app-name;
     icon: Icons.logo;
     preferred-width: 1320px;
@@ -207,12 +206,22 @@ export component MainWindow inherits Window {
     background: transparent;
 
     property <bool> edge-to-edge: root.maximized || root.full-screen;
+    property <bool> mac-left: Preferences.mac-buttons && Preferences.mac-real-layout;
+    property <bool> show-version: Preferences.show-app-version || Build.nightly;
     property <color> chrome-mid: Theme.background-top.mix(Theme.background-bottom, 1 - Sizes.topbar-height / max(root.height, 1px));
     property <brush> sidebar-glass: @linear-gradient(180deg, root.chrome-mid 0%, Theme.background-bottom 100%);
     property <bool> frosted: Preferences.background-whole-window && Preferences.frosted-glass && Theme.image-frosted.width > 0;
+    property <int> frost-blur: Preferences.frost-blur;
+
+    changed frost-blur => { root.frost-changed(); }
     property <Page> page: Navigation.current;
     property <bool> advanced: Preferences.advanced-options;
     property <int> confirm-answers: Confirm.answers;
+
+    function close-app() {
+        if Console.open { Console.close(); }
+        root.close-window();
+    }
 
     changed advanced => {
         if !root.advanced && Console.open { Console.close(); }
@@ -258,7 +267,15 @@ export component MainWindow inherits Window {
                 WindowMoveArea { }
 
                 HorizontalLayout {
-                    padding-left: round((Sizes.sidebar-compact-width - 28px) / 2 / 1phx) * 1phx;
+                    padding-left: root.mac-left ? 12px : round((Sizes.sidebar-compact-width - 28px) / 2 / 1phx) * 1phx;
+
+                    if root.mac-left: MacButtons {
+                        coloured: Preferences.mac-colours;
+                        close => { root.close-app(); }
+                        minimize => { root.minimize-window(); }
+                        maximize => { root.maximized = !root.maximized; }
+                    }
+                    if root.mac-left: Rectangle { width: 12px; }
 
                     Rectangle {
                         width: 28px;
@@ -292,6 +309,57 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    Rectangle {
+                        width: root.show-version
+                            ? ceil((8px + version.preferred-width) / 1phx) * 1phx
+                            : 0px;
+                        animate width { duration: Motion.toggle; easing: ease-out-quart; }
+                        clip: true;
+
+                        version := HorizontalLayout {
+                            x: 8px;
+                            width: self.preferred-width;
+                            spacing: 6px;
+                            opacity: root.show-version ? 1 : 0;
+                            animate opacity { duration: Motion.toggle; }
+
+                            Text {
+                                text: "v" + Build.version;
+                                color: Theme.tertiary-text;
+                                font-size: 12px;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                            }
+                            if Build.nightly: Text {
+                                text: Strings.settings-nightly;
+                                color: Theme.tertiary-text;
+                                font-size: 12px;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                            }
+                            if Build.nightly: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: 18px;
+                                    width: ceil((12px + build-id.preferred-width) / 1phx) * 1phx;
+                                    border-radius: 6px;
+                                    background: Theme.hover;
+                                    border-width: 1px;
+                                    border-color: Theme.border-bottom;
+
+                                    build-id := Text {
+                                        text: Build.id;
+                                        color: Theme.tertiary-text;
+                                        font-size: 11px;
+                                        font-weight: 500;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Rectangle { horizontal-stretch: 1; }
 
                     VerticalLayout {
@@ -301,21 +369,27 @@ export component MainWindow inherits Window {
                             clicked => { root.launch(); }
                         }
                     }
-                    WindowButton {
+                    if Preferences.mac-buttons && !root.mac-left: MacButtons {
+                        windows-order: true;
+                        coloured: Preferences.mac-colours;
+                        close => { root.close-app(); }
+                        minimize => { root.minimize-window(); }
+                        maximize => { root.maximized = !root.maximized; }
+                    }
+                    if Preferences.mac-buttons && !root.mac-left: Rectangle { width: 12px; }
+
+                    if !Preferences.mac-buttons: WindowButton {
                         icon: Icons.minus;
                         clicked => { root.minimize-window(); }
                     }
-                    WindowButton {
+                    if !Preferences.mac-buttons: WindowButton {
                         icon: root.maximized ? Icons.minimize : Icons.maximize;
                         clicked => { root.maximized = !root.maximized; }
                     }
-                    WindowButton {
+                    if !Preferences.mac-buttons: WindowButton {
                         icon: Icons.close;
                         is-close: true;
-                        clicked => {
-                            if Console.open { Console.close(); }
-                            root.close-window();
-                        }
+                        clicked => { root.close-app(); }
                     }
                 }
             }

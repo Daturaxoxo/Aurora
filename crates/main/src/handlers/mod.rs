@@ -6,4 +6,5 @@ pub mod language;
 pub mod links;
 pub mod pages;
 pub mod shortcuts;
+pub mod sounds;
 pub mod window;

@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Gestures, Sizes, Preferences, Typography } from "../global/global.slint";
+import { Motion, Gestures, Sizes, Preferences, Typography, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Console, LogLevel, LogRow } from "../global/data.slint";
@@ -21,7 +21,7 @@ component LevelToggle inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     row := HorizontalLayout {

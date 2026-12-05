@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Gestures } from "../global/global.slint";
+import { Motion, Gestures, Preferences, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Navigation } from "../global/navigation.slint";
@@ -28,7 +28,7 @@ component Placeholder inherits FrostedPanel {
                 width: 28px;
                 height: 28px;
                 source: Icons.sidebar-launch-arguments;
-                colorize: Theme.tertiary-text;
+                colorize: Preferences.icon-dim;
             }
         }
         Text {
@@ -62,7 +62,7 @@ component ConfigRow inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     body := HorizontalLayout {

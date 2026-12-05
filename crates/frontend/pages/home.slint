@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Preferences, HomeLayout } from "../global/global.slint";
+import { Motion, Preferences, HomeLayout, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings, Greeting } from "../global/translations.slint";
 import { Changelog, Links, Release, ChangeKind, Session, Activity, Games, Game } from "../global/data.slint";
@@ -42,7 +42,7 @@ component ChangelogCard inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     VerticalLayout {
@@ -143,7 +143,7 @@ component SectionHeader inherits HorizontalLayout {
             height: 16px;
             y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
             source: root.icon;
-            colorize: Theme.secondary-text;
+            colorize: Preferences.icon-colour;
         }
     }
     Text {
@@ -167,7 +167,7 @@ component SectionHeader inherits HorizontalLayout {
 
         action-touch := TouchArea {
             mouse-cursor: pointer;
-            clicked => { root.action-clicked(); }
+            clicked => { Sounds.play(); root.action-clicked(); }
         }
         action-text := Text {
             x: 0;
@@ -187,7 +187,7 @@ component SectionHeader inherits HorizontalLayout {
             width: 14px;
             height: 14px;
             source: Icons.shared-arrow;
-            colorize: action-touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+            colorize: action-touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
             animate x, colorize { duration: Motion.hover; }
         }
     }
@@ -245,7 +245,7 @@ component LinkButton inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     Image {
@@ -255,7 +255,7 @@ component LinkButton inherits Rectangle {
         height: 18px;
         source: root.icon;
         image-fit: contain;
-        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        colorize: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
         animate colorize { duration: Motion.hover; }
     }
 }
@@ -340,7 +340,7 @@ component Banner inherits Rectangle {
 
     Timer {
         interval: 100ms;
-        running: root.running && Preferences.banner-drift;
+        running: root.running && Preferences.animations;
         triggered => { root.tick = mod(root.tick + 1, root.drift-period); }
     }
 
@@ -631,7 +631,7 @@ component GameCard inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     if root.game.cover.width > 0: Image {
@@ -703,7 +703,7 @@ component GamesBox inherits FrostedPanel {
                     width: 24px;
                     height: 24px;
                     source: Icons.sidebar-games;
-                    colorize: Theme.tertiary-text;
+                    colorize: Preferences.icon-dim;
                 }
             }
             Text {
@@ -726,7 +726,7 @@ component GamesBox inherits FrostedPanel {
 
                     browse-touch := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { Navigation.current = Page.games; }
+                        clicked => { Sounds.play(); Navigation.current = Page.games; }
                     }
                     browse := Text {
                         x: 12px;
@@ -755,7 +755,7 @@ component LinkTile inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Links.open(root.item.url); }
+        clicked => { Sounds.play(); Links.open(root.item.url); }
     }
 
     Image {
@@ -765,7 +765,7 @@ component LinkTile inherits Rectangle {
         height: 20px;
         source: root.item.icon;
         image-fit: contain;
-        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        colorize: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
         animate colorize { duration: Motion.hover; }
     }
     Text {

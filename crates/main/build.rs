@@ -2,6 +2,7 @@ use std::hash::{BuildHasher, Hasher, RandomState};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const METADATA: &str = "../METADATA.toml";
 
 fn build_id() -> String {
     let mut hasher = RandomState::new().build_hasher();
@@ -21,10 +22,19 @@ fn main() {
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=Cargo.toml");
+    println!("cargo:rerun-if-changed={METADATA}");
     println!("cargo:rerun-if-env-changed=AURORA_CHANNEL");
     println!("cargo:rustc-env=AURORA_BUILD_ID={}", build_id());
-    let nightly = std::env::var("AURORA_CHANNEL").map_or(true, |channel| !channel.eq_ignore_ascii_case("stable"));
-    println!("cargo:rustc-env=AURORA_NIGHTLY={nightly}");
+
+    let metadata: toml::Table = std::fs::read_to_string(METADATA)
+        .expect("failed to read METADATA.toml")
+        .parse()
+        .expect("failed to parse METADATA.toml");
+    let app = |key: &str| metadata.get("app").and_then(|app| app.get(key)).and_then(toml::Value::as_str).map(str::to_string);
+    let version = app("version").expect("METADATA.toml needs [app] version");
+    println!("cargo:rustc-env=AURORA_VERSION={version}");
+    let channel = std::env::var("AURORA_CHANNEL").ok().or_else(|| app("build")).unwrap_or_else(|| "nightly".into());
+    println!("cargo:rustc-env=AURORA_NIGHTLY={}", !channel.eq_ignore_ascii_case("stable"));
 
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");

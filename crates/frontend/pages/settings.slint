@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Gestures, Spotlight, Preferences, Config, Typography, HomeLayout, Shortcuts } from "../global/global.slint";
+import { Motion, Gestures, Spotlight, Preferences, Config, Typography, HomeLayout, Shortcuts, Sounds } from "../global/global.slint";
 import { Strings } from "../global/translations.slint";
 import { Icons } from "../global/icons.slint";
 import { Navigation } from "../global/navigation.slint";
@@ -51,6 +51,8 @@ export global SettingsSearch {
         { id: "settings-font", title: Strings.settings-font, description: Strings.settings-font-hint, tab: 1, section: Strings.settings-theme, keywords: "typeface text letters" },
         { id: "settings-background", title: Strings.settings-background, description: Strings.settings-background-hint, tab: 1, section: Strings.settings-theme, keywords: "wallpaper art image" },
         { id: "settings-mac-buttons", title: Strings.settings-mac-buttons, description: Strings.settings-mac-buttons-hint, tab: 1, section: Strings.settings-title-bar, keywords: "window controls traffic lights" },
+        { id: "settings-mac-real-layout", title: Strings.settings-mac-real-layout, description: Strings.settings-mac-real-layout-hint, tab: 1, section: Strings.settings-title-bar, keywords: "left side traffic lights" },
+        { id: "settings-mac-colours", title: Strings.settings-mac-colours, description: Strings.settings-mac-colours-hint, tab: 1, section: Strings.settings-title-bar, keywords: "traffic lights red yellow green colors" },
         { id: "settings-app-name", title: Strings.settings-app-name, description: Strings.settings-app-name-hint, tab: 1, section: Strings.settings-title-bar, keywords: "" },
         { id: "settings-app-version-title", title: Strings.settings-app-version-title, description: Strings.settings-app-version-title-hint, tab: 1, section: Strings.settings-title-bar, keywords: "" },
         { id: "settings-corner-radius", title: Strings.settings-corner-radius, description: Strings.settings-corner-radius-hint, tab: 1, section: Strings.settings-window-style, keywords: "rounded corners" },
@@ -64,6 +66,7 @@ export global SettingsSearch {
         { id: "settings-enable-animations", title: Strings.settings-enable-animations, description: Strings.settings-enable-animations-hint, tab: 1, section: Strings.settings-animations, keywords: "motion reduce" },
         { id: "settings-animation-speed", title: Strings.settings-animation-speed, description: Strings.settings-animation-speed-hint, tab: 1, section: Strings.settings-animations, keywords: "motion fast slow" },
         { id: "settings-button-sound", title: Strings.settings-button-sound, description: Strings.settings-button-sound-hint, tab: 1, section: Strings.settings-sounds, keywords: "audio click" },
+        { id: "settings-button-volume", title: Strings.settings-button-volume, description: Strings.settings-button-volume-hint, tab: 1, section: Strings.settings-sounds, keywords: "audio loud quiet" },
         { id: "settings-current-game", title: Strings.settings-current-game, description: "", tab: 2, section: Strings.settings-game, keywords: "" },
         { id: "settings-game-folder", title: Strings.settings-game-folder, description: Strings.settings-game-folder-hint, tab: 2, section: Strings.settings-game, keywords: "path directory install location" },
         { id: "settings-path-finding", title: Strings.settings-path-finding, description: Strings.settings-path-finding-hint, tab: 2, section: Strings.settings-game, keywords: "detect find" },
@@ -133,7 +136,7 @@ component ResultRow inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     Rectangle {
@@ -189,7 +192,7 @@ component ResultRow inherits Rectangle {
                 width: 14px;
                 height: 14px;
                 source: Icons.shared-arrow;
-                colorize: root.lit ? Theme.primary-text : Theme.tertiary-text;
+                colorize: root.lit ? Preferences.icon-hover : Preferences.icon-dim;
                 animate x, colorize { duration: Motion.hover; }
             }
         }
@@ -236,7 +239,7 @@ component SettingsTab inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     Rectangle {
@@ -257,7 +260,7 @@ component SettingsTab inherits Rectangle {
         width: 18px;
         height: 18px;
         source: root.icon;
-        colorize: root.selected ? Theme.accent : root.hovered ? Theme.primary-text : Theme.secondary-text;
+        colorize: root.selected || root.hovered ? Preferences.icon-hover : Preferences.icon-colour;
         animate colorize { duration: Motion.hover; }
     }
 
@@ -937,6 +940,24 @@ export component SettingsPage inherits Rectangle {
                         value <=> Preferences.mac-buttons;
                         default-value: false;
                     }
+                    CheckRow {
+                        nested: true;
+                        shown: Preferences.mac-buttons;
+                        search-id: "settings-mac-real-layout";
+                        title: Strings.settings-mac-real-layout;
+                        description: Strings.settings-mac-real-layout-hint;
+                        value <=> Preferences.mac-real-layout;
+                        default-value: false;
+                    }
+                    CheckRow {
+                        nested: true;
+                        shown: Preferences.mac-buttons;
+                        search-id: "settings-mac-colours";
+                        title: Strings.settings-mac-colours;
+                        description: Strings.settings-mac-colours-hint;
+                        value <=> Preferences.mac-colours;
+                        default-value: false;
+                    }
                     ToggleRow {
                         search-id: "settings-app-name";
                         title: Strings.settings-app-name;
@@ -945,11 +966,21 @@ export component SettingsPage inherits Rectangle {
                         default-value: false;
                     }
                     ToggleRow {
+                        shown: !Build.nightly;
                         search-id: "settings-app-version-title";
                         title: Strings.settings-app-version-title;
                         description: Strings.settings-app-version-title-hint;
                         value <=> Preferences.show-app-version;
                         default-value: false;
+                    }
+                    ToggleRow {
+                        shown: Build.nightly;
+                        enabled: false;
+                        search-id: "settings-app-version-title";
+                        title: Strings.settings-app-version-title;
+                        description: Strings.settings-app-version-title-nightly;
+                        value: true;
+                        default-value: true;
                     }
                 }
 
@@ -1091,9 +1122,25 @@ export component SettingsPage inherits Rectangle {
                             { text: Strings.settings-off },
                             { text: Strings.settings-sound-tap },
                             { text: Strings.settings-sound-click },
+                            { text: Strings.settings-sound-pop },
+                            { text: Strings.settings-sound-glass },
+                            { text: Strings.settings-sound-wood },
+                            { text: Strings.settings-sound-key },
                         ];
                         value <=> Preferences.button-sound;
                         default-value: 0;
+                    }
+                    SliderRow {
+                        nested: true;
+                        shown: Preferences.button-sound != 0;
+                        search-id: "settings-button-volume";
+                        title: Strings.settings-button-volume;
+                        description: Strings.settings-button-volume-hint;
+                        minimum: 0;
+                        maximum: 100;
+                        unit: "%";
+                        value <=> Preferences.button-volume;
+                        default-value: 50;
                     }
                 }
             }
@@ -1661,7 +1708,7 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-app-version";
                         title: Strings.settings-app-version;
                         Text {
-                            text: "v" + Changelog.releases[0].version;
+                            text: "v" + Build.version;
                             color: Theme.primary-text;
                             font-size: 13px;
                             font-weight: 600;

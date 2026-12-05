@@ -31,6 +31,8 @@ pub mod key {
     pub const FONT: &str = "appearance.font";
     pub const BACKGROUND: &str = "appearance.background";
     pub const MAC_BUTTONS: &str = "appearance.mac_buttons";
+    pub const MAC_REAL_LAYOUT: &str = "appearance.mac_real_layout";
+    pub const MAC_COLOURS: &str = "appearance.mac_colours";
     pub const SHOW_APP_NAME: &str = "appearance.show_app_name";
     pub const SHOW_APP_VERSION: &str = "appearance.show_app_version";
     pub const WINDOW_RADIUS: &str = "appearance.window_radius";
@@ -40,11 +42,11 @@ pub mod key {
     pub const FROSTED_GLASS: &str = "appearance.frosted_glass";
     pub const FROST_BLUR: &str = "appearance.frost_blur";
     pub const BANNER_CLOCK: &str = "appearance.banner_clock";
-    pub const BANNER_DRIFT: &str = "appearance.banner_drift";
     pub const HOME_LAYOUT: &str = "appearance.home_layout";
     pub const ANIMATIONS: &str = "appearance.animations";
     pub const ANIMATION_SPEED: &str = "appearance.animation_speed";
     pub const BUTTON_SOUND: &str = "appearance.button_sound";
+    pub const BUTTON_VOLUME: &str = "appearance.button_volume";
     pub const ADVANCED_OPTIONS: &str = "advanced.advanced_options";
     pub const SEPARATE_CONSOLE: &str = "advanced.separate_console";
     pub const GAME_TOASTS: &str = "application.game_toasts";

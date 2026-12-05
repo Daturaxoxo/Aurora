@@ -14,3 +14,7 @@ arboard = "3.7"
 shared = { path = "../shared/" }
 ui = { path = "../ui/" }
 pastey = "0.2.3"
+rodio = { version = "0.23.0", default-features = false, features = ["wav", "playback"] }
+
+[build-dependencies]
+toml = "1.2.3"

@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Typography, Gestures, Hotkey, Shortcuts } from "../global/global.slint";
+import { Motion, Typography, Gestures, Hotkey, Shortcuts, Preferences, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Menu, MenuOption } from "overlays.slint";
 import { Strings } from "../global/translations.slint";
@@ -27,7 +27,7 @@ component PillSegment inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     row := HorizontalLayout {
@@ -44,9 +44,7 @@ component PillSegment inherits Rectangle {
                 height: root.icon-size;
                 y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
                 source: root.option.icon;
-                colorize: root.selected ? Theme.accent
-                    : root.hovered ? Theme.primary-text
-                    : Theme.secondary-text;
+                colorize: root.selected || root.hovered ? Preferences.icon-hover : Preferences.icon-colour;
                 animate colorize { duration: Motion.hover; }
             }
         }
@@ -195,7 +193,7 @@ export component ActionButton inherits Rectangle {
     touch := TouchArea {
         enabled: root.live;
         mouse-cursor: root.live ? pointer : default;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     row := HorizontalLayout {
@@ -305,6 +303,7 @@ export component Toggle inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
+            Sounds.play();
             root.checked = !root.checked;
             root.toggled(root.checked);
         }
@@ -369,6 +368,7 @@ export component Checkbox inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
+            Sounds.play();
             scope.focus();
             root.flip();
         }
@@ -491,6 +491,7 @@ export component Dropdown inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
+            Sounds.play();
             if root.open { Menu.close(); } else { root.show(); }
         }
     }
@@ -518,7 +519,7 @@ export component Dropdown inherits Rectangle {
             width: 14px;
             height: 14px;
             source: Icons.shared-chevron;
-            colorize: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+            colorize: root.hovered || root.open ? Preferences.icon-hover : Preferences.icon-colour;
             transform-rotation: root.open ? 180deg : 0deg;
             animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
             animate colorize { duration: Motion.hover; }
@@ -654,7 +655,7 @@ export component TextField inherits Rectangle {
             width: 14px;
             height: 14px;
             source: root.icon;
-            colorize: root.focused || root.hovered ? Theme.primary-text : Theme.tertiary-text;
+            colorize: root.focused || root.hovered ? Preferences.icon-hover : Preferences.icon-dim;
             animate colorize { duration: Motion.hover; }
         }
 
@@ -768,6 +769,7 @@ export component TextField inherits Rectangle {
             clear-touch := TouchArea {
                 mouse-cursor: pointer;
                 clicked => {
+                    Sounds.play();
                     root.text = "";
                     root.last-good = "";
                     root.dirty = true;
@@ -782,7 +784,7 @@ export component TextField inherits Rectangle {
                 width: 12px;
                 height: 12px;
                 source: Icons.close;
-                colorize: clear-touch.has-hover ? Theme.primary-text : Theme.tertiary-text;
+                colorize: clear-touch.has-hover ? Preferences.icon-hover : Preferences.icon-dim;
                 animate colorize { duration: Motion.hover; }
             }
         }
@@ -1275,6 +1277,7 @@ export component HotkeyField inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
+            Sounds.play();
             if root.recording { root.stop(); } else { root.start(); }
         }
     }
@@ -1295,7 +1298,7 @@ export component HotkeyField inherits Rectangle {
                     height: 6px;
                     border-radius: 3px;
                     background: root.error != "" ? Theme.danger : Theme.accent;
-                    opacity: 0.35 + 0.65 * abs(sin(animation-tick() / 1ms * 0.25deg));
+                    opacity: Preferences.animations ? 0.35 + 0.65 * abs(sin(animation-tick() / 1ms * 0.25deg)) : 1;
                 }
             }
             Text {
@@ -1363,7 +1366,7 @@ export component ColorButton inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     row := HorizontalLayout {
@@ -1400,7 +1403,7 @@ export component ColorButton inherits Rectangle {
                 width: 14px;
                 height: 14px;
                 source: Icons.shared-chevron;
-                colorize: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+                colorize: root.hovered || root.open ? Preferences.icon-hover : Preferences.icon-colour;
                 transform-rotation: root.open ? 180deg : 0deg;
                 animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
             }
@@ -1507,7 +1510,7 @@ component Swatch inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 }
 
@@ -1729,7 +1732,7 @@ export component OptionTile inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     Rectangle {
@@ -1900,7 +1903,7 @@ component ThemeCard inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     card := Rectangle {
@@ -2059,7 +2062,7 @@ component ThemeAction inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     Rectangle {
@@ -2084,7 +2087,7 @@ component ThemeAction inherits Rectangle {
                     width: 20px;
                     height: 20px;
                     source: root.icon;
-                    colorize: root.hovered ? Theme.primary-text : Theme.secondary-text;
+                    colorize: root.hovered ? Preferences.icon-hover : Preferences.icon-colour;
                 }
             }
             Text {
@@ -2282,7 +2285,7 @@ export component WindowButton inherits Rectangle {
     animate background { duration: Motion.hover; }
 
     touch := TouchArea {
-        clicked => { root.clicked(); }
+        clicked => { Sounds.play(); root.clicked(); }
     }
 
     Image {
@@ -2291,7 +2294,74 @@ export component WindowButton inherits Rectangle {
         x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
         y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
         source: root.icon;
-        colorize: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        colorize: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
         animate colorize { duration: Motion.hover; }
+    }
+}
+
+component MacButton inherits Rectangle {
+    in property <image> glyph;
+    in property <color> tint;
+    in property <bool> active;
+    in property <bool> coloured;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    width: 22px;
+
+    touch := TouchArea {
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+
+    Image {
+        width: 16px;
+        height: 16px;
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        source: root.active ? root.glyph : Icons.macos-bland;
+        colorize: !root.active && !root.coloured ? Theme.tertiary-text
+            : touch.pressed ? root.tint.darker(0.15)
+            : root.tint;
+        animate colorize { duration: Motion.hover; }
+    }
+}
+
+export component MacButtons inherits Rectangle {
+    in property <bool> windows-order;
+    in property <bool> coloured;
+    callback close();
+    callback minimize();
+    callback maximize();
+
+    property <bool> active: close-button.hovered || minimize-button.hovered || maximize-button.hovered;
+
+    width: 66px;
+
+    close-button := MacButton {
+        x: root.windows-order ? 44px : 0px;
+        height: root.height;
+        glyph: Icons.macos-close;
+        tint: Theme.danger;
+        active: root.active;
+        coloured: root.coloured;
+        clicked => { root.close(); }
+    }
+    minimize-button := MacButton {
+        x: root.windows-order ? 0px : 22px;
+        height: root.height;
+        glyph: Icons.macos-minimize;
+        tint: Theme.warning;
+        active: root.active;
+        coloured: root.coloured;
+        clicked => { root.minimize(); }
+    }
+    maximize-button := MacButton {
+        x: root.windows-order ? 22px : 44px;
+        height: root.height;
+        glyph: Icons.macos-fullscreen;
+        tint: Theme.success;
+        active: root.active;
+        coloured: root.coloured;
+        clicked => { root.maximize(); }
     }
 }
