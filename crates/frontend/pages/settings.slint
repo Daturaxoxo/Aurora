@@ -461,6 +461,7 @@ export component SettingsPage inherits Rectangle {
 
     changed answers => {
         if !Confirm.answer { return; }
+        if Confirm.answer-owner == 2 { AppWindow.reset-data(); }
         if Confirm.answer-owner == 3 { root.allow-root = true; Config.root-loading = true; }
         if Confirm.answer-owner == 4 { root.allow-lua = true; Config.lua-scripting = true; }
         if Confirm.answer-owner == 5 { root.allow-third = true; Config.third-party-modules = true; }

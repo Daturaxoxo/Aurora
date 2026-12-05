@@ -1,11 +1,19 @@
-use crate::{Games, LaunchConfig, LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
+use crate::{AppWindow, Games, LaunchConfig, LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
 use shared::config::{self, File, Table, Value, key};
+use shared::migrate;
 use log::*;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) {
+    main_window.global::<AppWindow>().on_reset_data(|| {
+        if !config::reset_data(&[migrate::MIGRATED]) {
+            warn!("some of Aurora's data could not be deleted");
+        }
+        restart();
+    });
+
     let weak = main_window.as_weak();
     main_window.global::<SettingsSearch>().on_search(move |query| {
         if let Some(w) = weak.upgrade() {
@@ -213,6 +221,14 @@ pub fn load_launch(main_window: &MainWindow) {
 }
 
 // [PRIVATE]
+fn restart() {
+    match std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn()) {
+        Ok(_) => info!("restarting Aurora"),
+        Err(e) => error!("could not restart Aurora, start it again manually: {e}"),
+    }
+    let _ = slint::quit_event_loop();
+}
+
 fn search(main_window: &MainWindow, query: &str) {
     let search = main_window.global::<SettingsSearch>();
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();

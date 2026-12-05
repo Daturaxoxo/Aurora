@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub use toml::{Table, Value};
@@ -105,6 +106,10 @@ pub mod key {
 
 static STORE: LazyLock<Mutex<HashMap<File, Entry>>> = LazyLock::new(Mutex::default);
 static WRITING: Mutex<()> = Mutex::new(());
+static FROZEN: AtomicBool = AtomicBool::new(false);
+const RESET_FILES: &[&str] = &["settings.toml", "state.toml"];
+const RESET_GAME_FILES: &[&str] = &["game.toml", "launch.toml"];
+const RESET_FOLDERS: &[&str] = &["themes", "icons"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum File {
@@ -262,8 +267,47 @@ pub fn replace(file: &File, mut table: Table) {
     schedule();
 }
 
+pub fn reset_data(keep: &[&str]) -> bool {
+    let kept: Vec<(&str, Value)> = keep.iter().filter_map(|key| Some((*key, get::<Value>(&File::State, key)?))).collect();
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    FROZEN.store(true, Ordering::SeqCst);
+    store().clear();
+
+    let root = root();
+    let mut ok = true;
+    let mut delete = |path: PathBuf| {
+        let result = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+        if let Err(e) = result.or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) }) {
+            error!("reset: could not delete {}: {e}", path.display());
+            ok = false;
+        }
+    };
+    RESET_FILES.iter().for_each(|name| delete(root.join(name)));
+    RESET_FOLDERS.iter().for_each(|name| delete(root.join(name)));
+    if let Ok(games) = fs::read_dir(root.join("games")) {
+        for game in games.flatten().filter(|entry| entry.path().is_dir()) {
+            RESET_GAME_FILES.iter().for_each(|name| delete(game.path().join(name)));
+        }
+    }
+
+    if !kept.is_empty() {
+        let mut table = Table::new();
+        table.insert("version".into(), Value::Integer(VERSION));
+        kept.into_iter().for_each(|(key, value)| insert(&mut table, key, value));
+        if let Err(e) = write(&File::State.path(), &table) {
+            error!("reset: could not keep {keep:?}: {e}");
+            ok = false;
+        }
+    }
+    info!("reset Aurora's data");
+    ok // ok
+}
+
 pub fn flush() {
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    if FROZEN.load(Ordering::SeqCst) {
+        return;
+    }
     let pending: Vec<(File, Table)> = store()
         .iter_mut()
         .filter(|(_, entry)| entry.dirty)

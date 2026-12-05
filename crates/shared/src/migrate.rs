@@ -6,7 +6,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 const GAME: &str = "nte";
 const LEFTOVERS: &[&str] = &["UserData", "Cache", "Assets", "startup.ico"];
-const MIGRATED: &str = "v2.migrated";
+pub const MIGRATED: &str = "v2.migrated";
 
 // [PUBLIC]
 pub fn from_v2() {
