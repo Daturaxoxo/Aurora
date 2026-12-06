@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 //TODO(IMPORTANT): HARDCODED FOR ALAW, NEED TO GET THIS FROM ENGINE
-const DEV_CONTENT: &str = r"E:\games\NTENevernesstoEvernezYbAx\Client\WindowsNoEditor\HT\Content";
+const DEV_CONTENT: &str = r"C:\Program Files\Neverness To Everness\Client\WindowsNoEditor\HT\Content\";
 
 static VFS: Mutex<Option<Vfs>> = Mutex::new(None);
 

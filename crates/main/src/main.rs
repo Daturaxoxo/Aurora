@@ -1,13 +1,7 @@
 mod handlers;
 mod library;
-<<<<<<< HEAD
 use handlers::pages::{console, games, home, lua, settings};
-use handlers::{colors, config, files, fonts, language, links, shortcuts, sounds, toasts, window};
-=======
-
-use handlers::pages::{console, games, home, settings};
-use handlers::{colors, config, files, fonts, language, links, shortcuts, sounds, viewer, window};
->>>>>>> fc69bbba8bdb8e87e746a17455a3dd4e61b9c078
+use handlers::{colors, config, files, fonts, language, links, shortcuts, sounds, toasts, viewer, window};
 use library::effects;
 use log::*;
 use shared::logging::Logger;

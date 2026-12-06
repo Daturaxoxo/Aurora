@@ -1,6 +1,6 @@
 use crate::handlers::toasts;
 use crate::library::downloads;
-use crate::{Games, Lua, LuaScript, MainWindow, Strings, ToastKind, ToastStyle};
+use crate::{Games, Lua, LuaEdit, LuaScript, MainWindow, Strings, Theme, ToastKind, ToastStyle};
 use log::*;
 use shared::config::{File, key};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
@@ -13,7 +13,9 @@ use std::rc::Rc;
 const SOURCES: &[(&str, &str)] = &[("nte", "https://host.getaurora.moe/files/addons/lua/core.zip")];
 const MARKER: &str = "ue4ss/UE4SS.dll";
 const RESERVED: &[&str] = &["keybinds", "shared"];
-const TEMPLATE: &str = "-- Scripts use the UE4SS Lua API: https://docs.ue4ss.com/lua-api.html\n\n";
+const INDENT: &str = "    ";
+const TEMPLATE: &str = "-- Scripts use the UE4SS Lua API: https://docs.ue4ss.com/lua-api.html\n-- Aurora adds its own on top: Aurora.Log, Aurora.Config, Aurora.OnKey, Aurora.Every, Aurora.After\n\n";
+const API: &str = include_str!("../../../../shared/lua/Aurora.lua");
 
 struct Script {
     name: String,
@@ -28,6 +30,8 @@ struct Scripts {
     selected: Option<usize>,
     query: String,
     lines: usize,
+    view: (usize, usize),
+    painted: (usize, usize),
     model: Rc<VecModel<LuaScript>>,
 }
 
@@ -58,7 +62,8 @@ pub fn register(main_window: &MainWindow) {
     lua.on_select(on_index(&weak, |w, index| select(w, Some(index))));
     lua.on_toggle(on_index(&weak, toggle));
     lua.on_delete(on_index(&weak, delete));
-    lua.on_export(on_index(&weak, export));
+    lua.on_export(on_index(&weak, |w, index| export(w, index, false)));
+    lua.on_export_ue4ss(on_index(&weak, |w, index| export(w, index, true)));
     lua.on_reveal(on_index(&weak, reveal));
     let w = weak.clone();
     lua.on_changed_text(move |text| {
@@ -70,6 +75,14 @@ pub fn register(main_window: &MainWindow) {
     lua.on_rename(move |index, name| {
         if let Some(w) = w.upgrade() {
             rename(&w, index as usize, name.trim());
+        }
+    });
+    lua.on_indent(|text, anchor, cursor, outdent| indent(&text, anchor, cursor, outdent));
+    lua.on_newline(|text, anchor, cursor| newline(&text, anchor, cursor));
+    let w = weak.clone();
+    lua.on_scrolled(move |first, count| {
+        if let Some(w) = w.upgrade() {
+            scrolled(&w, first.max(0) as usize, count.max(0) as usize);
         }
     });
     let w = weak.clone();
@@ -335,6 +348,7 @@ fn show(main_window: &MainWindow) {
     lua.set_selected(selected);
     lua.set_edited(edited);
     set_lines(main_window, &text, true);
+    highlight(main_window, &text);
     lua.set_draft(text.into());
 }
 
@@ -361,12 +375,16 @@ fn changed_text(main_window: &MainWindow, text: SharedString) {
         Some((index, script.draft.is_some(), kilobytes(text.len())))
     });
     let Some((index, edited, size)) = update else { return };
-    update_row(index, |row| {
-        row.edited = edited;
-        row.size = size.into();
-    });
+    let changed = SCRIPTS.with_borrow(|scripts| scripts.model.row_data(index).is_some_and(|row| row.edited != edited || row.size != size.as_str()));
+    if changed {
+        update_row(index, |row| {
+            row.edited = edited;
+            row.size = size.into();
+        });
+    }
     main_window.global::<Lua>().set_edited(edited);
     set_lines(main_window, &text, false);
+    highlight(main_window, &text);
 }
 
 fn save(main_window: &MainWindow) {
@@ -531,8 +549,14 @@ fn delete(main_window: &MainWindow, index: usize) {
     select(main_window, selected);
 }
 
-fn export(main_window: &MainWindow, index: usize) {
+fn standalone(script: &str) -> String {
+    let api = API.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ");
+    format!("local Aurora = (function() {api} end)(); {}", script.trim_start_matches('\u{feff}'))
+}
+
+fn export(main_window: &MainWindow, index: usize, ue4ss: bool) {
     let Some((name, text)) = SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| (script.name.clone(), script.saved.clone()))) else { return };
+    let text = if ue4ss { standalone(&text) } else { text };
     let weak = main_window.as_weak();
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new().add_filter("Lua", &["lua"]).set_file_name(format!("{name}.lua")).save_file() else { return };
@@ -611,5 +635,272 @@ fn kilobytes(bytes: usize) -> String {
 
 fn warn_toast(main_window: &MainWindow, title: &str, message: &str) {
     toasts::show(main_window, ToastKind::Warning, ToastStyle::Card, title, message);
+}
+
+fn offset(text: &str, value: i32) -> usize {
+    let mut at = usize::try_from(value).unwrap_or(0).min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+fn line_start(text: &str, at: usize) -> usize {
+    text[..at].rfind('\n').map_or(0, |found| found + 1)
+}
+
+fn edit(text: String, anchor: usize, cursor: usize) -> LuaEdit {
+    LuaEdit { text: text.into(), anchor: anchor as i32, cursor: cursor as i32 }
+}
+
+fn indent(text: &str, anchor: i32, cursor: i32, outdent: bool) -> LuaEdit {
+    let (anchor, cursor) = (offset(text, anchor), offset(text, cursor));
+    let (start, end) = (anchor.min(cursor), anchor.max(cursor));
+    if start == end && !outdent {
+        let mut out = String::with_capacity(text.len() + INDENT.len());
+        out.push_str(&text[..start]);
+        out.push_str(INDENT);
+        out.push_str(&text[start..]);
+        return edit(out, start + INDENT.len(), start + INDENT.len());
+    }
+
+    let first = line_start(text, start);
+    let last = if end > start && line_start(text, end) == end { end - 1 } else { end };
+    let block_end = text[last..].find('\n').map_or(text.len(), |found| last + found);
+    let mut block = String::new();
+    let mut shift_start = 0isize;
+    for (index, line) in text[first..block_end].split('\n').enumerate() {
+        if index > 0 {
+            block.push('\n');
+        }
+        if outdent {
+            let removed = if line.starts_with('\t') { 1 } else { line.len() - line.trim_start_matches(' ').len() }.min(INDENT.len());
+            if index == 0 {
+                shift_start = -(removed.min(start - first) as isize);
+            }
+            block.push_str(&line[removed..]);
+        } else {
+            if index == 0 {
+                shift_start = INDENT.len() as isize;
+            }
+            block.push_str(INDENT);
+            block.push_str(line);
+        }
+    }
+    let grown = block.len() as isize - (block_end - first) as isize;
+    let out = format!("{}{}{}", &text[..first], block, &text[block_end..]);
+    if start == end {
+        let at = (start as isize + shift_start).max(first as isize) as usize;
+        return edit(out, at, at);
+    }
+    let new_start = (start as isize + shift_start).max(first as isize) as usize;
+    let new_end = (end as isize + grown).max(new_start as isize) as usize;
+    if anchor <= cursor { edit(out, new_start, new_end) } else { edit(out, new_end, new_start) }
+}
+
+fn newline(text: &str, anchor: i32, cursor: i32) -> LuaEdit {
+    let (anchor, cursor) = (offset(text, anchor), offset(text, cursor));
+    let (start, end) = (anchor.min(cursor), anchor.max(cursor));
+    let line = &text[line_start(text, start)..start];
+    let mut insert = String::from("\n");
+    insert.push_str(&line[..line.len() - line.trim_start().len()]);
+    let trimmed = line.trim_end();
+    let opens = ["then", "do", "else", "repeat", "{", "("].iter().any(|word| trimmed.ends_with(word))
+        || (trimmed.ends_with(')') && trimmed.contains("function"));
+    if opens {
+        insert.push_str(INDENT);
+    }
+    let out = format!("{}{}{}", &text[..start], insert, &text[end..]);
+    let at = start + insert.len();
+    edit(out, at, at)
+}
+
+const MARGIN: usize = 40;
+const KEYWORDS: &[&str] = &["and", "break", "do", "else", "elseif", "end", "for", "function", "goto", "if", "in", "local", "not", "or", "repeat", "return", "then", "until", "while"];
+const CONSTANTS: &[&str] = &["nil", "true", "false", "self"];
+
+#[derive(Clone, Copy, PartialEq)]
+enum Token {
+    Plain,
+    Keyword,
+    String,
+    Number,
+    Comment,
+    Function,
+    Constant,
+}
+
+fn highlight(main_window: &MainWindow, text: &str) {
+    let theme = main_window.global::<Theme>();
+    let hex = |color: slint::Color| format!("#{:02x}{:02x}{:02x}{:02x}", color.red(), color.green(), color.blue(), color.alpha());
+    let colors = [
+        String::new(),
+        hex(theme.get_code_keyword()),
+        hex(theme.get_code_string()),
+        hex(theme.get_code_number()),
+        hex(theme.get_code_comment()),
+        hex(theme.get_code_function()),
+        hex(theme.get_code_constant()),
+    ];
+    let (first, count) = SCRIPTS.with_borrow(|scripts| scripts.view);
+    let start = first.saturating_sub(MARGIN);
+    let end = first + count.max(1) + MARGIN;
+    SCRIPTS.with_borrow_mut(|scripts| scripts.painted = (start, end));
+    let lua = main_window.global::<Lua>();
+    let markup = markup(&tokens(text), &colors, start, end);
+    let styled = slint::StyledText::from_markdown(&markup).unwrap_or_else(|e| {
+        warn!("could not highlight the script: {e}");
+        let plain: Vec<&str> = text.split('\n').skip(start).take(end - start).collect();
+        slint::StyledText::from_plain_text(&plain.join("\n"))
+    });
+    lua.set_highlight_first(start as i32);
+    lua.set_highlighted(styled);
+}
+
+fn scrolled(main_window: &MainWindow, first: usize, count: usize) {
+    let (start, end) = SCRIPTS.with_borrow_mut(|scripts| {
+        scripts.view = (first, count);
+        scripts.painted
+    });
+    let inside = first >= start + MARGIN / 4 || start == 0;
+    let fits = first + count + MARGIN / 4 <= end;
+    if inside && fits && end > start {
+        return;
+    }
+    let text = SCRIPTS.with_borrow(|scripts| {
+        let script = scripts.selected.and_then(|index| scripts.list.get(index))?;
+        Some(script.draft.clone().unwrap_or_else(|| script.saved.clone()))
+    });
+    if let Some(text) = text {
+        highlight(main_window, &text);
+    }
+}
+
+fn tokens(text: &str) -> Vec<(Token, &str)> {
+    let bytes = text.as_bytes();
+    let mut out: Vec<(Token, &str)> = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let start = at;
+        let c = bytes[at];
+        let token = if text[at..].starts_with("--") {
+            at += 2;
+            match long_bracket(&text[at..]) {
+                Some(level) => at = close_long(text, at, level),
+                None => at = text[at..].find('\n').map_or(text.len(), |found| at + found),
+            }
+            Token::Comment
+        } else if c == b'"' || c == b'\'' {
+            at += 1;
+            while at < bytes.len() && bytes[at] != c && bytes[at] != b'\n' {
+                at += if bytes[at] == b'\\' { 2 } else { 1 };
+            }
+            at = (at + 1).min(bytes.len());
+            Token::String
+        } else if let Some(level) = long_bracket(&text[at..]) {
+            at = close_long(text, at, level);
+            Token::String
+        } else if c.is_ascii_digit() || (c == b'.' && bytes.get(at + 1).is_some_and(u8::is_ascii_digit)) {
+            while at < bytes.len() && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'.' || bytes[at] == b'_') {
+                at += 1;
+            }
+            Token::Number
+        } else if c.is_ascii_alphabetic() || c == b'_' {
+            while at < bytes.len() && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'_') {
+                at += 1;
+            }
+            let word = &text[start..at];
+            let next = text[at..].trim_start_matches([' ', '\t']).chars().next();
+            if KEYWORDS.contains(&word) {
+                Token::Keyword
+            } else if CONSTANTS.contains(&word) {
+                Token::Constant
+            } else if matches!(next, Some('(' | '"' | '\'' | '{')) {
+                Token::Function
+            } else {
+                Token::Plain
+            }
+        } else {
+            at += text[at..].chars().next().map_or(1, char::len_utf8);
+            Token::Plain
+        };
+        match out.last_mut() {
+            Some((last, slice)) if *last == token && token == Token::Plain => *slice = &text[start - slice.len()..at],
+            _ => out.push((token, &text[start..at])),
+        }
+    }
+    out
+}
+
+fn long_bracket(text: &str) -> Option<usize> {
+    let rest = text.strip_prefix('[')?;
+    let level = rest.len() - rest.trim_start_matches('=').len();
+    rest[level..].starts_with('[').then_some(level)
+}
+
+fn close_long(text: &str, at: usize, level: usize) -> usize {
+    let close = format!("]{}]", "=".repeat(level));
+    let open = level + 2;
+    text[at + open..].find(&close).map_or(text.len(), |found| at + open + found + close.len())
+}
+
+fn markup(tokens: &[(Token, &str)], colors: &[String], start: usize, end: usize) -> String {
+    let mut out = String::new();
+    let mut line = 0;
+    let mut line_empty = true;
+    let mut leading = true;
+    'outer: for (token, slice) in tokens {
+        for (index, part) in slice.split('\n').enumerate() {
+            if index > 0 {
+                if line >= start {
+                    if line_empty {
+                        out.push('\u{a0}');
+                    }
+                    if line + 1 < end {
+                        out.push('\n');
+                    }
+                }
+                line += 1;
+                line_empty = true;
+                leading = true;
+                if line >= end {
+                    break 'outer;
+                }
+            }
+            if part.is_empty() || line < start {
+                continue;
+            }
+            let color = &colors[*token as usize];
+            if !color.is_empty() {
+                out.push_str("<font color=\"");
+                out.push_str(color);
+                out.push_str("\">");
+            }
+            for c in part.chars() {
+                match c {
+                    ' ' if leading => out.push('\u{a0}'),
+                    '\t' => out.push_str("\u{a0}\u{a0}\u{a0}\u{a0}"),
+                    '\r' => {}
+                    c if c.is_ascii_punctuation() => {
+                        out.push('\\');
+                        out.push(c);
+                        leading = false;
+                    }
+                    c => {
+                        out.push(c);
+                        leading = leading && c == ' ';
+                    }
+                }
+            }
+            if !color.is_empty() {
+                out.push_str("</font>");
+            }
+            line_empty = false;
+        }
+    }
+    if line >= start && line < end && line_empty {
+        out.push('\u{a0}');
+    }
+    out
 }
 

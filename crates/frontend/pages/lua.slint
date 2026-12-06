@@ -3,7 +3,7 @@ import { Motion, Preferences, Config, Spotlight, Gestures, Sounds, Typography } 
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Navigation, Page } from "../global/navigation.slint";
-import { Games, Lua, LuaScript, Links } from "../global/data.slint";
+import { Games, Lua, LuaScript, LuaEdit, Links } from "../global/data.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { ActionButton, PillSwitch, ProgressBar, Toggle, TextField, Badge } from "../library/controls.slint";
 import { Confirm, ConfirmKind } from "../library/dialogs.slint";
@@ -180,8 +180,24 @@ component ScriptRow inherits Rectangle {
 }
 
 component Editor inherits Rectangle {
-    property <length> line: 16px;
+    property <length> line: ceil((input.font-metrics.ascent - input.font-metrics.descent) / 1phx) * 1phx;
+    property <length> pitch: Lua.lines > 0 ? input.preferred-height / Lua.lines : root.line;
+    property <int> first-visible: max(0, floor((-flick.content-y - code.y) / max(root.pitch, 1px)));
+    property <int> visible-count: ceil(flick.height / max(root.pitch, 1px)) + 1;
+
+    changed first-visible => { Lua.scrolled(root.first-visible, root.visible-count); }
+    changed visible-count => { Lua.scrolled(root.first-visible, root.visible-count); }
     property <int> gesture-id;
+    property <length> caret-x;
+    property <length> caret-y;
+    property <bool> blink: true;
+
+    function apply(edit: LuaEdit) {
+        if edit.text == input.text { return; }
+        input.text = edit.text;
+        input.set-selection-offsets(edit.anchor, edit.cursor);
+        Lua.changed-text(edit.text);
+    }
 
     border-radius: 10px;
     background: Theme.shadow.with-alpha(0.25);
@@ -192,6 +208,7 @@ component Editor inherits Rectangle {
     init => {
         root.gesture-id = Gestures.next-id;
         Gestures.next-id += 1;
+        Lua.scrolled(root.first-visible, root.visible-count);
     }
 
     hover := TouchArea {
@@ -234,31 +251,83 @@ component Editor inherits Rectangle {
                         horizontal-alignment: right;
                     }
 
-                    input := TextInput {
+                    code := Rectangle {
                         horizontal-stretch: 1;
+                        min-width: ceil(input.preferred-width / 1phx) * 1phx;
+                        min-height: ceil(input.preferred-height / 1phx) * 1phx;
+
+                    StyledText {
+                        x: 0;
+                        y: round(Lua.highlight-first * root.pitch / 1phx) * 1phx;
+                        width: parent.width;
+                        height: max(0px, parent.height - self.y);
+                        text: Lua.highlighted;
+                        default-color: Theme.primary-text;
+                        default-font-family: Typography.code-family;
+                        default-font-size: 12px;
+                        vertical-alignment: top;
+                    }
+
+                    input := TextInput {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
                         text <=> Lua.draft;
                         single-line: false;
-                        wrap: no-wrap;
-                        color: Theme.primary-text;
+                        color: Theme.primary-text.with-alpha(0.005);
                         selection-background-color: Theme.selection;
-                        selection-foreground-color: Theme.primary-text;
+                        selection-foreground-color: transparent;
                         font-family: Typography.code-family;
                         font-size: 12px;
 
                         edited => { Lua.changed-text(self.text); }
 
-                        cursor-position-changed(position) => {
-                            if self.x + position.x + flick.content-x < 0 {
-                                flick.content-x = min(0px, -(self.x + position.x) + 12px);
-                            } else if self.x + position.x + flick.content-x > flick.width - 16px {
-                                flick.content-x = flick.width - 16px - self.x - position.x;
+                        key-pressed(event) => {
+                            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta { return reject; }
+                            if event.text == Key.Tab || event.text == Key.Backtab {
+                                root.apply(Lua.indent(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset, event.modifiers.shift || event.text == Key.Backtab));
+                                return accept;
                             }
-                            if self.y + position.y + flick.content-y < 0 {
-                                flick.content-y = min(0px, -(self.y + position.y) + 12px);
-                            } else if self.y + position.y + root.line + flick.content-y > flick.height {
-                                flick.content-y = flick.height - self.y - position.y - root.line - 12px;
+                            if event.text == Key.Return && !event.modifiers.shift {
+                                root.apply(Lua.newline(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset));
+                                return accept;
+                            }
+                            reject
+                        }
+
+                        cursor-position-changed(position) => {
+                            root.caret-x = round(position.x / 1phx) * 1phx;
+                            root.caret-y = round(position.y / 1phx) * 1phx;
+                            root.blink = true;
+                            blinker.restart();
+                            if code.x + position.x + flick.content-x < 0 {
+                                flick.content-x = min(0px, -(code.x + position.x) + 12px);
+                            } else if code.x + position.x + flick.content-x > flick.width - 16px {
+                                flick.content-x = flick.width - 16px - code.x - position.x;
+                            }
+                            if code.y + position.y + flick.content-y < 0 {
+                                flick.content-y = min(0px, -(code.y + position.y) + 12px);
+                            } else if code.y + position.y + root.line + flick.content-y > flick.height {
+                                flick.content-y = flick.height - code.y - position.y - root.line - 12px;
                             }
                         }
+                    }
+
+                    Rectangle {
+                        x: root.caret-x;
+                        y: root.caret-y;
+                        width: 1px;
+                        height: root.line;
+                        background: Theme.primary-text;
+                        visible: input.has-focus && root.blink && !input.has-selection;
+                    }
+
+                    blinker := Timer {
+                        interval: 530ms;
+                        running: input.has-focus;
+                        triggered => { root.blink = !root.blink; }
+                    }
                     }
                 }
             }
@@ -449,7 +518,8 @@ export component LuaPage inherits Rectangle {
         if Menu.picked-index == 0 { Lua.renaming = root.menu-target; }
         if Menu.picked-index == 1 { Lua.reveal(root.menu-target); }
         if Menu.picked-index == 2 { Lua.export(root.menu-target); }
-        if Menu.picked-index == 3 {
+        if Menu.picked-index == 3 { Lua.export-ue4ss(root.menu-target); }
+        if Menu.picked-index == 4 {
             Confirm.ask(30, ConfirmKind.danger, Strings.lua-delete-title, Strings.lua-delete-text, Strings.lua-delete-button);
         }
     }
@@ -464,6 +534,7 @@ export component LuaPage inherits Rectangle {
             { text: Strings.lua-rename, icon: Icons.shared-edit },
             { text: Strings.lua-reveal, icon: Icons.shared-folder },
             { text: Strings.lua-export, icon: Icons.shared-export },
+            { text: Strings.lua-export-ue4ss, icon: Icons.shared-export },
             { text: Strings.lua-delete, icon: Icons.shared-delete, danger: true },
         ];
         Menu.selected = -1;

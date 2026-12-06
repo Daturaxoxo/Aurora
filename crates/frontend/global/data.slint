@@ -163,11 +163,19 @@ export struct LuaScript {
     shown: bool,
 }
 
+export struct LuaEdit {
+    text: string,
+    anchor: int,
+    cursor: int,
+}
+
 export global Lua {
     in-out property <[LuaScript]> scripts;
     in-out property <int> selected: -1;
     in-out property <string> draft;
     in-out property <string> line-numbers: "1";
+    in-out property <styled-text> highlighted;
+    in-out property <int> highlight-first;
     in-out property <int> lines: 1;
     in-out property <bool> edited;
     in-out property <int> renaming: -1;
@@ -191,9 +199,13 @@ export global Lua {
     callback rename(int, string);
     callback delete(int);
     callback export(int);
+    callback export-ue4ss(int);
     callback reveal(int);
     callback open-external();
     callback search(string);
+    callback scrolled(int, int);
+    pure callback indent(string, int, int, bool) -> LuaEdit;
+    pure callback newline(string, int, int) -> LuaEdit;
 }
 
 export enum PathKind {

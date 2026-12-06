@@ -16,6 +16,15 @@ const FALLBACKS: &[(&[&str], &[&str])] = &[(
 
 #[cfg(not(target_os = "linux"))]
 const FALLBACKS: &[(&[&str], &[&str])] = &[];
+
+#[cfg(windows)]
+const SYSTEM_FALLBACKS: &[(&str, &[&str])] = &[
+    ("Hani", &["Microsoft YaHei", "Microsoft JhengHei"]),
+    ("Hang", &["Malgun Gothic"]),
+];
+
+#[cfg(not(windows))]
+const SYSTEM_FALLBACKS: &[(&str, &[&str])] = &[];
 const BUNDLED: &[&[u8]] = &[
     include_bytes!("../../../frontend/assets/fonts/inter/Inter.ttf"),
     include_bytes!("../../../frontend/assets/fonts/inter/InterMed.ttf"),
@@ -52,6 +61,11 @@ pub fn register_bundled() {
 
 pub fn register_cjk_fallbacks() {
     let mut collection = slint::fontique_012::shared_collection();
+    for (script, families) in SYSTEM_FALLBACKS {
+        let Ok(code) = <[u8; 4]>::try_from(script.as_bytes()) else { continue };
+        let ids: Vec<_> = families.iter().filter_map(|family| collection.family_id(family)).collect();
+        collection.append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_bytes(code), None), ids.into_iter());
+    }
     for (scripts, paths) in FALLBACKS {
         let Some(data) = paths.iter().find_map(|path| std::fs::read(path).ok()) else {
             eprintln!("No CJK font found for {scripts:?}; those characters may not render.");

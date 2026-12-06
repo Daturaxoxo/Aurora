@@ -3,7 +3,7 @@ import { Sizes, Typography, Motion, Preferences, Config, HomeLayout, Backdrop, S
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, Console, LogLevel, LogRow } from "global/data.slint";
+import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Console, LogLevel, LogRow } from "global/data.slint";
 import { ConfirmDialog, Confirm, ConfirmKind, LaunchDialog } from "library/dialogs.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
@@ -16,7 +16,7 @@ import { ConsolePage, ConsoleWindow } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu, MenuOption, HintLayer, ToastHost, Toast, ToastItem, ToastKind, ToastStyle } from "library/overlays.slint";
 import { ModelViewer, ModelViewerWindow } from "pages/viewer.slint";
 import { WindowButton, MacButtons } from "library/controls.slint";
-export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption, Toast, ToastItem, ToastKind, ToastStyle, ModelViewer, ModelViewerWindow }
+export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption, Toast, ToastItem, ToastKind, ToastStyle, ModelViewer, ModelViewerWindow }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;

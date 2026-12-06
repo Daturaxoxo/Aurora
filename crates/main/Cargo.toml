@@ -19,16 +19,12 @@ anyhow = { workspace = true }
 
 arboard = "3.7"
 pastey = "0.2.3"
-<<<<<<< HEAD
 ureq = "3.5"
 zip = { version = "9", default-features = false, features = ["deflate"] }
-rodio = { version = "0.23.0", default-features = false, features = ["wav", "playback"] }
-=======
 rodio = { version = "0.23.0", default-features = false, features = [
     "wav",
     "playback",
 ] }
->>>>>>> fc69bbba8bdb8e87e746a17455a3dd4e61b9c078
 
 [build-dependencies]
 toml = "1.2.3"
