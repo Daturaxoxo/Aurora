@@ -8,7 +8,6 @@ members = [
     "crates/helper",
     "crates/installer",
     "crates/updater",
-    "crates/everlight",
     "crates/model-viewer",
     "thirdparty/retoc",
 ]
