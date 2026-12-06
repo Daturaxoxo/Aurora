@@ -35,6 +35,9 @@ export global SettingsSearch {
         { id: "settings-confirm-delete", title: Strings.settings-confirm-delete, description: Strings.settings-confirm-delete-hint, tab: 0, section: Strings.settings-behaviour, keywords: "prompt ask remove" },
         { id: "settings-game-toasts", title: Strings.settings-game-toasts, description: Strings.settings-game-toasts-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast overlay game" },
         { id: "settings-app-notifications", title: Strings.settings-app-notifications, description: Strings.settings-app-notifications-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast duration time seconds" },
+        { id: "settings-toast-position", title: Strings.settings-toast-position, description: Strings.settings-toast-position-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast notifications corner place" },
+        { id: "settings-toast-stacking", title: Strings.settings-toast-stacking, description: Strings.settings-toast-stacking-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast notifications pile overlap list" },
+        { id: "settings-toast-sound", title: Strings.settings-toast-sound, description: Strings.settings-toast-sound-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast notifications pop audio" },
         { id: "settings-notifications", title: Strings.settings-notifications, description: Strings.settings-notifications-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast alerts popups action centre center" },
         { id: "settings-windows-notification-duration", title: Strings.settings-windows-notification-duration, description: Strings.settings-windows-notification-duration-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast time seconds" },
         { id: "settings-rich-presence", title: Strings.settings-rich-presence, description: Strings.settings-rich-presence-hint, tab: 0, section: Strings.settings-discord, keywords: "rpc status activity" },
@@ -416,14 +419,6 @@ export component SettingsPage inherits Rectangle {
     property <int> answers: Confirm.answers;
     property <int> proxy: Config.loader-proxy;
     property <int> last-proxy;
-    property <bool> allow-proxy;
-    property <bool> skip-on: Config.skip-version-checks;
-    property <bool> root-on: Config.root-loading;
-    property <bool> lua-on: Config.lua-scripting;
-    property <bool> third-on: Config.third-party-modules;
-    property <bool> allow-root;
-    property <bool> allow-lua;
-    property <bool> allow-third;
     property <bool> devtools-ready: Config.aurora-plugins && Config.developer-tools;
     property <[string]> hotkey-titles: [
         Strings.hotkey-toggle-window,
@@ -457,55 +452,19 @@ export component SettingsPage inherits Rectangle {
         if root.clash(hotkey, index, 8) { return Strings.hotkey-used-by + " " + root.hotkey-titles[8]; }
         return "";
     }
-    property <bool> allow-skip;
 
     changed answers => {
         if !Confirm.answer { return; }
         if Confirm.answer-owner == 2 { AppWindow.reset-data(); }
-        if Confirm.answer-owner == 3 { root.allow-root = true; Config.root-loading = true; }
-        if Confirm.answer-owner == 4 { root.allow-lua = true; Config.lua-scripting = true; }
-        if Confirm.answer-owner == 5 { root.allow-third = true; Config.third-party-modules = true; }
-        if Confirm.answer-owner == 6 { root.allow-skip = true; Config.skip-version-checks = true; }
-        if Confirm.answer-owner == 7 { root.allow-proxy = true; Config.loader-proxy = 4; }
-    }
-
-    changed root-on => {
-        if !root.root-on { return; }
-        if root.allow-root { root.allow-root = false; return; }
-        Config.root-loading = false;
-        Confirm.ask(3, ConfirmKind.danger, Strings.confirm-root-loading, Strings.settings-security-warning, Strings.confirm-turn-on);
-    }
-
-    changed lua-on => {
-        if !root.lua-on { return; }
-        if root.allow-lua { root.allow-lua = false; return; }
-        Config.lua-scripting = false;
-        Confirm.ask(4, ConfirmKind.danger, Strings.confirm-lua, Strings.settings-security-warning, Strings.confirm-turn-on);
-    }
-
-    changed third-on => {
-        if !root.third-on { return; }
-        if root.allow-third { root.allow-third = false; return; }
-        Config.third-party-modules = false;
-        Confirm.ask(5, ConfirmKind.danger, Strings.confirm-third-party, Strings.settings-security-warning, Strings.confirm-turn-on);
-    }
-
-    changed skip-on => {
-        if !root.skip-on { return; }
-        if root.allow-skip { root.allow-skip = false; return; }
-        Config.skip-version-checks = false;
-        Confirm.ask(6, ConfirmKind.warning, Strings.confirm-skip-version, Strings.settings-skip-version-warning, Strings.confirm-skip-version-button);
+        if Confirm.answer-owner == 3 { Config.root-loading = true; }
+        if Confirm.answer-owner == 4 { Config.lua-scripting = true; }
+        if Confirm.answer-owner == 5 { Config.third-party-modules = true; }
+        if Confirm.answer-owner == 6 { Config.skip-version-checks = true; }
+        if Confirm.answer-owner == 7 { Config.loader-proxy = 4; }
     }
 
     changed proxy => {
-        if root.proxy != 4 || Config.loader-provider != 0 {
-            root.last-proxy = root.proxy;
-            return;
-        }
-        if root.allow-proxy { root.allow-proxy = false; return; }
-        Config.loader-proxy = root.last-proxy;
-        Confirm.ask(7, ConfirmKind.warning, Strings.confirm-extended, Strings.settings-proxy-extended-warning, Strings.confirm-extended-button);
-        Confirm.note = Strings.settings-proxy-extended-warning-2;
+        if root.proxy != 4 || Config.loader-provider != 0 { root.last-proxy = root.proxy; }
     }
 
     changed shown => {
@@ -707,6 +666,39 @@ export component SettingsPage inherits Rectangle {
                         unit: " s";
                         value <=> Preferences.app-notification-duration;
                         default-value: 5;
+                    }
+                    DropdownRow {
+                        search-id: "settings-toast-position";
+                        title: Strings.settings-toast-position;
+                        description: Strings.settings-toast-position-hint;
+                        options: [
+                            { text: Strings.settings-top-left },
+                            { text: Strings.settings-top-centre },
+                            { text: Strings.settings-top-right },
+                            { text: Strings.settings-bottom-left },
+                            { text: Strings.settings-bottom-centre },
+                            { text: Strings.settings-bottom-right },
+                        ];
+                        value <=> Preferences.toast-position;
+                        default-value: 2;
+                    }
+                    DropdownRow {
+                        search-id: "settings-toast-stacking";
+                        title: Strings.settings-toast-stacking;
+                        description: Strings.settings-toast-stacking-hint;
+                        options: [
+                            { text: Strings.settings-overlap },
+                            { text: Strings.settings-list },
+                        ];
+                        value <=> Preferences.toast-stacking;
+                        default-value: 0;
+                    }
+                    ToggleRow {
+                        search-id: "settings-toast-sound";
+                        title: Strings.settings-toast-sound;
+                        description: Strings.settings-toast-sound-hint;
+                        value <=> Preferences.toast-sound;
+                        default-value: true;
                     }
                     DropdownRow {
                         enabled: root.on-windows;
@@ -1218,6 +1210,12 @@ export component SettingsPage inherits Rectangle {
                         ];
                         value <=> Config.loader-proxy;
                         default-value: 0;
+                        picked(index) => {
+                            if index != 4 || Config.loader-provider != 0 { return; }
+                            Config.loader-proxy = root.last-proxy;
+                            Confirm.ask(7, ConfirmKind.warning, Strings.confirm-extended, Strings.settings-proxy-extended-warning, Strings.confirm-extended-button);
+                            Confirm.note = Strings.settings-proxy-extended-warning-2;
+                        }
                         info-kind: InfoKind.warning;
                         info-shown: Config.loader-provider == 0 && Config.loader-proxy == 4;
                         info: [{ text: Strings.settings-proxy-extended-warning }, { text: Strings.settings-proxy-extended-warning-2 }];
@@ -1248,6 +1246,11 @@ export component SettingsPage inherits Rectangle {
                         description: Strings.settings-skip-version-hint;
                         value <=> Config.skip-version-checks;
                         default-value: false;
+                        toggled(on) => {
+                            if !on { return; }
+                            Config.skip-version-checks = false;
+                            Confirm.ask(6, ConfirmKind.warning, Strings.confirm-skip-version, Strings.settings-skip-version-warning, Strings.confirm-skip-version-button);
+                        }
                         info-kind: InfoKind.warning;
                         info-shown: Config.skip-version-checks;
                         info: [{ text: Strings.settings-skip-version-warning }];
@@ -1442,6 +1445,11 @@ export component SettingsPage inherits Rectangle {
                         description: Strings.settings-root-loading-hint;
                         value <=> Config.root-loading;
                         default-value: false;
+                        toggled(on) => {
+                            if !on { return; }
+                            Config.root-loading = false;
+                            Confirm.ask(3, ConfirmKind.danger, Strings.confirm-root-loading, Strings.settings-security-warning, Strings.confirm-turn-on);
+                        }
                         info-kind: InfoKind.danger;
                         info-shown: Config.root-loading;
                         info: [{ text: Strings.settings-security-warning }];
@@ -1452,6 +1460,11 @@ export component SettingsPage inherits Rectangle {
                         description: Strings.settings-lua-hint;
                         value <=> Config.lua-scripting;
                         default-value: false;
+                        toggled(on) => {
+                            if !on { return; }
+                            Config.lua-scripting = false;
+                            Confirm.ask(4, ConfirmKind.danger, Strings.confirm-lua, Strings.settings-security-warning, Strings.confirm-turn-on);
+                        }
                         info-kind: InfoKind.danger;
                         info-shown: Config.lua-scripting;
                         info: [{ text: Strings.settings-security-warning }];
@@ -1462,6 +1475,11 @@ export component SettingsPage inherits Rectangle {
                         description: Strings.settings-third-party-hint;
                         value <=> Config.third-party-modules;
                         default-value: false;
+                        toggled(on) => {
+                            if !on { return; }
+                            Config.third-party-modules = false;
+                            Confirm.ask(5, ConfirmKind.danger, Strings.confirm-third-party, Strings.settings-security-warning, Strings.confirm-turn-on);
+                        }
                         info-kind: InfoKind.danger;
                         info-shown: Config.third-party-modules;
                         info: [{ text: Strings.settings-security-warning }];

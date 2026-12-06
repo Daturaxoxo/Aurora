@@ -161,8 +161,8 @@ impl State {
 
     fn refresh_sources(&self, main: &MainWindow) {
         let names = self.names.borrow();
-        let all = MenuOption { text: main.global::<Strings>().get_console_all_sources(), details: Default::default() };
-        let options = std::iter::once(all).chain(names.iter().map(|name| MenuOption { text: name.as_str().into(), details: Default::default() }));
+        let all = MenuOption { text: main.global::<Strings>().get_console_all_sources(), ..Default::default() };
+        let options = std::iter::once(all).chain(names.iter().map(|name| MenuOption { text: name.as_str().into(), ..Default::default() }));
         self.sources.set_vec(options.collect::<Vec<_>>());
 
         let selected = self.filter.borrow().source.as_ref().and_then(|source| names.iter().position(|name| name == source));

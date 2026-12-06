@@ -22,6 +22,9 @@ pub mod key {
     pub const CONFIRM_CLOSE_PLAYING: &str = "application.confirm_close_playing";
     pub const CONFIRM_MOD_DELETION: &str = "application.confirm_mod_deletion";
     pub const APP_NOTIFICATION_DURATION: &str = "application.app_notification_duration";
+    pub const TOAST_POSITION: &str = "application.toast_position";
+    pub const TOAST_STACKING: &str = "application.toast_stacking";
+    pub const TOAST_SOUND: &str = "application.toast_sound";
     pub const WINDOWS_NOTIFICATIONS: &str = "application.windows_notifications";
     pub const WINDOWS_NOTIFICATION_DURATION: &str = "application.windows_notification_duration";
     pub const PREFERRED_NAME: &str = "application.preferred_name";
@@ -99,6 +102,7 @@ pub mod key {
     pub const HOTKEYS: &str = "hotkeys";
 
     pub const GAME_DIRECTORY: &str = "path";
+    pub const LUA_ENABLED: &str = "lua.enabled";
 
     pub const LAUNCH_OPTIONS: &str = "options";
     pub const LAUNCH_PROFILES: &str = "profiles";

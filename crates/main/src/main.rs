@@ -1,7 +1,7 @@
 mod handlers;
 mod library;
-use handlers::pages::{console, games, home, settings};
-use handlers::{colors, config, files, fonts, language, links, shortcuts, sounds, window};
+use handlers::pages::{console, games, home, lua, settings};
+use handlers::{colors, config, files, fonts, language, links, shortcuts, sounds, toasts, window};
 use library::effects;
 use log::*;
 use shared::logging::Logger;
@@ -40,6 +40,8 @@ fn main() -> Result<(), slint::PlatformError> {
     fonts::register(&main_window);
     colors::register(&main_window);
     sounds::register(&main_window);
+    toasts::register(&main_window);
+    lua::register(&main_window);
     effects::register(&main_window);
 
     let result = main_window.run();

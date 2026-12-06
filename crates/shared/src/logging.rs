@@ -9,9 +9,11 @@ use termcolor::{Buffer, BufferWriter, Color, ColorChoice, ColorSpec, WriteColor}
 // use crate::telemetry::{ErrorEvent, spawn_error_worker};
 
 const FILTER_ENV: &str = "AURORA_LOG";
-const NOISY_MODULES: [&str; 10] = [
+const NOISY_MODULES: [&str; 12] = [
     "mslnk",
     "reqwest",
+    "ureq",
+    "ureq_proto",
     "rustls",
     "calloop",
     "smithay_client_toolkit",

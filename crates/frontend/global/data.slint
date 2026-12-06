@@ -155,6 +155,47 @@ export global Downloads {
     callback clear-finished();
 }
 
+export struct LuaScript {
+    name: string,
+    enabled: bool,
+    size: string,
+    edited: bool,
+    shown: bool,
+}
+
+export global Lua {
+    in-out property <[LuaScript]> scripts;
+    in-out property <int> selected: -1;
+    in-out property <string> draft;
+    in-out property <string> line-numbers: "1";
+    in-out property <int> lines: 1;
+    in-out property <bool> edited;
+    in-out property <int> renaming: -1;
+    in-out property <bool> installed;
+    in-out property <bool> installing;
+    in-out property <bool> extracting;
+    in-out property <float> progress;
+    in-out property <string> received;
+    in-out property <string> error;
+    in-out property <string> location;
+    in-out property <string> size;
+    callback install();
+    callback refresh();
+    callback select(int);
+    callback changed-text(string);
+    callback save();
+    callback revert();
+    callback create();
+    callback import();
+    callback toggle(int);
+    callback rename(int, string);
+    callback delete(int);
+    callback export(int);
+    callback reveal(int);
+    callback open-external();
+    callback search(string);
+}
+
 export enum PathKind {
     folder,
     file,

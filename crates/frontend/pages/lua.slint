@@ -1,0 +1,691 @@
+import { Theme } from "../global/theme.slint";
+import { Motion, Preferences, Config, Spotlight, Gestures, Sounds, Typography } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Navigation, Page } from "../global/navigation.slint";
+import { Games, Lua, LuaScript, Links } from "../global/data.slint";
+import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { ActionButton, PillSwitch, ProgressBar, Toggle, TextField, Badge } from "../library/controls.slint";
+import { Confirm, ConfirmKind } from "../library/dialogs.slint";
+import { Menu } from "../library/overlays.slint";
+
+component Gate inherits FrostedPanel {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> hint;
+
+    width: 440px;
+    height: ceil(body.preferred-height / 1phx) * 1phx;
+    border-radius: 12px;
+
+    body := VerticalLayout {
+        padding: 28px;
+        padding-left: 36px;
+        padding-right: 36px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                width: 28px;
+                height: 28px;
+                source: root.icon;
+                colorize: Preferences.icon-dim;
+            }
+        }
+        Text {
+            text: root.title;
+            color: Theme.primary-text;
+            font-size: 16px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.hint;
+            color: Theme.secondary-text;
+            font-size: 13px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        @children
+    }
+}
+
+component Detail inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+
+    height: 30px;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border-bottom;
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: root.label;
+            color: Theme.secondary-text;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.value;
+            color: Theme.primary-text;
+            font-size: 12px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+
+component ScriptRow inherits Rectangle {
+    in property <LuaScript> script;
+    in property <int> index;
+    in property <bool> selected;
+    in property <bool> renaming;
+    callback clicked();
+    callback menu(length, length);
+
+    height: 44px;
+    border-radius: 8px;
+    background: root.selected ? Theme.accent-soft : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                root.menu(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 16px;
+                height: 16px;
+                source: Icons.lua-script;
+                colorize: root.selected || touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
+                animate colorize { duration: Motion.hover; }
+            }
+        }
+
+        if !root.renaming: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+
+            Text {
+                text: root.script.name;
+                color: Theme.primary-text;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.script.size;
+                color: Theme.secondary-text;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        if root.renaming: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            field := TextField {
+                text: root.script.name;
+                field-height: 28px;
+                init => { self.start-editing(); }
+                accepted(text) => { Lua.rename(root.index, text); }
+                changed focused => {
+                    if !self.focused && self.text == root.script.name { Lua.renaming = -1; }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: switch.width;
+                height: switch.height;
+
+                switch := Toggle {
+                    checked: root.script.enabled;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Sounds.play(); Lua.toggle(root.index); }
+                }
+            }
+        }
+    }
+}
+
+component Editor inherits Rectangle {
+    property <length> line: 16px;
+    property <int> gesture-id;
+
+    border-radius: 10px;
+    background: Theme.shadow.with-alpha(0.25);
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    clip: true;
+
+    init => {
+        root.gesture-id = Gestures.next-id;
+        Gestures.next-id += 1;
+    }
+
+    hover := TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+        changed has-hover => {
+            if self.has-hover {
+                Gestures.hover-owner = root.gesture-id;
+            } else if Gestures.hover-owner == root.gesture-id {
+                Gestures.hover-owner = 0;
+            }
+        }
+
+        FocusScope {
+            capture-key-pressed(event) => {
+                if event.modifiers.control && (event.text == "s" || event.text == "S") {
+                    Lua.save();
+                    return accept;
+                }
+                reject
+            }
+
+            flick := Flickable {
+                interactive: !Gestures.locked;
+                content-width: max(self.width, ceil(body.preferred-width / 1phx) * 1phx);
+                content-height: max(self.height, ceil(body.preferred-height / 1phx) * 1phx);
+
+                body := HorizontalLayout {
+                    width: flick.content-width;
+                    height: flick.content-height;
+                    padding: 12px;
+                    spacing: 14px;
+
+                    numbers := Text {
+                        horizontal-stretch: 0;
+                        text: Lua.line-numbers;
+                        color: Theme.tertiary-text;
+                        font-family: Typography.code-family;
+                        font-size: 12px;
+                        horizontal-alignment: right;
+                    }
+
+                    input := TextInput {
+                        horizontal-stretch: 1;
+                        text <=> Lua.draft;
+                        single-line: false;
+                        wrap: no-wrap;
+                        color: Theme.primary-text;
+                        selection-background-color: Theme.selection;
+                        selection-foreground-color: Theme.primary-text;
+                        font-family: Typography.code-family;
+                        font-size: 12px;
+
+                        edited => { Lua.changed-text(self.text); }
+
+                        cursor-position-changed(position) => {
+                            if self.x + position.x + flick.content-x < 0 {
+                                flick.content-x = min(0px, -(self.x + position.x) + 12px);
+                            } else if self.x + position.x + flick.content-x > flick.width - 16px {
+                                flick.content-x = flick.width - 16px - self.x - position.x;
+                            }
+                            if self.y + position.y + flick.content-y < 0 {
+                                flick.content-y = min(0px, -(self.y + position.y) + 12px);
+                            } else if self.y + position.y + root.line + flick.content-y > flick.height {
+                                flick.content-y = flick.height - self.y - position.y - root.line - 12px;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ScriptsTab inherits HorizontalLayout {
+    callback menu(int, length, length);
+
+    spacing: 12px;
+
+    FrostedPanel {
+        width: 272px;
+        border-radius: 12px;
+
+        side := VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 6px;
+
+                TextField {
+                    horizontal-stretch: 1;
+                    icon: Icons.settings-search;
+                    placeholder: Strings.lua-search;
+                    edited(text) => { Lua.search(text); }
+                }
+                ActionButton {
+                    icon: Icons.shared-import;
+                    tooltip: Strings.lua-import-tip;
+                    clicked => { Lua.import(); }
+                }
+            }
+
+            ActionButton {
+                wide: true;
+                width: side.width - 24px;
+                icon: Icons.shared-file-add;
+                text: Strings.lua-new;
+                tooltip: Strings.lua-new-tip;
+                clicked => { Lua.create(); }
+            }
+
+            list := Flickable {
+                vertical-stretch: 1;
+                interactive: !Gestures.locked;
+                content-height: rows.preferred-height;
+
+                rows := VerticalLayout {
+                    width: list.width;
+                    alignment: start;
+                    spacing: 2px;
+
+                    for script[index] in Lua.scripts: VerticalLayout {
+                        if script.shown: ScriptRow {
+                            script: script;
+                            index: index;
+                            selected: index == Lua.selected;
+                            renaming: index == Lua.renaming;
+                            clicked => { Lua.select(index); }
+                            menu(x, y) => { root.menu(index, x, y); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FrostedPanel {
+        horizontal-stretch: 1;
+        border-radius: 12px;
+
+        if Lua.selected >= 0: VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Rectangle {
+                    width: 38px;
+                    height: 38px;
+                    border-radius: 10px;
+                    background: Theme.hover;
+                    border-width: 1px;
+                    border-color: Theme.glass-border;
+
+                    Image {
+                        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                        width: 18px;
+                        height: 18px;
+                        source: Icons.lua-script;
+                        colorize: Preferences.icon-hover;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            horizontal-stretch: 0;
+                            text: Lua.scripts[Lua.selected].name;
+                            color: Theme.primary-text;
+                            font-size: 15px;
+                            font-weight: 600;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        if Lua.edited: VerticalLayout {
+                            alignment: center;
+                            Badge {
+                                text: Strings.lua-edited;
+                                tint: Theme.warning;
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Text {
+                        text: Lua.scripts[Lua.selected].size + " · " + Lua.lines + " " + (Lua.lines == 1 ? Strings.lua-line : Strings.lua-lines);
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+                }
+
+                ActionButton {
+                    icon: Icons.shared-edit;
+                    text: Strings.lua-open-editor;
+                    tooltip: Strings.lua-open-editor-tip;
+                    clicked => { Lua.open-external(); }
+                }
+                ActionButton {
+                    icon: Icons.shared-undo;
+                    text: Strings.lua-revert;
+                    tooltip: Strings.lua-revert-tip;
+                    enabled: Lua.edited;
+                    clicked => { Lua.revert(); }
+                }
+                ActionButton {
+                    primary: true;
+                    icon: Icons.shared-save;
+                    text: Strings.lua-save;
+                    tooltip: Strings.lua-save-tip;
+                    enabled: Lua.edited;
+                    clicked => { Lua.save(); }
+                }
+            }
+
+            Editor { vertical-stretch: 1; }
+        }
+    }
+}
+
+export component LuaPage inherits Rectangle {
+    in property <bool> shown;
+    property <length> margin: 16px;
+    property <length> top: 58px;
+    property <int> tab: Navigation.lua-tab;
+    property <bool> enabled: Config.lua-scripting;
+    property <bool> ready: root.enabled && Lua.installed;
+    property <string> game: Games.active >= 0 ? Games.supported[Games.active].name : "";
+
+    property <int> menu-id;
+    property <int> menu-target: -1;
+    property <int> picks: Menu.picks;
+    property <int> answers: Confirm.answers;
+    property <string> docs: "https://docs.ue4ss.com/lua-api.html";
+
+    init => {
+        root.menu-id = Menu.next-owner;
+        Menu.next-owner += 1;
+    }
+
+    changed shown => {
+        if root.shown { Lua.refresh(); }
+    }
+
+    changed picks => {
+        if Menu.picked-owner != root.menu-id { return; }
+        if Menu.picked-index == 0 { Lua.renaming = root.menu-target; }
+        if Menu.picked-index == 1 { Lua.reveal(root.menu-target); }
+        if Menu.picked-index == 2 { Lua.export(root.menu-target); }
+        if Menu.picked-index == 3 {
+            Confirm.ask(30, ConfirmKind.danger, Strings.lua-delete-title, Strings.lua-delete-text, Strings.lua-delete-button);
+        }
+    }
+
+    changed answers => {
+        if Confirm.answer && Confirm.answer-owner == 30 { Lua.delete(root.menu-target); }
+    }
+
+    function open-menu(index: int, x: length, y: length) {
+        root.menu-target = index;
+        Menu.options = [
+            { text: Strings.lua-rename, icon: Icons.shared-edit },
+            { text: Strings.lua-reveal, icon: Icons.shared-folder },
+            { text: Strings.lua-export, icon: Icons.shared-export },
+            { text: Strings.lua-delete, icon: Icons.shared-delete, danger: true },
+        ];
+        Menu.selected = -1;
+        Menu.highlight = -1;
+        Menu.x = round(x / 1phx) * 1phx;
+        Menu.y = round(y / 1phx) * 1phx;
+        Menu.width = 168px;
+        Menu.anchor = 0px;
+        Menu.owner = root.menu-id;
+        Menu.open = true;
+    }
+
+    function open-settings() {
+        Navigation.settings-tab = 6;
+        Navigation.current = Page.settings;
+        Spotlight.target = "settings-lua";
+        Spotlight.pulses += 1;
+    }
+
+    Text {
+        x: root.margin + 4px;
+        y: 16px;
+        height: 34px;
+        text: Strings.nav-lua-scripting;
+        color: Theme.primary-text;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    PillSwitch {
+        x: root.width - root.margin - self.width;
+        y: 16px;
+        visible: root.ready;
+        options: [
+            { text: Strings.lua-tab-scripts },
+            { text: Strings.lua-tab-console },
+            { text: Strings.lua-tab-snippet },
+            { text: Strings.lua-tab-runtime },
+        ];
+        selected: root.tab;
+        selection-changed(index) => { Navigation.lua-tab = index; }
+        opacity: root.shown && root.ready ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    Reveal {
+        y: root.top;
+        height: root.height - root.top * 2;
+        visible: !root.enabled;
+        shown: root.shown && !root.enabled;
+        delay: 60ms;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+
+                Gate {
+                    icon: Icons.settings-security;
+                    title: Strings.lua-off;
+                    hint: Strings.lua-off-hint;
+
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        alignment: center;
+
+                        ActionButton {
+                            primary: true;
+                            icon: Icons.sidebar-settings;
+                            text: Strings.lua-open-settings;
+                            clicked => { root.open-settings(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Reveal {
+        y: root.top;
+        height: root.height - root.top * 2;
+        visible: root.enabled && !Lua.installed;
+        shown: root.shown && root.enabled && !Lua.installed;
+        delay: 60ms;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+
+                Gate {
+                    icon: Icons.sidebar-downloads;
+                    title: Strings.lua-install;
+                    hint: Strings.lua-install-hint;
+
+                    VerticalLayout {
+                        padding-top: 12px;
+
+                        Detail {
+                            label: Strings.lua-game;
+                            value: root.game;
+                        }
+                        if Lua.size != "": Detail {
+                            label: Strings.lua-size;
+                            value: Lua.size;
+                        }
+                        Detail {
+                            label: Strings.lua-location;
+                            value: Lua.location;
+                        }
+                    }
+
+                    if Lua.error != "": Text {
+                        text: Lua.error;
+                        color: Theme.danger;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    if !Lua.installing: HorizontalLayout {
+                        padding-top: 10px;
+                        alignment: center;
+
+                        ActionButton {
+                            primary: true;
+                            icon: Lua.error != "" ? Icons.shared-retry : Icons.sidebar-downloads;
+                            text: Lua.error != "" ? Strings.lua-retry : Strings.lua-install-button;
+                            clicked => { Lua.install(); }
+                        }
+                    }
+
+                    if Lua.installing: VerticalLayout {
+                        padding-top: 14px;
+                        spacing: 6px;
+
+                        ProgressBar {
+                            value: Lua.progress;
+                        }
+                        Text {
+                            text: Lua.extracting ? Strings.lua-extracting
+                                : Lua.received == "" ? Strings.lua-downloading
+                                : Strings.lua-downloading + " · " + Lua.received;
+                            color: Theme.secondary-text;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Reveal {
+        x: root.margin;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: root.height - root.top - root.margin;
+        visible: root.ready && root.tab == 0 && Lua.scripts.length > 0;
+        shown: root.shown && root.ready && root.tab == 0 && Lua.scripts.length > 0;
+        delay: 60ms;
+
+        ScriptsTab {
+            menu(index, x, y) => { root.open-menu(index, x, y); }
+        }
+    }
+
+    Reveal {
+        y: root.top;
+        height: root.height - root.top * 2;
+        visible: root.ready && root.tab == 0 && Lua.scripts.length == 0;
+        shown: root.shown && root.ready && root.tab == 0 && Lua.scripts.length == 0;
+        delay: 60ms;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+
+                Gate {
+                    icon: Icons.sidebar-lua;
+                    title: Strings.lua-empty;
+                    hint: Strings.lua-empty-hint;
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        docs := Text {
+                            text: Strings.lua-docs;
+                            color: docs-touch.has-hover ? Theme.primary-text : Theme.accent-strong;
+                            font-size: 12px;
+                            font-weight: 600;
+
+                            docs-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Sounds.play(); Links.open(root.docs); }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        spacing: 8px;
+                        alignment: center;
+
+                        ActionButton {
+                            primary: true;
+                            icon: Icons.shared-file-add;
+                            text: Strings.lua-new;
+                            clicked => { Lua.create(); }
+                        }
+                        ActionButton {
+                            icon: Icons.shared-import;
+                            text: Strings.lua-import;
+                            clicked => { Lua.import(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

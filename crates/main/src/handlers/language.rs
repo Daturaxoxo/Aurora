@@ -26,7 +26,7 @@ thread_local! {
 
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) -> Timer {
-    let options: Vec<MenuOption> = LANGUAGES.iter().map(|(_, name, _)| MenuOption { text: (*name).into(), details: Default::default() }).collect();
+    let options: Vec<MenuOption> = LANGUAGES.iter().map(|(_, name, _)| MenuOption { text: (*name).into(), ..Default::default() }).collect();
     main_window.global::<Languages>().set_options(ModelRc::new(VecModel::from(options)));
     switch(main_window);
 

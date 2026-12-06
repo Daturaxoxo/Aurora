@@ -1,7 +1,7 @@
 import { Theme } from "../global/theme.slint";
 import { Motion, Typography, Gestures, Hotkey, Shortcuts, Preferences, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
-import { Menu, MenuOption } from "overlays.slint";
+import { Menu, MenuOption, Hint } from "overlays.slint";
 import { Strings } from "../global/translations.slint";
 import { Files, PathKind, ColorText } from "../global/data.slint";
 
@@ -165,7 +165,41 @@ export component ActionButton inherits Rectangle {
     in property <bool> quiet;
     in property <bool> busy;
     in property <bool> enabled: true;
+    in property <bool> wide;
+    in property <string> tooltip;
     callback clicked();
+
+    property <int> tip-id;
+    property <bool> tipping: root.tooltip != "" && touch.has-hover && !touch.pressed;
+
+    init => {
+        root.tip-id = Hint.next-owner;
+        Hint.next-owner += 1;
+    }
+
+    function show-tip() {
+        Hint.text = root.tooltip;
+        Hint.x = round((root.absolute-position.x + root.width / 2) / 1phx) * 1phx;
+        Hint.y = round((root.absolute-position.y + root.height + 6px) / 1phx) * 1phx;
+        Hint.top = round(root.absolute-position.y / 1phx) * 1phx;
+        Hint.owner = root.tip-id;
+        Hint.shown = true;
+        Hint.warm = true;
+    }
+
+    changed tipping => {
+        if root.tipping && Hint.warm {
+            root.show-tip();
+        } else if !root.tipping && Hint.owner == root.tip-id {
+            Hint.shown = false;
+        }
+    }
+
+    Timer {
+        interval: Motion.tooltip-delay;
+        running: root.tipping && !(Hint.shown && Hint.owner == root.tip-id);
+        triggered => { root.show-tip(); }
+    }
 
     property <bool> live: root.enabled && !root.busy;
     property <bool> hovered: touch.has-hover && root.live;
@@ -198,7 +232,9 @@ export component ActionButton inherits Rectangle {
 
     row := HorizontalLayout {
         y: root.held ? 1px : 0px;
+        width: root.wide ? root.width : self.preferred-width;
         height: root.height;
+        alignment: center;
         padding-left: root.text == "" ? 9px : 12px;
         padding-right: root.text == "" ? 9px : 12px;
         spacing: 7px;
@@ -781,10 +817,10 @@ export component TextField inherits Rectangle {
             Image {
                 x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
                 y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
-                width: 12px;
-                height: 12px;
+                width: 14px;
+                height: 14px;
                 source: Icons.close;
-                colorize: clear-touch.has-hover ? Preferences.icon-hover : Preferences.icon-dim;
+                colorize: clear-touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
                 animate colorize { duration: Motion.hover; }
             }
         }

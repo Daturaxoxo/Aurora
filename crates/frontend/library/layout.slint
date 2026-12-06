@@ -786,13 +786,17 @@ export component PersonRow inherits Rectangle {
 export component ToggleRow inherits SettingRow {
     in-out property <bool> value;
     in property <bool> default-value;
+    callback toggled(bool);
 
     clickable: true;
     modified: root.value != root.default-value;
-    clicked => { root.value = !root.value; }
-    reset => { root.value = root.default-value; }
+    clicked => { root.value = !root.value; root.toggled(root.value); }
+    reset => { root.value = root.default-value; root.toggled(root.value); }
 
-    Toggle { checked <=> root.value; }
+    Toggle {
+        checked <=> root.value;
+        toggled(on) => { root.toggled(on); }
+    }
 }
 
 export component CheckRow inherits SettingRow {

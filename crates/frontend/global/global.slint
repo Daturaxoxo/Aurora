@@ -16,6 +16,7 @@ export global Backdrop {
 
 export global Typography {
     in-out property <string> family: families[Preferences.font];
+    in-out property <string> code-family: "Consolas";
     pure callback installed(string) -> bool;
     callback add-font();
     out property <[string]> families: ["Segoe UI", "Segoe UI Variable Text", "Leelawadee UI", "Inter", "Geist", "Noto Sans CJK SC", "Microsoft YaHei", "WenQuanYi Micro Hei"];
@@ -118,6 +119,9 @@ export global Preferences {
     in-out property <bool> confirm-mod-deletion: true;
     in-out property <int> windows-notifications: 0;
     in-out property <float> app-notification-duration: 5;
+    in-out property <int> toast-position: 2;
+    in-out property <int> toast-stacking: 0;
+    in-out property <bool> toast-sound: true;
     in-out property <float> windows-notification-duration: 3;
 
     in-out property <int> theme: 0;

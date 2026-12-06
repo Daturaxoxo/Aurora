@@ -38,6 +38,13 @@ pub fn player_for(weak: Weak<MainWindow>) -> impl Fn() + 'static {
     }
 }
 
+pub fn pop(main_window: &MainWindow) {
+    let volume = main_window.global::<Preferences>().get_button_volume() / 100.0;
+    if volume > 0.0 {
+        let _ = player().send((POP, volume));
+    }
+}
+
 // [PRIVATE]
 fn player() -> &'static Sender<(&'static [u8], f32)> {
     static PLAYER: OnceLock<Sender<(&'static [u8], f32)>> = OnceLock::new();

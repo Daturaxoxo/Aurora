@@ -9,6 +9,9 @@ confirm_close_playing = true
 confirm_mod_deletion = true
 game_toasts = { default = true, per_game = true }
 app_notification_duration = 5
+toast_position = { default = "top-right", options = ["top-left", "top-centre", "top-right", "bottom-left", "bottom-centre", "bottom-right"] }
+toast_stacking = { default = "overlap", options = ["overlap", "list"] }
+toast_sound = true
 windows_notifications = { default = "off", options = ["off", "when-hidden", "always"] }
 windows_notification_duration = 3
 preferred_name = ""
