@@ -48,6 +48,8 @@ pub fn register(main_window: &MainWindow) -> Timer {
 
 pub fn resizable(window: &slint::Window, on: bool) {
     window.with_winit_window(|winit| {
+        #[cfg(windows)]
+        steady_resize(winit);
         if winit.is_resizable() != on {
             winit.set_resizable(on);
         }
@@ -152,4 +154,49 @@ fn remember(main_window: &MainWindow) {
     config::set(&File::State, key::WINDOW_HEIGHT, size.height.round() as i32);
     config::set(&File::State, key::WINDOW_X, position.x);
     config::set(&File::State, key::WINDOW_Y, position.y);
+}
+
+#[cfg(windows)]
+fn steady_resize(winit: &slint::winit_030::winit::window::Window) {
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+    let Ok(handle) = winit.window_handle() else { return };
+    if let RawWindowHandle::Win32(handle) = handle.as_raw() {
+        unsafe { SetWindowSubclass(handle.hwnd.get() as _, Some(resize_proc), 0xA0B0, 0) };
+    }
+}
+
+#[cfg(windows)]
+thread_local! {
+    static SIZING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn resize_proc(hwnd: windows_sys::Win32::Foundation::HWND, msg: u32, wparam: usize, lparam: isize, _: usize, _: usize) -> isize {
+    use windows_sys::Win32::Graphics::Dwm::DwmFlush;
+    use windows_sys::Win32::Graphics::Gdi::{RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow};
+    use windows_sys::Win32::UI::Shell::DefSubclassProc;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsZoomed, NCCALCSIZE_PARAMS, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCCALCSIZE, WM_SIZE, WVR_VALIDRECTS};
+    match msg {
+        WM_ENTERSIZEMOVE => SIZING.set(true),
+        WM_EXITSIZEMOVE => SIZING.set(false),
+        _ => {}
+    }
+    let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    if msg == WM_SIZE && SIZING.get() {
+        unsafe {
+            RedrawWindow(hwnd, std::ptr::null(), std::ptr::null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
+            DwmFlush();
+        }
+        return result;
+    }
+    if msg != WM_NCCALCSIZE || wparam == 0 || result != 0 || unsafe { IsZoomed(hwnd) } != 0 {
+        return result;
+    }
+    let params = unsafe { &mut *(lparam as *mut NCCALCSIZE_PARAMS) };
+    let client = params.rgrc[0];
+    let pixel = windows_sys::Win32::Foundation::RECT { left: client.left, top: client.top, right: client.left + 1, bottom: client.top + 1 };
+    params.rgrc[1] = pixel;
+    params.rgrc[2] = pixel;
+    WVR_VALIDRECTS as isize
 }

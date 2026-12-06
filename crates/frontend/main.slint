@@ -266,7 +266,11 @@ export component MainWindow inherits Window {
                 height: Sizes.topbar-height;
                 background: @linear-gradient(180deg, Theme.background-top 0%, root.chrome-mid 100%);
 
-                WindowMoveArea { }
+                WindowMoveArea {
+                    TouchArea {
+                        double-clicked => { root.maximized = !root.maximized; }
+                    }
+                }
 
                 HorizontalLayout {
                     padding-left: root.mac-left ? 12px : round((Sizes.sidebar-compact-width - 28px) / 2 / 1phx) * 1phx;

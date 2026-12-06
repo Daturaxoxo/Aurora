@@ -79,8 +79,6 @@ pub mod key {
     pub const ROOT_LOADING: &str = "security.root_loading";
     pub const LUA_SCRIPTING: &str = "security.lua_scripting";
     pub const THIRD_PARTY_MODULES: &str = "security.third_party_modules";
-    pub const AURORA_PLUGINS: &str = "security.aurora_plugins";
-    pub const DEVELOPER_TOOLS: &str = "security.developer_tools";
     pub const TELEMETRY: &str = "privacy.telemetry";
     pub const SESSION_INFO: &str = "privacy.session_info";
     pub const CRITICAL_ERRORS: &str = "privacy.critical_errors";

@@ -81,8 +81,6 @@ export global SettingsSearch {
         { id: "settings-root-loading", title: Strings.settings-root-loading, description: Strings.settings-root-loading-hint, tab: 6, section: Strings.settings-engine-security, keywords: "asi security" },
         { id: "settings-lua", title: Strings.settings-lua, description: Strings.settings-lua-hint, tab: 6, section: Strings.settings-engine-security, keywords: "scripts security" },
         { id: "settings-third-party", title: Strings.settings-third-party, description: Strings.settings-third-party-hint, tab: 6, section: Strings.settings-engine-security, keywords: "dll asi security" },
-        { id: "settings-plugins", title: Strings.settings-plugins, description: Strings.settings-plugins-hint, tab: 6, section: Strings.settings-engine-security, keywords: "plugins" },
-        { id: "settings-devtools", title: Strings.settings-devtools, description: Strings.settings-devtools-hint, tab: 6, section: Strings.settings-engine-security, keywords: "debug developer" },
         { id: "hotkey-toggle-window", title: Strings.hotkey-toggle-window, description: "", tab: 4, section: Strings.hotkey-shortcuts, keywords: "keybind shortcut hotkey key" },
         { id: "hotkey-dev-console", title: Strings.hotkey-dev-console, description: "", tab: 4, section: Strings.hotkey-shortcuts, keywords: "keybind shortcut hotkey key" },
         { id: "hotkey-launch-mods", title: Strings.hotkey-launch-mods, description: "", tab: 4, section: Strings.hotkey-shortcuts, keywords: "keybind shortcut hotkey key" },
@@ -419,7 +417,6 @@ export component SettingsPage inherits Rectangle {
     property <int> answers: Confirm.answers;
     property <int> proxy: Config.loader-proxy;
     property <int> last-proxy;
-    property <bool> devtools-ready: Config.aurora-plugins && Config.developer-tools;
     property <[string]> hotkey-titles: [
         Strings.hotkey-toggle-window,
         Strings.hotkey-dev-console,
@@ -1121,7 +1118,7 @@ export component SettingsPage inherits Rectangle {
                             { text: Strings.settings-sound-key },
                         ];
                         value <=> Preferences.button-sound;
-                        default-value: 0;
+                        default-value: 5;
                     }
                     SliderRow {
                         nested: true;
@@ -1313,8 +1310,6 @@ export component SettingsPage inherits Rectangle {
                     for title[index] in root.hotkey-titles: SettingRow {
                         divider: index != 0;
                         title: title;
-                        enabled: index < 4 || root.devtools-ready;
-                        description: index >= 4 && !root.devtools-ready ? Strings.hotkey-needs-devtools : "";
                         modified: !root.equal(Shortcuts.bindings[index], Shortcuts.defaults[index]);
                         reset => { Shortcuts.bindings[index] = Shortcuts.defaults[index]; }
 
@@ -1483,22 +1478,6 @@ export component SettingsPage inherits Rectangle {
                         info-kind: InfoKind.danger;
                         info-shown: Config.third-party-modules;
                         info: [{ text: Strings.settings-security-warning }];
-                    }
-                    ToggleRow {
-                        search-id: "settings-plugins";
-                        title: Strings.settings-plugins;
-                        description: Strings.settings-plugins-hint;
-                        value <=> Config.aurora-plugins;
-                        default-value: true;
-                    }
-                    CheckRow {
-                        nested: true;
-                        shown: Config.aurora-plugins;
-                        search-id: "settings-devtools";
-                        title: Strings.settings-devtools;
-                        description: Strings.settings-devtools-hint;
-                        value <=> Config.developer-tools;
-                        default-value: false;
                     }
                 }
             }

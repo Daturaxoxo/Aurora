@@ -207,8 +207,6 @@ fn fields() -> Vec<Field> {
             ROOT_LOADING => root_loading,
             LUA_SCRIPTING => lua_scripting,
             THIRD_PARTY_MODULES => third_party_modules,
-            AURORA_PLUGINS => aurora_plugins,
-            DEVELOPER_TOOLS => developer_tools,
 
             TELEMETRY => telemetry,
             SESSION_INFO => session_info,

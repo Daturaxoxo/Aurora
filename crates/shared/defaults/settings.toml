@@ -56,7 +56,7 @@ banner_clock = true
 home_layout = "spacious"
 animations = true
 animation_speed = 1
-button_sound = { default = "off", options = ["off", "tap", "click", "pop", "glass", "wood", "key"] }
+button_sound = { default = "wood", options = ["off", "tap", "click", "pop", "glass", "wood", "key"] }
 button_volume = 50
 
 [engine]
@@ -81,8 +81,6 @@ split_connection = false
 root_loading = { default = false, per_game = true }
 lua_scripting = { default = false, per_game = true }
 third_party_modules = { default = false, per_game = true }
-aurora_plugins = { default = true, per_game = true }
-developer_tools = { default = false, per_game = true }
 
 [privacy]
 telemetry = true
