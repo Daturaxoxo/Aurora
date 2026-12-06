@@ -1,0 +1,71 @@
+import { Typography } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+
+export global ModelViewer {
+    callback open();
+}
+
+export component ModelViewerWindow inherits Window {
+    in property <image> frame;
+    in property <string> status;
+    callback rotate(length, length);
+    callback zoom(length);
+    callback pan(float, float);
+
+    title: Strings.viewer-window-title;
+    icon: Icons.logo;
+    preferred-width: 900px;
+    preferred-height: 900px;
+    min-width: 320px;
+    min-height: 320px;
+    default-font-family: Typography.family;
+    background: #17171c;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.frame;
+        image-fit: fill;
+    }
+
+    TouchArea {
+        property <length> last-x;
+        property <length> last-y;
+        property <bool> panning;
+
+        mouse-cursor: self.pressed || self.panning ? grabbing : grab;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                self.last-x = self.mouse-x;
+                self.last-y = self.mouse-y;
+                self.panning = event.button == PointerEventButton.right;
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                self.panning = false;
+            }
+        }
+        scroll-event(event) => {
+            root.zoom(event.delta-y);
+            accept
+        }
+        moved => {
+            if self.panning {
+                root.pan((self.mouse-x - self.last-x) / self.height, (self.mouse-y - self.last-y) / self.height);
+            } else {
+                root.rotate(self.mouse-x - self.last-x, self.mouse-y - self.last-y);
+            }
+            self.last-x = self.mouse-x;
+            self.last-y = self.mouse-y;
+        }
+    }
+
+    if root.status != "": Text {
+        width: parent.width - 40px;
+        text: root.status;
+        color: #d0d0d8;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}

@@ -5,18 +5,30 @@ edition = "2024"
 default-run = "aurora"
 
 [dependencies]
+backend = { path = "../backend/" }
+shared = { path = "../shared/" }
+ui = { path = "../ui/" }
+model-viewer = { path = "../model-viewer/" }
+
 slint = { workspace = true }
 open = { workspace = true }
 rfd = { workspace = true }
 jiff = { workspace = true }
 log = { workspace = true }
+anyhow = { workspace = true }
+
 arboard = "3.7"
-shared = { path = "../shared/" }
-ui = { path = "../ui/" }
 pastey = "0.2.3"
+<<<<<<< HEAD
 ureq = "3.5"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 rodio = { version = "0.23.0", default-features = false, features = ["wav", "playback"] }
+=======
+rodio = { version = "0.23.0", default-features = false, features = [
+    "wav",
+    "playback",
+] }
+>>>>>>> fc69bbba8bdb8e87e746a17455a3dd4e61b9c078
 
 [build-dependencies]
 toml = "1.2.3"

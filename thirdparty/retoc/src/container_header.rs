@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::Seek;
@@ -47,22 +47,22 @@ impl FIoContainerHeader {
     ) -> Result<Self> {
         let signature: u32 = s.de()?;
         let version: EIoContainerHeaderVersion;
-        let container_id;
+        
         // if first 4 bytes are not MAGIC then header version must be Initial or earlier
         // if version override >= Initial, then first 4 bytes must be MAGIC, and version must be known
-        if version_override.is_some_and(|v| v <= EIoContainerHeaderVersion::Initial)
+        let container_id = if version_override.is_some_and(|v| v <= EIoContainerHeaderVersion::Initial)
             || signature != Self::MAGIC
         {
             version = version_override.unwrap_or(EIoContainerHeaderVersion::Initial);
             let mut id = [0; 8];
             id[0..4].copy_from_slice(&signature.to_le_bytes());
             id[4..8].copy_from_slice(&s.de::<[u8; 4]>()?);
-            container_id = FIoContainerId(u64::from_le_bytes(id));
+            FIoContainerId(u64::from_le_bytes(id))
         } else {
             version = s.de()?;
             version_override.inspect(|v| assert_eq!(*v, version));
-            container_id = s.de()?;
-        }
+            s.de()?
+        };
 
         if version < EIoContainerHeaderVersion::OptionalSegmentPackages {
             let _package_count: u32 = s.de()?;
@@ -149,7 +149,7 @@ impl FIoContainerHeader {
         s.ser(&self.container_id)?;
 
         if self.version < EIoContainerHeaderVersion::OptionalSegmentPackages {
-            s.ser(&(self.packages.0.len() as u32))?;
+            s.ser(&(self.packages.len() as u32))?;
         }
 
         if self.version <= EIoContainerHeaderVersion::Initial {
@@ -228,7 +228,7 @@ impl FIoContainerHeader {
     }
 
     pub fn add_package(&mut self, package_id: FPackageId, store_entry: StoreEntry) {
-        self.packages.0.insert(package_id, store_entry);
+        self.packages.insert(package_id, store_entry);
     }
 
     pub fn add_localized_package(
@@ -309,10 +309,8 @@ impl FIoContainerHeader {
     pub fn get_store_entry(&self, package_id: FPackageId) -> Option<StoreEntry> {
         self.packages.get(package_id)
     }
-    pub fn package_ids(
-        &self,
-    ) -> std::iter::Copied<std::collections::btree_map::Keys<'_, FPackageId, StoreEntry>> {
-        self.packages.0.keys().copied()
+    pub fn package_ids(&self) -> impl Iterator<Item = FPackageId> + Send + '_ {
+        self.packages.ids()
     }
 }
 
@@ -478,85 +476,144 @@ pub struct StoreEntry {
     pub shader_map_hashes: Vec<FSHAHash>,
 }
 
-#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
-struct StoreEntries(BTreeMap<FPackageId, StoreEntry>);
+fn store_entry_layout(version: EIoContainerHeaderVersion) -> (usize, usize) {
+    match version {
+        EIoContainerHeaderVersion::PreInitial => (8, 16),
+        EIoContainerHeaderVersion::Initial => (24, 32),
+        EIoContainerHeaderVersion::LocalizedPackages => (8, 24),
+        EIoContainerHeaderVersion::OptionalSegmentPackages => (8, 24),
+        EIoContainerHeaderVersion::NoExportInfo => (0, 16),
+        EIoContainerHeaderVersion::SoftPackageReferences => (0, 16),
+        EIoContainerHeaderVersion::SoftPackageReferencesOffset => (0, 16),
+    }
+}
+
+#[derive(Debug)]
+struct RawStoreEntries {
+    version: EIoContainerHeaderVersion,
+    ids: Vec<FPackageId>,
+    sorted: Vec<u32>,
+    buffer: Vec<u8>,
+}
+impl RawStoreEntries {
+    fn decode(&self, index: usize) -> Result<StoreEntry> {
+        let (member_offset, entry_size) = store_entry_layout(self.version);
+        let offset = index * entry_size;
+        let mut cur = Cursor::new(self.buffer.as_slice());
+        cur.seek(SeekFrom::Start(offset as u64))?;
+        let entry = FFilePackageStoreEntry::deserialize(&mut cur, self.version)?;
+        let mut new = StoreEntry {
+            export_bundles_size: entry.export_bundles_size,
+            load_order: entry.load_order,
+            export_count: entry.export_count,
+            export_bundle_count: entry.export_bundle_count,
+            ..Default::default()
+        };
+        let num = entry.imported_packages.array_num as usize;
+        if num != 0 {
+            let at = offset + member_offset + entry.imported_packages.offset_to_data_from_this as usize;
+            cur.seek(SeekFrom::Start(at as u64))?;
+            new.imported_packages = cur.de_ctx(num)?;
+        }
+        if self.version > EIoContainerHeaderVersion::Initial {
+            let num = entry.shader_map_hashes.array_num as usize;
+            if num != 0 {
+                let at = offset + member_offset + entry.shader_map_hashes.offset_to_data_from_this as usize + 8;
+                cur.seek(SeekFrom::Start(at as u64))?;
+                new.shader_map_hashes = cur.de_ctx(num)?;
+            }
+        }
+        Ok(new)
+    }
+    fn find(&self, package_id: FPackageId) -> Option<usize> {
+        self.sorted
+            .binary_search_by(|&i| self.ids[i as usize].cmp(&package_id))
+            .ok()
+            .map(|pos| self.sorted[pos] as usize)
+    }
+}
+
+#[derive(Debug, Default)]
+struct StoreEntries {
+    decoded: BTreeMap<FPackageId, StoreEntry>,
+    raw: Option<RawStoreEntries>,
+}
+impl PartialEq for StoreEntries {
+    fn eq(&self, other: &Self) -> bool {
+        self.all() == other.all()
+    }
+}
+impl Serialize for StoreEntries {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.all().serialize(serializer)
+    }
+}
+impl<'de> Deserialize<'de> for StoreEntries {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        Ok(Self {
+            decoded: BTreeMap::deserialize(deserializer)?,
+            raw: None,
+        })
+    }
+}
 impl StoreEntries {
+    fn len(&self) -> usize {
+        self.decoded.len() + self.raw.as_ref().map_or(0, |r| r.ids.len())
+    }
     fn get(&self, package_id: FPackageId) -> Option<StoreEntry> {
-        self.0.get(&package_id).cloned()
+        if let Some(entry) = self.decoded.get(&package_id) {
+            return Some(entry.clone());
+        }
+        let raw = self.raw.as_ref()?;
+        raw.decode(raw.find(package_id)?).ok()
+    }
+    fn ids(&self) -> impl Iterator<Item = FPackageId> + Send + '_ {
+        self.decoded
+            .keys()
+            .copied()
+            .chain(self.raw.iter().flat_map(|r| r.ids.iter().copied()))
+    }
+    fn all(&self) -> BTreeMap<FPackageId, StoreEntry> {
+        let mut all = self.decoded.clone();
+        if let Some(raw) = &self.raw {
+            for (i, &id) in raw.ids.iter().enumerate() {
+                if let Ok(entry) = raw.decode(i) {
+                    all.entry(id).or_insert(entry);
+                }
+            }
+        }
+        all
+    }
+    fn insert(&mut self, package_id: FPackageId, entry: StoreEntry) {
+        if self.raw.is_some() {
+            self.decoded = self.all();
+            self.raw = None;
+        }
+        self.decoded.insert(package_id, entry);
     }
     fn deserialize<S: Read>(s: &mut S, version: EIoContainerHeaderVersion) -> Result<Self> {
-        let package_ids: Vec<FPackageId> = s.de()?;
-
+        let ids: Vec<FPackageId> = s.de()?;
         let buffer: Vec<u8> = s.de()?;
-        let mut cur = Cursor::new(buffer);
-        //let mut cur = ser_hex::TraceStream::new("trace_store.json", &mut cur);
-
-        let (member_offset, entry_size) = match version {
-            EIoContainerHeaderVersion::PreInitial => (8, 16),
-            EIoContainerHeaderVersion::Initial => (24, 32),
-            EIoContainerHeaderVersion::LocalizedPackages => (8, 24),
-            EIoContainerHeaderVersion::OptionalSegmentPackages => (8, 24),
-            EIoContainerHeaderVersion::NoExportInfo => (0, 16),
-            EIoContainerHeaderVersion::SoftPackageReferences => (0, 16),
-            EIoContainerHeaderVersion::SoftPackageReferencesOffset => (0, 16),
-        };
-
-        let entries = read_array(package_ids.len(), &mut cur, |s| {
-            FFilePackageStoreEntry::deserialize(s, version)
-        })?;
-
-        let entries = entries
-            .into_iter()
-            .enumerate()
-            .map(|(i, entry)| -> Result<StoreEntry> {
-                let offset = i * entry_size; // sizeof(FFilePackageStoreEntry)
-
-                let mut new = StoreEntry {
-                    export_bundles_size: entry.export_bundles_size,
-                    load_order: entry.load_order,
-
-                    export_count: entry.export_count,
-                    export_bundle_count: entry.export_bundle_count,
-
-                    ..Default::default()
-                };
-
-                let num = entry.imported_packages.array_num as usize;
-                new.imported_packages = if num != 0 {
-                    let offset = offset
-                        + member_offset
-                        + entry.imported_packages.offset_to_data_from_this as usize; // offset_of(FFilePackageStoreEntry::imported_packages)
-                    cur.seek(SeekFrom::Start(offset as u64))?;
-                    cur.de_ctx(num)?
-                } else {
-                    vec![]
-                };
-
-                if version > EIoContainerHeaderVersion::Initial {
-                    let num = entry.shader_map_hashes.array_num as usize;
-                    new.shader_map_hashes = if num != 0 {
-                        let offset = offset
-                            + member_offset
-                            + entry.shader_map_hashes.offset_to_data_from_this as usize
-                            + 8; // offset_of(FFilePackageStoreEntry::shader_map_hashes)
-                        cur.seek(SeekFrom::Start(offset as u64))?;
-                        cur.de_ctx(num)?
-                    } else {
-                        vec![]
-                    };
-                }
-
-                Ok(new)
-            })
-            .collect::<Result<Vec<_>>>()?;
-
-        Ok(Self(BTreeMap::from_iter(
-            package_ids.into_iter().zip(entries.into_iter()),
-        )))
+        let (_, entry_size) = store_entry_layout(version);
+        if ids.len().saturating_mul(entry_size) > buffer.len() {
+            bail!("package store entries are truncated");
+        }
+        let mut sorted: Vec<u32> = (0..ids.len() as u32).collect();
+        sorted.sort_by_key(|&i| ids[i as usize]);
+        Ok(Self {
+            decoded: BTreeMap::new(),
+            raw: Some(RawStoreEntries {
+                version,
+                ids,
+                sorted,
+                buffer,
+            }),
+        })
     }
     fn serialize<S: Write>(&self, s: &mut S, version: EIoContainerHeaderVersion) -> Result<()> {
-        s.ser(&(self.0.len() as u32))?;
-        for package_id in self.0.keys() {
+        let all = self.all();
+        s.ser(&(all.len() as u32))?;
+        for package_id in all.keys() {
             s.ser(package_id)?;
         }
 
@@ -574,9 +631,9 @@ impl StoreEntries {
         };
 
         // calculate end of entries to start writing arrays
-        let mut array_offset = self.0.len() * entry_size;
+        let mut array_offset = all.len() * entry_size;
 
-        for entry in self.0.values() {
+        for entry in all.values() {
             let mut ser_entry = FFilePackageStoreEntry {
                 export_bundles_size: entry.export_bundles_size,
                 load_order: entry.load_order,

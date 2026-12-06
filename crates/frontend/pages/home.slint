@@ -4,7 +4,8 @@ import { Icons } from "../global/icons.slint";
 import { Strings, Greeting } from "../global/translations.slint";
 import { Changelog, Links, Release, ChangeKind, Session, Activity, Games, Game } from "../global/data.slint";
 import { Navigation, Page } from "../global/navigation.slint";
-import { PillSwitch } from "../library/controls.slint";
+import { PillSwitch, ActionButton } from "../library/controls.slint";
+import { ModelViewer } from "viewer.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { Tooltip } from "../library/overlays.slint";
 import { Gestures } from "../global/global.slint";
@@ -874,6 +875,18 @@ export component HomePage inherits Rectangle {
         }
         opacity: root.shown ? 1 : 0;
         animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    ActionButton {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        text: Strings.viewer-open;
+        primary: true;
+        enabled: root.spacious-shown;
+        opacity: root.spacious-shown ? 1 : 0;
+        visible: root.spacious || self.opacity > 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+        clicked => { ModelViewer.open(); }
     }
 
     changelog := ChangelogBox {

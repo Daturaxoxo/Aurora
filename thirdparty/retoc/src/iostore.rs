@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use fs_err as fs;
 
 use crate::{
-    Config, EIoChunkType, EIoStoreTocVersion, FIoChunkHash, FIoChunkId, FPackageId, Toc,
+    Config, EIoChunkType, EIoStoreTocVersion, FIoChunkId, FPackageId, Toc,
     chunk_id::FIoChunkIdRaw,
     container_header::{EIoContainerHeaderVersion, FIoContainerHeader, StoreEntry},
     file_pool::FilePool,
@@ -47,12 +47,11 @@ where
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let next = self.inner.next();
-            if let Some(next) = next {
+            {
+                let next = next?;
                 if self.encountered.insert(next) {
                     return Some(next);
                 }
-            } else {
-                return None;
             }
         }
     }
@@ -142,12 +141,6 @@ impl ChunkInfo<'_> {
     }
     pub fn path(&self) -> Option<String> {
         self.container.chunk_path(self.id)
-    }
-    fn toc_index(&self) -> u32 {
-        *self.container.toc.chunk_id_map.get(&self.id).unwrap()
-    }
-    pub fn hash(&self) -> &FIoChunkHash {
-        &self.container.toc.chunk_metas[self.toc_index() as usize].chunk_hash
     }
     pub fn read(&self) -> Result<Vec<u8>> {
         self.container.read(self.id)
@@ -434,7 +427,7 @@ impl IoStoreTrait for IoStoreContainer {
     }
     fn read(&self, chunk_id: FIoChunkId) -> Result<Vec<u8>> {
         let chunk_id = chunk_id.with_version(self.toc.version);
-        let index = *self.toc.chunk_id_map.get(&chunk_id).with_context(|| {
+        let index = self.toc.chunk_index(chunk_id).with_context(|| {
             format!("container {:?} does not contain {:?}", self.name, chunk_id)
         })?;
         let mut file_lock = self.cas.acquire()?;
@@ -443,15 +436,13 @@ impl IoStoreTrait for IoStoreContainer {
             .with_context(|| format!("Failed to read chunk {chunk_id:?}"))
     }
     fn read_raw(&self, chunk_id_raw: FIoChunkIdRaw) -> Result<Vec<u8>> {
-        self.read(FIoChunkId::from_raw(chunk_id_raw, self.toc.version))
+        self.read(FIoChunkId::from_raw(chunk_id_raw, self.toc.version)?)
     }
     fn has_chunk_id(&self, chunk_id: FIoChunkId) -> bool {
-        self.toc
-            .chunk_id_map
-            .contains_key(&chunk_id.with_version(self.toc.version))
+        self.toc.chunk_index(chunk_id).is_some()
     }
     fn has_chunk_id_raw(&self, chunk_id_raw: FIoChunkIdRaw) -> bool {
-        self.has_chunk_id(FIoChunkId::from_raw(chunk_id_raw, self.toc.version))
+        FIoChunkId::from_raw(chunk_id_raw, self.toc.version).is_ok_and(|id| self.has_chunk_id(id))
     }
     fn chunks(&self) -> Box<dyn Iterator<Item = ChunkInfo<'_>> + Send + '_> {
         // chunks should already be unique in individual containers

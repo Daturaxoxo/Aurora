@@ -41,3 +41,4 @@ CNAuroraTF.asi
 /target-appimage
 /Aurora-x86_64.AppImage
 __pycache__/
+/test/aes.key

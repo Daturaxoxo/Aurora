@@ -347,22 +347,17 @@ fn write_compression_methods<S: Write>(s: &mut S, toc: &Toc) -> Result<()> {
     Ok(())
 }
 
-fn read_chunk_block_signatures<R: Read>(
-    stream: &mut R,
-    header: &FIoStoreTocHeader,
-) -> Result<Option<TocSignatures>> {
-    let is_signed = header.container_flags.contains(EIoContainerFlags::Signed);
-    Ok(if is_signed {
-        let size = stream.de::<u32>()? as usize;
-        Some(TocSignatures {
-            toc_signature: stream.de_ctx(size)?,
-            block_signature: stream.de_ctx(size)?,
-            chunk_block_signatures: stream
-                .de_ctx(header.toc_compressed_block_entry_count as usize)?,
-        })
-    } else {
-        None
-    })
+fn skip_chunk_block_signatures<R: Read>(stream: &mut R, header: &FIoStoreTocHeader) -> Result<()> {
+    if !header.container_flags.contains(EIoContainerFlags::Signed) {
+        return Ok(());
+    }
+    let size = stream.de::<u32>()? as u64;
+    let total = size * 2 + header.toc_compressed_block_entry_count as u64 * std::mem::size_of::<FSHAHash>() as u64;
+    let skipped = std::io::copy(&mut stream.by_ref().take(total), &mut std::io::sink())?;
+    if skipped != total {
+        bail!("TOC ended inside its chunk block signatures");
+    }
+    Ok(())
 }
 
 fn read_directory_index<R: Read>(
@@ -390,22 +385,6 @@ fn read_directory_index<R: Read>(
     Ok(buf)
 }
 
-fn read_meta<S: Read>(s: &mut S, header: &FIoStoreTocHeader) -> Result<Vec<FIoStoreTocEntryMeta>> {
-    read_array(header.toc_entry_count as usize, s, |s| {
-        let mut chunk_hash;
-        let flags;
-        if header.version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash {
-            chunk_hash = FIoChunkHash([0; 32]);
-            s.read_exact(&mut chunk_hash.0[0..20])?;
-            flags = s.de()?;
-            s.read_exact(&mut [0; 3])?;
-        } else {
-            chunk_hash = s.de()?;
-            flags = s.de()?;
-        }
-        Ok(FIoStoreTocEntryMeta { chunk_hash, flags })
-    })
-}
 fn write_meta<S: Write>(s: &mut S, toc: &Toc) -> Result<()> {
     for meta in &toc.chunk_metas {
         if toc.version >= EIoStoreTocVersion::ReplaceIoChunkHashWithIoHash {
@@ -498,10 +477,8 @@ pub struct Toc {
 
     // transient indexes
     directory_index: FIoDirectoryIndexResource,
-    pub file_map: HashMap<String, u32>,
-    file_map_lower: HashMap<String, u32>,
-    file_map_rev: HashMap<u32, String>,
-    chunk_id_map: HashMap<FIoChunkId, u32>,
+    file_index: FileReverseIndex,
+    chunk_order: Vec<u32>,
 }
 #[allow(unused)]
 pub struct TocSignatures {
@@ -525,35 +502,19 @@ impl ReadableCtx<Arc<Config>> for Toc {
         let compression_blocks = read_compression_blocks(stream, &header)?;
         let compression_methods = read_compression_methods(stream, &header)?;
 
-        let signatures = read_chunk_block_signatures(stream, &header)?;
+        skip_chunk_block_signatures(stream, &header)?;
+        let signatures = None;
         let directory_index = read_directory_index(stream, &header, &config)?;
-        let chunk_metas = read_meta(stream, &header)?;
+        let chunk_metas = Vec::new();
 
-        // build indexes
-        let mut chunk_id_to_index: HashMap<FIoChunkId, u32> = Default::default();
-        for (chunk_index, &chunk_id) in chunk_ids.iter().enumerate() {
-            chunk_id_to_index.insert(chunk_id, chunk_index as u32);
-        }
-
-        let mut file_map: HashMap<String, u32> = Default::default();
-        let mut file_map_lower: HashMap<String, u32> = Default::default();
-        let mut file_map_rev: HashMap<u32, String> = Default::default();
         let directory_index = if !directory_index.is_empty() {
             FIoDirectoryIndexResource::de(&mut Cursor::new(directory_index))?
         } else {
             FIoDirectoryIndexResource::default()
         };
-        directory_index.iter_root(|user_data, path| {
-            let path = path.join("/");
-            file_map_lower.insert(path.to_ascii_lowercase(), user_data);
-            file_map.insert(path.clone(), user_data);
-            file_map_rev.insert(user_data, path);
-        });
-        let chunk_id_map = chunk_ids
-            .iter()
-            .enumerate()
-            .map(|(i, &chunk_id)| (chunk_id, i as u32))
-            .collect();
+        let file_index = directory_index.reverse_index(chunk_ids.len());
+        let mut chunk_order: Vec<u32> = (0..chunk_ids.len() as u32).collect();
+        chunk_order.sort_unstable_by_key(|&i| chunk_ids[i as usize]);
 
         Ok(Toc {
             config,
@@ -576,10 +537,8 @@ impl ReadableCtx<Arc<Config>> for Toc {
             container_flags: header.container_flags,
 
             directory_index,
-            file_map,
-            file_map_lower,
-            file_map_rev,
-            chunk_id_map,
+            file_index,
+            chunk_order,
         })
     }
 }
@@ -643,72 +602,21 @@ impl Toc {
         Self::default()
     }
     /// get absolute path (including mount point) for given chunk ID if has one
+    pub fn chunk_index(&self, chunk_id: FIoChunkId) -> Option<u32> {
+        let chunk_id = chunk_id.with_version(self.version);
+        self.chunk_order
+            .binary_search_by(|&i| self.chunks[i as usize].cmp(&chunk_id))
+            .ok()
+            .map(|pos| self.chunk_order[pos])
+    }
     pub fn file_name(&self, chunk_id: FIoChunkId) -> Option<String> {
-        self.chunk_id_map
-            .get(&chunk_id.with_version(self.version))
-            .and_then(|index| self.file_map_rev.get(index))
+        self.chunk_index(chunk_id)
+            .and_then(|index| self.directory_index.path_of(&self.file_index, index))
             .map(|path| {
                 UEPath::new(&self.directory_index.mount_point)
                     .join(path)
                     .to_string()
             })
-    }
-    #[allow(unused)]
-    pub fn get_chunk_info(&self, file_name: &str) -> FIoStoreTocChunkInfo {
-        let toc_entry_index = self.file_map[file_name] as usize;
-        let meta = &self.chunk_metas[toc_entry_index];
-        let offset_and_length = &self.chunk_offset_lengths[toc_entry_index];
-
-        let mut hash = FIoChunkHash([0; 32]);
-        // copy only first 20 bytes for some reason
-        hash.0[..20].copy_from_slice(&meta.chunk_hash.0[..20]);
-
-        let offset = offset_and_length.get_offset();
-        let size = offset_and_length.get_length();
-
-        let compression_block_size = self.compression_block_size;
-        let first_block_index = (offset / compression_block_size as u64) as usize;
-        let last_block_index = ((align_u64(offset + size, compression_block_size as u64) - 1)
-            / compression_block_size as u64) as usize;
-
-        let num_compressed_blocks = (1 + last_block_index - first_block_index) as u32;
-        let offset_on_disk = self.compression_blocks[first_block_index].get_offset();
-        let mut compressed_size = 0;
-        let mut partition_index = -1;
-
-        for block_index in first_block_index..=last_block_index {
-            let compression_block = &self.compression_blocks[block_index];
-            compressed_size += compression_block.get_compressed_size() as u64;
-            if partition_index < 0 {
-                partition_index = (compression_block.get_offset() / self.partition_size) as i32;
-            }
-        }
-
-        let id = self.chunks[toc_entry_index];
-
-        FIoStoreTocChunkInfo {
-            id,
-            file_name: file_name.to_string(),
-            hash,
-            offset: offset_and_length.get_offset(),
-            offset_on_disk,
-            size: offset_and_length.get_length(),
-            compressed_size,
-            num_compressed_blocks,
-            partition_index,
-            chunk_type: id.get_chunk_type(),
-            has_valid_file_name: false,
-            force_uncompressed: /* isContainerCompressed && */ !meta.flags.contains(FIoStoreTocEntryMetaFlags::Compressed),
-            is_memory_mapped: meta.flags.contains(FIoStoreTocEntryMetaFlags::MemoryMapped),
-            is_compressed: meta.flags.contains(FIoStoreTocEntryMetaFlags::Compressed),
-        }
-    }
-    #[allow(unused)]
-    fn get_chunk_id_entry_index(&self, chunk_id: FIoChunkId) -> Result<u32> {
-        self.chunk_id_map
-            .get(&chunk_id)
-            .copied()
-            .with_context(|| "container does not contain entry for {chunk_id}")
     }
     pub fn read<C: Read + Seek>(
         &self,
@@ -822,7 +730,7 @@ impl Display for FPackageId {
     }
 }
 impl FPackageId {
-    fn from_name(name: &str) -> Self {
+    pub fn from_name(name: &str) -> Self {
         Self(lower_utf16_cityhash(name))
     }
 }
@@ -944,7 +852,7 @@ mod chunk_id {
     impl ReadableCtx<EIoStoreTocVersion> for FIoChunkId {
         fn de<S: Read>(s: &mut S, version: EIoStoreTocVersion) -> Result<Self> {
             let raw: FIoChunkIdRaw = s.de()?;
-            Ok(Self::from_raw(raw, version))
+            Self::from_raw(raw, version)
         }
     }
     impl Writeable for FIoChunkId {
@@ -953,13 +861,13 @@ mod chunk_id {
         }
     }
     impl FIoChunkId {
-        pub fn from_raw(raw: FIoChunkIdRaw, version: EIoStoreTocVersion) -> Self {
+        pub fn from_raw(raw: FIoChunkIdRaw, version: EIoStoreTocVersion) -> Result<Self> {
             let mut id: [u8; 12] = raw.id;
             let is_new = version > EIoStoreTocVersion::PerfectHash;
-            id[11] = EIoChunkType::new(id[11], is_new) as u8;
+            id[11] = EIoChunkType::new(id[11], is_new)? as u8;
             id[11] |= (is_new as u8) << 7; // set bit to is_new
             id[11] |= 1 << 6; // set bit to indicate has version
-            Self { id }
+            Ok(Self { id })
         }
         pub fn with_version(self, version: EIoStoreTocVersion) -> Self {
             let mut id: [u8; 12] = self.id;
@@ -1387,9 +1295,9 @@ pub enum EIoChunkType {
     LoaderGlobalNameHashes,
 }
 impl EIoChunkType {
-    pub fn new(value: u8, is_new: bool) -> Self {
+    pub fn new(value: u8, is_new: bool) -> Result<Self> {
         use EIoChunkType::*;
-        if is_new {
+        Ok(if is_new {
             match value {
                 0 => Invalid,
                 1 => ExportBundleData,
@@ -1405,7 +1313,7 @@ impl EIoChunkType {
                 11 => DerivedData,
                 12 => EditorDerivedData,
                 13 => PackageResource,
-                _ => panic!("invalid chunk type for version >= UE5: {value}"),
+                _ => bail!("invalid chunk type for version >= UE5: {value}"),
             }
         } else {
             match value {
@@ -1422,9 +1330,9 @@ impl EIoChunkType {
                 10 => ContainerHeader,
                 11 => ShaderCodeLibrary,
                 12 => ShaderCode,
-                _ => panic!("invalid chunk type for version < UE5: {value}"),
+                _ => bail!("invalid chunk type for version < UE5: {value}"),
             }
-        }
+        })
     }
     pub fn value(self, is_new: bool) -> u8 {
         use EIoChunkType::*;
@@ -1477,11 +1385,66 @@ mod directory_index {
     use super::*;
 
     #[derive(Debug, Default)]
+    pub struct FileReverseIndex {
+        files: Vec<(u32, u32)>,
+        dir_parents: Vec<u32>,
+    }
+
+    #[derive(Debug, Default)]
     pub struct FIoDirectoryIndexResource {
         pub(crate) mount_point: UEPathBuf,
         directory_entries: Vec<FIoDirectoryIndexEntry>,
         file_entries: Vec<FIoFileIndexEntry>,
-        string_table: Vec<String>,
+        string_table: StringTable,
+    }
+    #[derive(Debug, Default, Clone)]
+    struct StringTable {
+        data: String,
+        ends: Vec<u32>,
+    }
+    impl StringTable {
+        fn get(&self, index: usize) -> Option<&str> {
+            let end = *self.ends.get(index)? as usize;
+            let start = index.checked_sub(1).map_or(0, |i| self.ends[i] as usize);
+            self.data.get(start..end)
+        }
+        fn iter(&self) -> impl Iterator<Item = &str> {
+            (0..self.ends.len()).filter_map(|i| self.get(i))
+        }
+        fn push(&mut self, name: &str) -> usize {
+            self.data.push_str(name);
+            self.ends.push(self.data.len() as u32);
+            self.ends.len() - 1
+        }
+    }
+    impl std::ops::Index<usize> for StringTable {
+        type Output = str;
+        fn index(&self, index: usize) -> &str {
+            self.get(index).expect("string table index out of range")
+        }
+    }
+    impl Readable for StringTable {
+        fn de<S: Read>(s: &mut S) -> Result<Self> {
+            let count = s.de::<u32>()? as usize;
+            let mut table = Self {
+                data: String::new(),
+                ends: Vec::with_capacity(count),
+            };
+            for _ in 0..count {
+                table.push(&s.de::<String>()?);
+            }
+            table.data.shrink_to_fit();
+            Ok(table)
+        }
+    }
+    impl Writeable for StringTable {
+        fn ser<S: Write>(&self, s: &mut S) -> Result<()> {
+            s.ser(&(self.ends.len() as u32))?;
+            for name in self.iter() {
+                s.ser(&name)?;
+            }
+            Ok(())
+        }
     }
     impl Readable for FIoDirectoryIndexResource {
         fn de<S: Read>(s: &mut S) -> Result<Self> {
@@ -1505,46 +1468,49 @@ mod directory_index {
         }
     }
     impl FIoDirectoryIndexResource {
-        pub fn iter_root<F>(&self, mut visitor: F)
-        where
-            F: FnMut(u32, &[&str]),
-        {
-            if !self.directory_entries.is_empty() {
-                self.iter(IdDir(0), &mut vec![], &mut visitor)
+        pub fn reverse_index(&self, chunk_count: usize) -> FileReverseIndex {
+            let mut index = FileReverseIndex {
+                files: vec![(u32::MAX, u32::MAX); chunk_count],
+                dir_parents: vec![u32::MAX; self.directory_entries.len()],
+            };
+            if self.directory_entries.is_empty() {
+                return index;
             }
-        }
-        pub fn iter<'s, F>(&'s self, dir_index: IdDir, stack: &mut Vec<&'s str>, visitor: &mut F)
-        where
-            F: FnMut(u32, &[&str]),
-        {
-            let dir = &self.directory_entries[dir_index.get()];
-            if let Some(i) = dir.name {
-                stack.push(&self.string_table[i.get()]);
-            }
-
-            let mut file_index = dir.first_file_entry;
-            while let Some(i) = file_index {
-                let file = &self.file_entries[i.get()];
-
-                stack.push(&self.string_table[file.name.get()]);
-                visitor(file.user_data, stack);
-                stack.pop();
-
-                file_index = file.next_file_entry;
-            }
-
-            {
-                let mut dir_index = dir.first_child_entry;
-                while let Some(i) = dir_index {
-                    let dir = &self.directory_entries[i.get()];
-                    self.iter(i, stack, visitor);
-                    dir_index = dir.next_sibling_entry;
+            let mut stack = vec![0u32];
+            while let Some(dir_index) = stack.pop() {
+                let Some(dir) = self.directory_entries.get(dir_index as usize) else { continue };
+                let mut file_index = dir.first_file_entry;
+                while let Some(i) = file_index {
+                    let Some(file) = self.file_entries.get(i.get()) else { break };
+                    if let Some(slot) = index.files.get_mut(file.user_data as usize) {
+                        *slot = (dir_index, file.name.get() as u32);
+                    }
+                    file_index = file.next_file_entry;
+                }
+                let mut child = dir.first_child_entry;
+                while let Some(i) = child {
+                    let Some(slot) = index.dir_parents.get_mut(i.get()) else { break };
+                    *slot = dir_index;
+                    stack.push(i.get() as u32);
+                    child = self.directory_entries[i.get()].next_sibling_entry;
                 }
             }
-
-            if dir.name.is_some() {
-                stack.pop();
+            index
+        }
+        pub fn path_of(&self, index: &FileReverseIndex, user_data: u32) -> Option<String> {
+            let &(mut dir, name) = index.files.get(user_data as usize)?;
+            if dir == u32::MAX {
+                return None;
             }
+            let mut parts = vec![self.string_table.get(name as usize)?];
+            while dir != u32::MAX {
+                if let Some(n) = self.directory_entries.get(dir as usize)?.name {
+                    parts.push(self.string_table.get(n.get())?);
+                }
+                dir = *index.dir_parents.get(dir as usize)?;
+            }
+            parts.reverse();
+            Some(parts.join("/"))
         }
         fn root(&self) -> IdDir {
             IdDir(0)
@@ -1565,7 +1531,7 @@ mod directory_index {
             let mut last = None;
             while let Some(i) = dir_index {
                 let dir = &self.directory_entries[i.get()];
-                if self.string_table[dir.name.unwrap().get()] == name {
+                if &self.string_table[dir.name.unwrap().get()] == name {
                     return i;
                 }
                 last = dir_index;
@@ -1592,7 +1558,7 @@ mod directory_index {
             let mut last = None;
             while let Some(i) = file_index {
                 let file = &self.file_entries[i.get()];
-                if self.string_table[file.name.get()] == name {
+                if &self.string_table[file.name.get()] == name {
                     return i;
                 }
                 last = file_index;
@@ -1613,15 +1579,8 @@ mod directory_index {
             id
         }
         fn get_or_create_name(&mut self, name: &str) -> IdName {
-            IdName(
-                self.string_table
-                    .iter()
-                    .position(|n| n == name)
-                    .unwrap_or_else(|| {
-                        self.string_table.push(name.to_string());
-                        self.string_table.len() - 1
-                    }) as u32,
-            )
+            let existing = self.string_table.iter().position(|n| n == name);
+            IdName(existing.unwrap_or_else(|| self.string_table.push(name)) as u32)
         }
         pub fn add_file(&mut self, path: &UEPath, user_data: u32) {
             let mut components = path.components();

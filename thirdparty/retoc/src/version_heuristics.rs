@@ -124,27 +124,27 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
     s.read_exact(&mut header_read_payload)?;
 
     // Try these package versions for the supported engine versions. First version to read the full header size and not overflow is the presumed package version
-    let package_versions_to_try: Vec<FPackageFileVersion>;
+    
 
     // Determine set of possible package file versions for the given legacy file version
-    if versioning_info.legacy_file_version <= FLegacyPackageVersioningInfo::LEGACY_FILE_VERSION_UE5_7 {
-        package_versions_to_try = vec![
+    let package_versions_to_try: Vec<FPackageFileVersion> = if versioning_info.legacy_file_version <= FLegacyPackageVersioningInfo::LEGACY_FILE_VERSION_UE5_7 {
+        vec![
             FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::OsSubObjectShadowSerialization), // UE 5.6 & 5.7
-        ];
+        ]
     } else if versioning_info.legacy_file_version <= FLegacyPackageVersioningInfo::LEGACY_FILE_VERSION_UE5 {
-        package_versions_to_try = vec![
+        vec![
             // Note that AssetRegistryPackageBuildDependencies and PropertyTagCompleteTypeName cannot be told apart, so package will always assume 5.5 instead of 5.4
             FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::AssetRegistryPackageBuildDependencies), // UE 5.5
             FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::PropertyTagCompleteTypeName),           // UE 5.4
             FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::DataResources),                         // UE 5.3 and 5.2
             FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::AddSoftObjectPathList),                 // UE 5.1
             FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::LargeWorldCoordinates),                 // UE 5.0
-        ];
+        ]
     } else {
-        package_versions_to_try = vec![
+        vec![
             FPackageFileVersion::create_ue4(EUnrealEngineObjectUE4Version::CorrectLicenseeFlag), // UE 4.27 and 4.26
-        ];
-    }
+        ]
+    };
 
     // Try to read the package summary for each version, and read at least one import and one export
     // That should be enough to tell the relevant versions apart

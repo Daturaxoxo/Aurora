@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
 use byteorder::{LE, ReadBytesExt, WriteBytesExt};
 use std::fmt::{Display, Formatter};
 use std::ops::{Deref, DerefMut};
@@ -256,7 +256,7 @@ pub fn read_array<S: Read, T, F>(len: usize, stream: &mut S, mut f: F) -> Result
 where
     F: FnMut(&mut S) -> Result<T>,
 {
-    let mut array = Vec::with_capacity(len);
+    let mut array = Vec::with_capacity(len.min(4096));
     for _ in 0..len {
         array.push(f(stream)?);
     }
@@ -265,12 +265,11 @@ where
 
 pub fn read_string_data<S: Read>(len: i32, stream: &mut S) -> Result<String> {
     if len < 0 {
-        let chars = read_array((-len) as usize, stream, |r| Ok(r.read_u16::<LE>()?))?;
+        let chars = read_array(len.unsigned_abs() as usize, stream, |r| Ok(r.read_u16::<LE>()?))?;
         let length = chars.iter().position(|&c| c == 0).unwrap_or(chars.len());
-        Ok(String::from_utf16(&chars[..length]).unwrap())
+        Ok(String::from_utf16(&chars[..length])?)
     } else {
-        let mut chars = vec![0; len as usize];
-        stream.read_exact(&mut chars)?;
+        let chars = read_bytes(len as usize, stream)?;
         let length = chars.iter().position(|&c| c == 0).unwrap_or(chars.len());
         Ok(String::from_utf8_lossy(&chars[..length]).into_owned())
     }
@@ -322,9 +321,20 @@ pub fn write_string<S: Write>(stream: &mut S, value: &str) -> Result<()> {
 
 pub fn read_utf8_string<S: Read>(stream: &mut S) -> Result<String> {
     let len: i32 = stream.de()?;
-    let mut chars = vec![0; len as usize];
-    stream.read_exact(&mut chars)?;
-    Ok(String::from_utf8(chars).unwrap())
+    if len < 0 {
+        bail!("negative UTF-8 string length {len}");
+    }
+    let chars = read_bytes(len as usize, stream)?;
+    Ok(String::from_utf8(chars)?)
+}
+
+fn read_bytes<S: Read>(len: usize, stream: &mut S) -> Result<Vec<u8>> {
+    let mut chars = Vec::with_capacity(len.min(1 << 20));
+    stream.take(len as u64).read_to_end(&mut chars)?;
+    if chars.len() != len {
+        bail!("string of {len} bytes truncated at {}", chars.len());
+    }
+    Ok(chars)
 }
 
 pub fn write_utf8_string<S: Write>(stream: &mut S, value: &str) -> Result<()> {
