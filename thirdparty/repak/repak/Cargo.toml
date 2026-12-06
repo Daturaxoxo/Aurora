@@ -1,0 +1,30 @@
+[package]
+name = "repak"
+repository = "https://github.com/trumank/repak"
+authors = ["spuds", "trumank"]
+license = "MIT OR Apache-2.0"
+version = "0.2.3"
+edition = "2021"
+keywords = ["unreal-engine", "pak", "unrealpak"]
+
+[features]
+default = ["compression", "encryption"]
+compression = ["dep:flate2", "dep:zstd", "dep:lz4_flex"]
+oodle = ["dep:oodle_loader", "compression"]
+encryption = ["dep:aes"]
+
+[dependencies]
+byteorder = "1.5"
+aes = { version = "0.8.4", optional = true }
+flate2 = { version = "1.1", optional = true }
+zstd = { version = "0.14", optional = true }
+lz4_flex = { version = "0.14", optional = true }
+oodle_loader = { path = "../oodle_loader", optional = true}
+thiserror = "2.0"
+sha1 = "0.11"
+strum = { version = "0.28", features = ["derive"] }
+hex = "0.4"
+
+[dev-dependencies]
+base64 = "0.23"
+paste = "1.0.15"

@@ -583,3 +583,8 @@ warn = "Warn"
 info = "Info"
 debug = "Debug"
 trace = "Trace"
+
+[viewer]
+open = "Open Mod Model"
+window-title = "Aurora Model Viewer"
+loading = "Loading model…"

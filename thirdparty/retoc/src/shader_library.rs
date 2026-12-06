@@ -683,11 +683,11 @@ fn layout_write_shader_code(
                         let mut data = shader_uncompressed_data.into();
 
                         // Compress shader if we are allowed to and compression method is known
-                        if compress_shaders && shader_library.compression_method.is_some() {
-                            let shader_compressed_data = compress_shader(
-                                shader_uncompressed_data,
-                                shader_library.compression_method.unwrap(),
-                            )?;
+                        if compress_shaders
+                            && let Some(compression_method) = shader_library.compression_method
+                        {
+                            let shader_compressed_data =
+                                compress_shader(shader_uncompressed_data, compression_method)?;
                             let shader_compressed_size = shader_compressed_data.len();
 
                             // Sometimes compression can result in larger size for some small shaders, so only write compressed data if it's actually smaller than uncompressed size
@@ -1519,8 +1519,7 @@ pub fn write_io_store_library(
         "Shader Library {} statistics: Shader Groups: {}, Shader Maps: {}, Uncompressed Size: {}MB, Original Compressed Size: {}MB, Total Group Compressed Size: {}MB, Recompression Ratio: {}%, Total Compression Ratio: {}%",
         UEPath::new(shader_library_path)
             .file_stem()
-            .unwrap()
-            .to_string(),
+            .unwrap(),
         io_store_library_header.shader_group_entries.len(),
         io_store_library_header.shader_map_entries.len(),
         total_library_uncompressed_size / 1024 / 1024,

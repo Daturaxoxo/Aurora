@@ -1,0 +1,14 @@
+[package]
+name = "oodle_loader"
+repository = "https://github.com/trumank/repak"
+authors = ["spuds", "trumank"]
+license = "MIT OR Apache-2.0"
+version = "0.2.3"
+edition = "2021"
+
+[dependencies]
+libloading = "0.9"
+ureq = "3.1"
+hex = "0.4"
+sha2 = "0.10.9"
+thiserror = "2.0.17"

@@ -332,7 +332,7 @@ fn convert_legacy_import_to_object_index(
         {
             warn!(
                 "Package {} is referencing missing script import {}",
-                &builder.package_name, &full_import_name
+                builder.package_name, full_import_name
             );
         }
         return Ok(script_object_index);
@@ -428,7 +428,7 @@ fn convert_cell_import_to_object_index(
         {
             warn!(
                 "Package {} is referencing missing Verse Cell import {} (from native package {})",
-                &builder.package_name, &cell_import.verse_path, &package_name
+                builder.package_name, cell_import.verse_path, package_name
             );
         }
         return Ok(script_object_index);
@@ -1803,6 +1803,7 @@ fn build_zen_asset_internal(
 }
 
 // Builds zen asset and writes it into the container using the provided serialized legacy asset and package version
+#[allow(clippy::too_many_arguments)]
 pub fn build_zen_asset(
     legacy_asset: FSerializedAssetBundle,
     package_name_to_referenced_shader_maps: &HashMap<String, Vec<FSHAHash>>,

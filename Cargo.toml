@@ -9,6 +9,7 @@ members = [
     "crates/installer",
     "crates/updater",
     "crates/everlight",
+    "crates/model-viewer",
     "thirdparty/retoc",
 ]
 
@@ -32,7 +33,7 @@ anyhow = "1.0"
 rayon = "1.12"
 
 retoc = { path = "thirdparty/retoc" }
-repak = { git = "https://github.com/trumank/repak.git", version = "0.2.2", features = [
+repak = { path = "thirdparty/repak/repak", features = [
     "oodle",
 ] }
 

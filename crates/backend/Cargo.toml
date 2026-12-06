@@ -10,3 +10,4 @@ rayon = { workspace = true }
 log = { workspace = true }
 
 anyhow = { workspace = true }
+self_cell = "1"

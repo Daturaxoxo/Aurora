@@ -1,7 +1,8 @@
 mod handlers;
 mod library;
+
 use handlers::pages::{console, games, home, settings};
-use handlers::{colors, config, files, fonts, language, links, shortcuts, sounds, window};
+use handlers::{colors, config, files, fonts, language, links, shortcuts, sounds, viewer, window};
 use library::effects;
 use log::*;
 use shared::logging::Logger;
@@ -29,8 +30,12 @@ fn main() -> Result<(), slint::PlatformError> {
     main_window
         .global::<Build>()
         .set_id(env!("AURORA_BUILD_ID").into());
-    main_window.global::<Build>().set_nightly(env!("AURORA_NIGHTLY") == "true");
-    main_window.global::<Build>().set_version(env!("AURORA_VERSION").into());
+    main_window
+        .global::<Build>()
+        .set_nightly(env!("AURORA_NIGHTLY") == "true");
+    main_window
+        .global::<Build>()
+        .set_version(env!("AURORA_VERSION").into());
 
     let _window = window::register(&main_window);
     shortcuts::register(&main_window);
@@ -41,6 +46,7 @@ fn main() -> Result<(), slint::PlatformError> {
     colors::register(&main_window);
     sounds::register(&main_window);
     effects::register(&main_window);
+    viewer::register(&main_window);
 
     let result = main_window.run();
     config::close(&main_window);

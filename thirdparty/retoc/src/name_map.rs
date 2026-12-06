@@ -225,7 +225,12 @@ impl FMappedName {
 }
 impl Readable for FMappedName {
     fn de<S: Read>(s: &mut S) -> Result<Self> {
-        Ok(Self { index_and_type: s.de()?, number: s.de()? })
+        let name = Self { index_and_type: s.de()?, number: s.de()? };
+        let kind = (name.index_and_type & Self::TYPE_MASK) >> Self::TYPE_SHIFT;
+        if EMappedNameType::from_repr(kind).is_none() {
+            anyhow::bail!("invalid mapped name type {kind}");
+        }
+        Ok(name)
     }
 }
 impl Writeable for FMappedName {

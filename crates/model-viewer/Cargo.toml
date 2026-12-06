@@ -1,0 +1,13 @@
+[package]
+name = "model-viewer"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+backend = { path = "../backend/" }
+repak = { workspace = true }
+anyhow = { workspace = true }
+log = { workspace = true }
+aes = "0.8"
+texture2ddecoder = "0.1"
+glow = "0.18"

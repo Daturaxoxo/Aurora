@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt::{Display, Formatter};
@@ -262,7 +262,8 @@ impl Readable for FZenPackageVersioningInfo {
     fn de<S: Read>(s: &mut S) -> Result<Self> {
         let zen_version_raw: u32 = s.de()?;
         Ok(Self {
-            zen_version: EZenPackageVersion::from_repr(zen_version_raw).unwrap(),
+            zen_version: EZenPackageVersion::from_repr(zen_version_raw)
+                .with_context(|| format!("invalid zen package version {zen_version_raw}"))?,
             package_file_version: s.de()?,
             licensee_version: s.de()?,
             custom_versions: s.de()?,
@@ -449,7 +450,11 @@ impl Readable for FExportBundleEntry {
     fn de<S: Read>(s: &mut S) -> Result<Self> {
         Ok(Self {
             local_export_index: s.de()?,
-            command_type: EExportCommandType::from_repr(s.de()?).unwrap(),
+            command_type: {
+                let raw: u32 = s.de()?;
+                EExportCommandType::from_repr(raw)
+                    .with_context(|| format!("invalid export command type {raw}"))?
+            },
         })
     }
 }
@@ -504,7 +509,7 @@ pub struct VerseScriptCell {
 }
 impl Display for VerseScriptCell {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}!{}", &self.associated_package_name, &self.verse_path)
+        write!(f, "{}!{}", self.associated_package_name, self.verse_path)
     }
 }
 impl FromStr for VerseScriptCell {
@@ -673,7 +678,8 @@ impl Readable for FExternalDependencyArc {
         Ok(Self {
             from_import_index,
             // EExportCommandType serialization is inconsistent: it is serialized as uint8 in external arcs, but as uint32 in export bundle entries
-            from_command_type: EExportCommandType::from_repr(from_command_type as u32).unwrap(),
+            from_command_type: EExportCommandType::from_repr(from_command_type as u32)
+                .with_context(|| format!("invalid export command type {from_command_type}"))?,
             to_export_bundle_index,
         })
     }
@@ -959,8 +965,8 @@ impl FZenPackageHeader {
 
         // This is enough information to determine the package file version for unversioned zen packages
         let is_unversioned: bool = optional_versioning_info.is_none();
-        let versioning_info: FZenPackageVersioningInfo = if optional_versioning_info.is_some() {
-            optional_versioning_info.unwrap()
+        let versioning_info: FZenPackageVersioningInfo = if let Some(info) = optional_versioning_info {
+            info
         } else {
             heuristic_zen_package_version(
                 optional_package_version,

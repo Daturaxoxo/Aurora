@@ -61,7 +61,7 @@ impl IoStoreWriter {
         data: &[u8],
     ) -> Result<()> {
         self.write_chunk(
-            FIoChunkId::from_raw(chunk_id_raw, self.toc.version),
+            FIoChunkId::from_raw(chunk_id_raw, self.toc.version)?,
             path,
             data,
         )

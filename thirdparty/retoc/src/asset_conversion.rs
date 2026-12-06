@@ -20,7 +20,7 @@ use crate::zen::{
 use crate::zen_asset_conversion::get_cell_export_hash;
 use crate::{EIoChunkType, FGuid, FIoChunkId, FPackageId, FileWriterTrait, UEPath};
 
-use anyhow::{anyhow, bail};
+use anyhow::{Context as _, anyhow, bail};
 use key_mutex::KeyMutex;
 use log::*;
 
@@ -112,9 +112,11 @@ impl<'a> FZenPackageContext<'a> {
                 script_object_index
             );
         }
-        let script_objects_lock = self.get_script_objects().unwrap();
-        let script_objects: &ZenScriptObjects =
-            &script_objects_lock.as_ref().unwrap().script_objects;
+        let script_objects_lock = self.get_script_objects()?;
+        let script_objects: &ZenScriptObjects = &script_objects_lock
+            .as_ref()
+            .context("script objects are not loaded")?
+            .script_objects;
         let script_object_entry = script_objects
             .script_object_lookup
             .get(&script_object_index)
@@ -130,21 +132,23 @@ impl<'a> FZenPackageContext<'a> {
         &self,
         script_object_name: FMappedName,
     ) -> anyhow::Result<String> {
-        let script_objects_lock = self.get_script_objects().unwrap();
-        let script_objects: &ZenScriptObjects =
-            &script_objects_lock.as_ref().unwrap().script_objects;
+        let script_objects_lock = self.get_script_objects()?;
+        let script_objects: &ZenScriptObjects = &script_objects_lock
+            .as_ref()
+            .context("script objects are not loaded")?
+            .script_objects;
         Ok(script_objects
             .global_name_map
             .get(script_object_name)
             .to_string())
     }
     fn is_script_object_class(&self, script_object_index: FPackageObjectIndex) -> bool {
-        let script_objects_lock = self.get_script_objects().unwrap();
-        let script_objects_resolved_as_classes = &script_objects_lock
-            .as_ref()
-            .unwrap()
-            .script_objects_resolved_as_classes;
-        script_objects_resolved_as_classes.contains(&script_object_index)
+        self.get_script_objects().is_ok_and(|lock| {
+            lock.as_ref().is_some_and(|s| {
+                s.script_objects_resolved_as_classes
+                    .contains(&script_object_index)
+            })
+        })
     }
     /// perform lookup but do not actually load package if it does not exist
     fn try_lookup(&self, package_id: FPackageId) -> anyhow::Result<Option<Arc<FZenPackageHeader>>> {
@@ -587,8 +591,11 @@ fn resolve_package_export(
             export
         );
     }
-    let export_index = export.export().unwrap();
-    let resolved_export = &package_header.export_map[export_index as usize];
+    let export_index = export.export().context("export index has no value")?;
+    let resolved_export = package_header
+        .export_map
+        .get(export_index as usize)
+        .with_context(|| format!("export index {export_index} out of range"))?;
 
     resolve_package_export_internal(package_cache, package_header, resolved_export)
 }
@@ -707,6 +714,7 @@ fn create_asset_builder<'a, 'b>(
         has_failed_import_map_entries: false,
     })
 }
+#[allow(clippy::field_reassign_with_default)]
 fn begin_build_summary(builder: &mut LegacyAssetBuilder) -> anyhow::Result<()> {
     // Populate package summary with basic data
     let mut legacy_package_summary = FLegacyPackageFileSummary::default();
@@ -851,8 +859,8 @@ fn find_or_add_resolved_import(
     }
 
     // Outer can either be Null for UPackage imports or an existing import. Imports must never have exports as outers in cooked assets (can actually happen in uncooked OFPA actor assets though)
-    let outer_index: FPackageIndex = if import.outer.is_some() {
-        find_or_add_resolved_import(builder, import.outer.as_ref().unwrap())
+    let outer_index: FPackageIndex = if let Some(outer) = import.outer.as_ref() {
+        find_or_add_resolved_import(builder, outer)
     } else {
         FPackageIndex::create_null()
     };
@@ -1912,11 +1920,12 @@ fn rebuild_asset_export_data_internal(
     raw_exports_data: &[u8],
 ) -> anyhow::Result<Vec<u8>> {
     // Calculate the total size of the exports blob
-    let mut total_exports_serial_size = 0;
-    for export_index in 0..builder.legacy_package.exports.len() {
-        total_exports_serial_size +=
-            builder.legacy_package.exports[export_index].serial_size as usize;
-    }
+    let total_exports_serial_size: usize = builder
+        .legacy_package
+        .exports
+        .iter()
+        .map(|export| export.serial_size as usize)
+        .sum();
     // Include the footer in the total file size
     let total_exports_file_size = total_exports_serial_size + size_of::<u32>();
 
@@ -2043,9 +2052,6 @@ fn write_asset(
     out_asset_path: &UEPath,
     file_writer: &dyn FileWriterTrait,
 ) -> anyhow::Result<()> {
-    // Dump zen package and legacy package for debugging
-    debug!("{:#?}", builder.zen_package);
-    debug!("{:#?}", builder.legacy_package);
     // Serialize the asset
     let serialized_asset = serialize_asset(builder)?;
 

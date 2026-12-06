@@ -6,7 +6,6 @@ use crate::zen::{
 };
 use crate::{FGuid, ser::*};
 use anyhow::{Context, Result, bail};
-use log::*;
 use strum::FromRepr;
 
 use std::borrow::Cow;
@@ -762,9 +761,9 @@ impl FPackageNameMap {
         summary.names.offset = (stream.stream_position()? - package_summary_offset) as i32;
         summary.names.count = self.names.len() as i32;
 
-        for i in 0..self.names.len() {
+        for name in &self.names {
             // Write the name string
-            stream.ser(&self.names[i].clone())?;
+            stream.ser(&name.clone())?;
 
             // Write 0 for case preserving and non-case preserving hashes. They are not used by the game
             let non_case_preserving_hash: u16 = 0;
@@ -1502,9 +1501,6 @@ impl FLegacyPackageHeader {
         // Go back to the initial package summary and overwrite it with a patched-up version
         s.seek(SeekFrom::Start(package_summary_offset))?;
         FLegacyPackageFileSummary::serialize(&package_summary, s)?;
-
-        // Dump fully patched up package summary if needed
-        debug!("{:#?}", package_summary);
 
         // Seek back to the position after the header
         s.seek(SeekFrom::Start(position_after_writing_header))?;
