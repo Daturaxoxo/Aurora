@@ -153,6 +153,13 @@ impl ProcessSnapshot {
             .collect()
     }
 
+    pub fn matching_pids(&self, target: &str) -> Vec<Pid> {
+        self.matching(target)
+            .into_iter()
+            .map(|(pid, _)| *pid)
+            .collect()
+    }
+
     pub fn any_matching(&self, targets: &[&str]) -> bool {
         targets.iter().any(|t| !self.matching(t).is_empty())
     }
