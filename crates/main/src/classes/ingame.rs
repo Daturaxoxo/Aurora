@@ -19,10 +19,12 @@ pub fn notify_once(key: &str, title: String, subtitle: String, accent: Accent) {
             return;
         }
     }
-    std::thread::spawn(move || match ingame::send_toast(&title, &subtitle, HOLD, accent) {
-        Ok(()) => info!("in-game toast shown: {title}"),
-        Err(e) => debug!("in-game toast not delivered: {e}"),
-    });
+    std::thread::spawn(
+        move || match ingame::send_toast(&title, &subtitle, HOLD, accent) {
+            Ok(()) => info!("in-game toast shown: {title}"),
+            Err(e) => debug!("in-game toast not delivered: {e}"),
+        },
+    );
 }
 pub fn session_closed() {
     *ANNOUNCED.lock().unwrap_or_else(PoisonError::into_inner) = None;

@@ -85,7 +85,8 @@ static IMAGES_CLIENT: Lazy<reqwest::blocking::Client> = Lazy::new(|| {
 static DOWNLOAD_CLIENT: Lazy<reqwest::blocking::Client> = Lazy::new(|| {
     reqwest::blocking::Client::builder()
         .user_agent(format!("AuroraLauncher/{}", utils::get_local_version()))
-        .timeout(std::time::Duration::from_secs(30))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(None)
         .build()
         .unwrap_or_else(|e| {
             warn!(
@@ -878,16 +879,14 @@ impl AddonsHandler {
                     "VERSION" => addon.version = value.trim().to_string(),
                     "DESCRIPTION" => addon.description = value.trim().to_string(),
                     "LINK" => addon.link = value.trim().to_string(),
-                    "GET_VERSION_FROM_LINK" => {
-                        match value.trim().to_ascii_lowercase().as_str() {
-                            "true" => addon.version_from_link = Some(true),
-                            "false" => addon.version_from_link = Some(false),
-                            other => warn!(
-                                "Addons scan: invalid GET_VERSION_FROM_LINK '{other}' in '{}', expected a boolean",
-                                auadd_path.display()
-                            ),
-                        }
-                    }
+                    "GET_VERSION_FROM_LINK" => match value.trim().to_ascii_lowercase().as_str() {
+                        "true" => addon.version_from_link = Some(true),
+                        "false" => addon.version_from_link = Some(false),
+                        other => warn!(
+                            "Addons scan: invalid GET_VERSION_FROM_LINK '{other}' in '{}', expected a boolean",
+                            auadd_path.display()
+                        ),
+                    },
                     "FILE" => file_urls.push(value.trim().to_string()),
                     "VARIANT" => match value.split_once('|') {
                         Some((label, url)) => {
@@ -1071,15 +1070,19 @@ impl AddonsHandler {
     }
 
     fn remote_etag(url: &str) -> String {
-        let etag = DOWNLOAD_CLIENT.head(url).send().map(|r| {
-            r.headers()
-                .get(reqwest::header::ETAG)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or_default()
-                .trim_start_matches("W/")
-                .trim_matches('"')
-                .to_string()
-        });
+        let etag = DOWNLOAD_CLIENT
+            .head(url)
+            .timeout(std::time::Duration::from_secs(30))
+            .send()
+            .map(|r| {
+                r.headers()
+                    .get(reqwest::header::ETAG)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .trim_start_matches("W/")
+                    .trim_matches('"')
+                    .to_string()
+            });
 
         match etag {
             Ok(tag) => tag,
@@ -1285,38 +1288,23 @@ impl AddonsHandler {
 
         let mut last_err = None;
         for attempt in 1..=Self::DOWNLOAD_MAX_ATTEMPTS {
-            match DOWNLOAD_CLIENT
-                .get(url)
-                .send()
-                .and_then(reqwest::blocking::Response::error_for_status)
-                .and_then(reqwest::blocking::Response::bytes)
-            {
-                Ok(bytes) => {
+            match Self::stream_to_file(url, &temp_path) {
+                Ok(()) => {
                     let dest = dest_folder.join(&file_name);
-                    let written = std::fs::write(&temp_path, &bytes)
-                        .with_context(|| format!("writing '{}' to disk", temp_path.display()))
-                        .and_then(|()| Self::move_into_place(&temp_path, &dest));
-
-                    return match written {
+                    return match Self::move_into_place(&temp_path, &dest) {
                         Ok(()) => Ok(dest),
                         Err(e) => {
-                            if temp_path.exists()
-                                && let Err(e) = std::fs::remove_file(&temp_path)
-                            {
-                                warn!(
-                                    "Addon download: could not remove '{}': {e}",
-                                    temp_path.display()
-                                );
-                            }
+                            Self::remove_partial(&temp_path);
                             Err(e)
                         }
                     };
                 }
                 Err(e) => {
                     warn!(
-                        "Addon download attempt {attempt}/{} failed for '{file_name}': {e}",
+                        "Addon download attempt {attempt}/{} failed for '{file_name}': {e:#}",
                         Self::DOWNLOAD_MAX_ATTEMPTS
                     );
+                    Self::remove_partial(&temp_path);
                     last_err = Some(e);
                     if attempt < Self::DOWNLOAD_MAX_ATTEMPTS {
                         std::thread::sleep(std::time::Duration::from_millis(
@@ -1330,8 +1318,29 @@ impl AddonsHandler {
         Err(anyhow::anyhow!(
             "failed to download '{file_name}' after {} attempts: {}",
             Self::DOWNLOAD_MAX_ATTEMPTS,
-            last_err.map_or_default(|e| e.to_string())
+            last_err.map_or_default(|e| format!("{e:#}"))
         ))
+    }
+
+    fn stream_to_file(url: &str, path: &Path) -> anyhow::Result<()> {
+        let mut response = DOWNLOAD_CLIENT
+            .get(url)
+            .send()
+            .and_then(reqwest::blocking::Response::error_for_status)?;
+        let mut file =
+            fs::File::create(path).with_context(|| format!("creating '{}'", path.display()))?;
+        response.copy_to(&mut file)?;
+        file.sync_all()
+            .with_context(|| format!("writing '{}' to disk", path.display()))?;
+        Ok(())
+    }
+
+    fn remove_partial(path: &Path) {
+        if path.exists()
+            && let Err(e) = fs::remove_file(path)
+        {
+            warn!("Addon download: could not remove '{}': {e}", path.display());
+        }
     }
 
     fn move_into_place(from: &Path, to: &Path) -> Result<()> {

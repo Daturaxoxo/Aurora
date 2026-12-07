@@ -85,7 +85,10 @@ impl fmt::Debug for GameContext {
         f.debug_struct("GameContext")
             .field("tag", &self.tag())
             .field("installation", &self.installation)
-            .field("payload", &self.payload.as_ref().map(ResolvedPayloadLayout::kind))
+            .field(
+                "payload",
+                &self.payload.as_ref().map(ResolvedPayloadLayout::kind),
+            )
             .field("readiness", &self.readiness)
             .finish_non_exhaustive()
     }
