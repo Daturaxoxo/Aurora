@@ -1,6 +1,6 @@
 use crate::handlers::toasts;
 use crate::library::downloads;
-use crate::{Games, Lua, LuaEdit, LuaScript, MainWindow, Strings, Theme, ToastKind, ToastStyle};
+use crate::{Lua, LuaEdit, LuaScript, MainWindow, Strings, Theme, ToastKind, ToastStyle};
 use log::*;
 use shared::config::{File, key};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
@@ -96,16 +96,16 @@ pub fn register(main_window: &MainWindow) {
 
 pub fn refresh(main_window: &MainWindow) {
     let lua = main_window.global::<Lua>();
-    let Some(id) = active_game(main_window) else { return };
-    let busy = INSTALLING.with_borrow(|installing| installing.as_deref() == Some(id.as_str()));
-    let installed = runtime_dir(&id).join(MARKER).exists();
+    let Some(id) = engine::active_id() else { return };
+    let busy = INSTALLING.with_borrow(|installing| installing.as_deref() == Some(id));
+    let installed = runtime_dir(id).join(MARKER).exists();
     lua.set_installed(installed);
-    lua.set_location(short(&runtime_dir(&id)).into());
-    lua.set_size(SIZES.with_borrow(|sizes| sizes.get(&id).copied().flatten()).map(megabytes).unwrap_or_default().into());
+    lua.set_location(short(&runtime_dir(id)).into());
+    lua.set_size(SIZES.with_borrow(|sizes| sizes.get(id).copied().flatten()).map(megabytes).unwrap_or_default().into());
     if !installed {
-        fetch_size(main_window, &id);
+        fetch_size(main_window, id);
     }
-    load_scripts(main_window, &id);
+    load_scripts(main_window, id);
     lua.set_installing(busy);
     if !busy {
         lua.set_extracting(false);
@@ -162,7 +162,7 @@ fn short(path: &Path) -> String {
 }
 
 fn install(main_window: &MainWindow) {
-    let Some(id) = active_game(main_window) else { return };
+    let Some(id) = engine::active_id() else { return };
     if INSTALLING.with_borrow(Option::is_some) {
         return;
     }
@@ -177,7 +177,7 @@ fn install(main_window: &MainWindow) {
         return;
     };
 
-    INSTALLING.with_borrow_mut(|installing| *installing = Some(id.clone()));
+    INSTALLING.with_borrow_mut(|installing| *installing = Some(id.to_string()));
     lua.set_installing(true);
     lua.set_extracting(false);
     lua.set_progress(0.0);
@@ -236,7 +236,7 @@ fn finish(weak: &Weak<MainWindow>, id: &str, result: std::io::Result<()>) {
         }
         Err(e) => {
             error!("could not install the Lua runtime for {id}: {e}");
-            if active_game(&w).as_deref() == Some(id) {
+            if engine::active_id() == Some(id) {
                 w.global::<Lua>().set_error(format!("{}: {e}", strings.get_lua_failed()).into());
             }
         }
@@ -248,16 +248,10 @@ fn report(weak: &Weak<MainWindow>, id: &str, change: impl FnOnce(&Lua<'_>) + Sen
     let id = id.to_string();
     let _ = slint::invoke_from_event_loop(move || {
         let Some(w) = weak.upgrade() else { return };
-        if active_game(&w).as_deref() == Some(id.as_str()) {
+        if engine::active_id() == Some(id.as_str()) {
             change(&w.global::<Lua>());
         }
     });
-}
-
-fn active_game(main_window: &MainWindow) -> Option<String> {
-    let games = main_window.global::<Games>();
-    let index = usize::try_from(games.get_active()).ok()?;
-    games.get_supported().row_data(index).map(|game| game.id.to_string())
 }
 
 fn megabytes(bytes: u64) -> String {

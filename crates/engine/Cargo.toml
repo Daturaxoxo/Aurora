@@ -1,0 +1,16 @@
+[package]
+name = "engine"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+jwalk = "0.8"
+dirs = "7.0"
+
+anyhow = { workspace = true }
+log = { workspace = true }
+rayon = { workspace = true }
+windows-sys = { workspace = true }
+
+model-viewer = { path = "../model-viewer/" }
+shared = { path = "../shared/" }

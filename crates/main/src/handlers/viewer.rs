@@ -13,9 +13,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Mutex;
 
-//TODO(IMPORTANT): HARDCODED FOR ALAW, NEED TO GET THIS FROM ENGINE
-const DEV_CONTENT: &str = r"C:\Program Files\Neverness To Everness\Client\WindowsNoEditor\HT\Content\";
-
 static VFS: Mutex<Option<Vfs>> = Mutex::new(None);
 
 thread_local! {
@@ -116,21 +113,29 @@ fn load(dir: &Path) -> Result<PreviewModel> {
             return Err(anyhow!("Couldn't get current directory."));
         };
 
-        // TODO(IMPORTANT): NTE hardcoded here, need to take game from engine
-        // (build wrapper in shared for getting the current game's bin)
-        let content_path = DEV_CONTENT;
-        let bin_aes = "Bin/nte/aes.key";
-        let bin_usmap = "Bin/nte/mappings.usmap";
+        if let Some(engine) = engine::active() {
+            if engine.model_viewer().is_none() {
+                return Err(anyhow!(
+                    "The current Engine does not implement the Model Viewer."
+                ));
+            }
 
-        let key = std::fs::read_to_string(&current_dir.join(bin_aes))
-            .context("failed to read the AES key")?;
-        info!("mounting game files from {content_path}");
+            let Some(content_path) = &engine.model_viewer().unwrap().content_path() else {
+                return Err(anyhow!("Model Viewer could not get the Content path."));
+            };
+            let bin_aes = engine.bin_dir().join("aes.key");
+            let bin_usmap = engine.bin_dir().join("mappings.usmap");
 
-        *guard = Some(Vfs::mount(
-            Path::new(content_path),
-            Some(key.trim()),
-            Some(Path::new(&current_dir.join(bin_usmap))),
-        )?);
+            let key = std::fs::read_to_string(&current_dir.join(bin_aes))
+                .context("failed to read the AES key")?;
+            info!("mounting game files from {}", content_path.display());
+
+            *guard = Some(Vfs::mount(
+                Path::new(content_path),
+                Some(key.trim()),
+                Some(Path::new(&current_dir.join(bin_usmap))),
+            )?);
+        }
     }
 
     let vfs = guard.as_mut().context("game files are not mounted")?;

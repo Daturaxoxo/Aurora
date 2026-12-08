@@ -1,5 +1,5 @@
 use crate::handlers::{colors, shortcuts};
-use crate::{ColorText, Config, Console, Games, HomeLayout, Hotkey, LANGUAGES, MainWindow, Preferences, Shortcuts, Typography};
+use crate::{ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Preferences, Shortcuts, Typography};
 use shared::config::{self, File, Value, key};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -67,7 +67,7 @@ pub fn reload(main_window: &MainWindow) {
         state.baseline.clear();
         state.last.clear();
         for field in &state.fields {
-            let file = place(main_window, field);
+            let file = place(field);
             let fallback = config::default::<Value>(&File::Settings, field.key);
             if let Some(value) = config::get::<Value>(&file, field.key).or_else(|| fallback.clone()) {
                 (field.write)(main_window, value);
@@ -87,7 +87,7 @@ pub fn save(main_window: &MainWindow) {
             if current == state.last[i] {
                 continue;
             }
-            let file = place(main_window, field);
+            let file = place(field);
             match &current {
                 Some(value) if Some(value) != state.baseline[i].as_ref() => config::set(&file, field.key, value),
                 _ => config::remove(&file, field.key),
@@ -103,28 +103,21 @@ pub fn close(main_window: &MainWindow) {
 }
 
 // [PRIVATE]
-fn place(main_window: &MainWindow, field: &Field) -> File {
+fn place(field: &Field) -> File {
     match field.scope {
         Scope::State => File::State,
-        Scope::Game => File::game(&active_game(main_window)),
-        Scope::Settings if config::per_game(field.key) => File::game(&active_game(main_window)),
+        Scope::Game => File::game(active_game()),
+        Scope::Settings if config::per_game(field.key) => File::game(active_game()),
         Scope::Settings => File::Settings,
     }
 }
 
-fn active_game(main_window: &MainWindow) -> String {
-    let games = main_window.global::<Games>();
-    usize::try_from(games.get_active())
-        .ok()
-        .and_then(|index| games.get_supported().row_data(index))
-        .map_or_else(|| "unknown".to_string(), |game| game.id.to_string())
+fn active_game() -> &'static str {
+    engine::active_id().unwrap_or("unknown")
 }
 
 fn fields() -> Vec<Field> {
     bind! {
-        Games in State {
-            ACTIVE_GAME => active,
-        }
         Console in State {
             CONSOLE_LEVELS => levels,
         }
@@ -232,7 +225,6 @@ fn names(w: &MainWindow, k: &str) -> Option<Vec<SharedString>> {
             Value::Table(actions) => return Some(actions.keys().map(SharedString::from).collect()),
             _ => return None,
         },
-        key::ACTIVE_GAME => return Some(w.global::<Games>().get_supported().iter().map(|game| game.id).collect()),
         key::LANGUAGE => return Some(LANGUAGES.iter().map(|(code, _, _)| SharedString::from(*code)).collect()),
         key::LOADER_PROXY => {
             let providers = config::options(&File::Settings, key::LOADER_PROVIDER, None)?;

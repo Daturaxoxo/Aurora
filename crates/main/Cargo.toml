@@ -6,6 +6,7 @@ default-run = "aurora"
 
 [dependencies]
 backend = { path = "../backend/" }
+engine = { path = "../engine/" }
 shared = { path = "../shared/" }
 ui = { path = "../ui/" }
 model-viewer = { path = "../model-viewer/" }

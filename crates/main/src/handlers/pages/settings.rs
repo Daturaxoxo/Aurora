@@ -1,4 +1,4 @@
-use crate::{AppWindow, Games, LaunchConfig, LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
+use crate::{AppWindow, LaunchConfig, LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
 use shared::config::{self, File, Table, Value, key};
 use shared::migrate;
 use log::*;
@@ -208,7 +208,7 @@ pub fn register(main_window: &MainWindow) {
 pub fn load_launch(main_window: &MainWindow) {
     let options = main_window.global::<LaunchOptions>();
     let catalog: Vec<LaunchKey> = options.get_catalog().iter().collect();
-    let file = launch_file(main_window);
+    let file = launch_file();
     let lines: Vec<String> = file.as_ref().and_then(|file| config::get(file, key::LAUNCH_OPTIONS)).unwrap_or_default();
     options.set_saved(ModelRc::new(VecModel::from(from_text(&lines.join("\n"), &catalog))));
 
@@ -257,14 +257,12 @@ fn search(main_window: &MainWindow, query: &str) {
     search.set_selected(0);
 }
 
-fn launch_file(main_window: &MainWindow) -> Option<File> {
-    let games = main_window.global::<Games>();
-    let game = games.get_supported().row_data(usize::try_from(games.get_active()).ok()?)?;
-    Some(File::launch(&game.id))
+fn launch_file() -> Option<File> {
+    engine::active_id().map(File::launch)
 }
 
 fn save_launch(main_window: &MainWindow) {
-    let Some(file) = launch_file(main_window) else { return };
+    let Some(file) = launch_file() else { return };
     let options = main_window.global::<LaunchOptions>();
     config::set(&file, key::LAUNCH_OPTIONS, to_lines(options.get_saved().iter()));
     config::set(&file, key::LAUNCH_PROFILES, options.get_profiles().iter().map(|profile| profile_to(&profile)).collect::<Vec<_>>());

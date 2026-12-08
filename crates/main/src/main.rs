@@ -1,7 +1,10 @@
 mod handlers;
 mod library;
+
 use handlers::pages::{console, games, home, lua, settings};
-use handlers::{colors, config, files, fonts, language, links, shortcuts, sounds, toasts, viewer, window};
+use handlers::{
+    colors, config, files, fonts, language, links, shortcuts, sounds, toasts, viewer, window,
+};
 use library::effects;
 use log::*;
 use shared::logging::Logger;
@@ -22,6 +25,9 @@ fn main() -> Result<(), slint::PlatformError> {
     fonts::register_cjk_fallbacks();
     let main_window = MainWindow::new()?;
     config::register(&main_window);
+    if let Some(engine) = engine::active() {
+        std::thread::spawn(move || engine::refresh(engine));
+    }
     let _home = home::register(&main_window);
     games::register(&main_window);
     settings::register(&main_window);
