@@ -1475,6 +1475,7 @@ export component SettingsPage inherits Rectangle {
                     description: Strings.settings-engine-security-hint;
 
                     ToggleRow {
+                        enabled: Config.loader-provider == 0;
                         divider: false;
                         search-id: "settings-root-loading";
                         title: Strings.settings-root-loading;
@@ -1491,6 +1492,7 @@ export component SettingsPage inherits Rectangle {
                         info: [{ text: Strings.settings-security-warning }];
                     }
                     ToggleRow {
+                        enabled: Config.loader-provider == 0;
                         search-id: "settings-lua";
                         title: Strings.settings-lua;
                         description: Strings.settings-lua-hint;
@@ -1506,6 +1508,7 @@ export component SettingsPage inherits Rectangle {
                         info: [{ text: Strings.settings-security-warning }];
                     }
                     ToggleRow {
+                        enabled: Config.loader-provider == 0;
                         search-id: "settings-third-party";
                         title: Strings.settings-third-party;
                         description: Strings.settings-third-party-hint;
