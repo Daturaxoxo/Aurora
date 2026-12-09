@@ -1,5 +1,5 @@
 use crate::handlers::toasts;
-use crate::library::downloads;
+use shared::downloads;
 use crate::{Lua, LuaEdit, LuaScript, MainWindow, Strings, Theme, ToastKind, ToastStyle};
 use log::*;
 use shared::config::{File, key};

@@ -1,5 +1,5 @@
 use log::*;
-use shared::config::{File, key};
+use crate::config::{File, key};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -9,12 +9,12 @@ const CHUNK: usize = 64 * 1024;
 const REPORT_EVERY: Duration = Duration::from_millis(100);
 
 pub fn online() -> bool {
-    shared::config::get_or(&File::Settings, key::ONLINE, true)
+    crate::config::get_or(&File::Settings, key::ONLINE, true)
 }
 
 pub fn fetch(url: &str, dest: &Path, mut progress: impl FnMut(u64, Option<u64>)) -> io::Result<()> {
-    let retries: u32 = if shared::config::get_or(&File::Settings, key::RETRY_ON_FAILURE, true) {
-        shared::config::get_or::<f64>(&File::Settings, key::RETRY_COUNT, 3.0).max(0.0) as u32
+    let retries: u32 = if crate::config::get_or(&File::Settings, key::RETRY_ON_FAILURE, true) {
+        crate::config::get_or::<f64>(&File::Settings, key::RETRY_COUNT, 3.0).max(0.0) as u32
     } else {
         0
     };
@@ -80,6 +80,6 @@ fn fetch_once(url: &str, dest: &Path, progress: &mut impl FnMut(u64, Option<u64>
 }
 
 fn agent() -> ureq::Agent {
-    let timeout = Duration::from_secs_f64(shared::config::get_or::<f64>(&File::Settings, key::CONNECTION_TIMEOUT, 5.0).max(1.0));
+    let timeout = Duration::from_secs_f64(crate::config::get_or::<f64>(&File::Settings, key::CONNECTION_TIMEOUT, 5.0).max(1.0));
     ureq::Agent::config_builder().timeout_connect(Some(timeout)).build().into()
 }

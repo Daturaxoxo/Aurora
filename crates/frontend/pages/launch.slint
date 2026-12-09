@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Gestures, Preferences, Sounds } from "../global/global.slint";
+import { Motion, Gestures, Preferences, Sounds, Typography } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Navigation } from "../global/navigation.slint";
@@ -7,6 +7,14 @@ import { LaunchOptions, LaunchConfig, LaunchOption, OptionKind, Games } from "..
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { ActionButton, PillSwitch, Badge } from "../library/controls.slint";
 import { LaunchEditor } from "../library/dialogs.slint";
+
+global LaunchText {
+    public pure function option(option: LaunchOption) -> string {
+        option.kind == OptionKind.flag ? option.key
+            : option.kind == OptionKind.text ? option.key + "=\"" + option.value + "\""
+            : option.key + "=" + option.value
+    }
+}
 
 component Placeholder inherits FrostedPanel {
     in property <string> title;
@@ -51,6 +59,7 @@ component Placeholder inherits FrostedPanel {
 component ConfigRow inherits Rectangle {
     in property <LaunchConfig> config;
     in property <bool> selected;
+    in property <bool> saved;
     callback clicked();
 
     property <bool> hovered: touch.has-hover;
@@ -76,12 +85,24 @@ component ConfigRow inherits Rectangle {
             horizontal-stretch: 1;
             spacing: 2px;
 
-            Text {
-                text: root.config.name;
-                color: Theme.primary-text;
-                font-size: 13px;
-                font-weight: 600;
-                overflow: elide;
+            HorizontalLayout {
+                spacing: 6px;
+
+                Text {
+                    text: root.config.name;
+                    color: Theme.primary-text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                if root.saved: VerticalLayout {
+                    alignment: center;
+                    Badge {
+                        text: Strings.launch-profile-saved;
+                        tint: Theme.success;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
             }
             Text {
                 text: Strings.launch-by + " " + root.config.author;
@@ -115,24 +136,40 @@ component ArgumentRow inherits Rectangle {
     }
 
     body := VerticalLayout {
-        padding-top: 9px;
-        padding-bottom: 9px;
-        spacing: 2px;
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 5px;
 
-        Text {
-            text: root.option.kind == OptionKind.flag ? root.option.key
-                : root.option.kind == OptionKind.text ? root.option.key + "=\"" + root.option.value + "\""
-                : root.option.key + "=" + root.option.value;
-            color: Theme.primary-text;
-            font-size: 13px;
-            font-weight: 600;
-            overflow: elide;
+        HorizontalLayout {
+            alignment: start;
+
+            Rectangle {
+                preferred-width: ceil(code.preferred-width / 1phx) * 1phx + 16px;
+                min-width: 24px;
+                height: 22px;
+                border-radius: 6px;
+                background: Theme.code-function.with-alpha(0.1);
+                border-width: 1px;
+                border-color: Theme.code-function.with-alpha(0.25);
+
+                code := Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text: LaunchText.option(root.option);
+                    color: Theme.code-function;
+                    font-family: Typography.code-family;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
         }
         if root.option.description != "": Text {
             text: root.option.description;
             color: Theme.secondary-text;
             font-size: 12px;
-            overflow: elide;
+            wrap: word-wrap;
         }
     }
 }
@@ -176,6 +213,7 @@ component ConfigBrowser inherits HorizontalLayout {
                 for config[index] in root.configs: ConfigRow {
                     config: config;
                     selected: index == root.selected;
+                    saved: LaunchOptions.has-profile(config.id, LaunchOptions.revision);
                     clicked => { root.selected = index; }
                 }
             }
@@ -187,35 +225,52 @@ component ConfigBrowser inherits HorizontalLayout {
         border-radius: 12px;
 
         VerticalLayout {
-            padding: 20px;
-            spacing: 14px;
+            padding: 22px;
+            spacing: 16px;
 
             HorizontalLayout {
                 vertical-stretch: 0;
-                spacing: 10px;
+                spacing: 16px;
 
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    spacing: 2px;
+                    spacing: 4px;
 
-                    Text {
-                        text: root.current.name;
-                        color: Theme.primary-text;
-                        font-size: 16px;
-                        font-weight: 600;
-                        overflow: elide;
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        Text {
+                            text: root.current.name;
+                            color: Theme.primary-text;
+                            font-size: 18px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        if root.current.verified: VerticalLayout {
+                            alignment: center;
+                            Badge {
+                                text: Strings.launch-verified;
+                                tint: Theme.accent;
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
                     }
                     Text {
                         text: Strings.launch-by + " " + root.current.author;
                         color: Theme.secondary-text;
                         font-size: 12px;
+                        overflow: elide;
                     }
                 }
-                if root.current.verified: VerticalLayout {
+                VerticalLayout {
                     alignment: start;
-                    Badge {
-                        text: Strings.launch-verified;
-                        tint: Theme.accent;
+
+                    ActionButton {
+                        primary: !root.saved;
+                        icon: root.saved ? Icons.shared-check : Icons.shared-save;
+                        text: root.saved ? Strings.launch-profile-saved : Strings.launch-save-profile;
+                        enabled: !root.saved;
+                        clicked => { LaunchOptions.save-profile(root.current); }
                     }
                 }
             }
@@ -228,12 +283,31 @@ component ConfigBrowser inherits HorizontalLayout {
                 wrap: word-wrap;
             }
 
-            Text {
+            Rectangle {
                 vertical-stretch: 0;
-                text: Strings.launch-arguments;
-                color: Theme.tertiary-text;
-                font-size: 11px;
-                font-weight: 600;
+                height: 1px;
+                background: Theme.border-bottom;
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 8px;
+
+                Text {
+                    text: Strings.launch-arguments.to-uppercase();
+                    color: Theme.tertiary-text;
+                    font-size: 11px;
+                    font-weight: 600;
+                    letter-spacing: 0.6px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.current.options.length;
+                    color: Theme.tertiary-text;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
             }
 
             Rectangle {
@@ -250,10 +324,10 @@ component ConfigBrowser inherits HorizontalLayout {
 
                     arg-rows := VerticalLayout {
                         width: args.width;
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        padding-top: 4px;
-                        padding-bottom: 4px;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 2px;
+                        padding-bottom: 2px;
                         alignment: start;
 
                         for option[index] in root.current.options: ArgumentRow {
@@ -261,19 +335,6 @@ component ConfigBrowser inherits HorizontalLayout {
                             first: index == 0;
                         }
                     }
-                }
-            }
-
-            HorizontalLayout {
-                vertical-stretch: 0;
-                alignment: end;
-
-                ActionButton {
-                    primary: !root.saved;
-                    icon: root.saved ? Icons.shared-check : Icons.sidebar-downloads;
-                    text: root.saved ? Strings.launch-profile-saved : Strings.launch-save-profile;
-                    enabled: !root.saved;
-                    clicked => { LaunchOptions.save-profile(root.current); }
                 }
             }
         }
