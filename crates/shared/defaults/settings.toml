@@ -75,7 +75,10 @@ retry_on_failure = true
 retry_count = 3
 connection_timeout = 5
 download_routing = { default = "standard", options = ["standard", "alternate"] }
-split_connection = false
+split_connection = true
+split_override = false
+split_chunks = 4
+split_trigger = 8
 
 [security]
 root_loading = { default = false, per_game = true }

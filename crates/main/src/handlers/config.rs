@@ -189,6 +189,9 @@ fn fields() -> Vec<Field> {
             CONNECTION_TIMEOUT => connection_timeout,
             DOWNLOAD_ROUTING => download_routing,
             SPLIT_CONNECTION => split_connection,
+            SPLIT_OVERRIDE => split_override,
+            SPLIT_CHUNKS => split_chunks,
+            SPLIT_TRIGGER => split_trigger,
 
             PATH_FINDING => path_finding,
             LOADER_PROVIDER => loader_provider,

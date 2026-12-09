@@ -97,7 +97,10 @@ export global SettingsSearch {
         { id: "settings-retry-count", title: Strings.settings-retry-count, description: Strings.settings-retry-count-hint, tab: 5, section: Strings.settings-connection, keywords: "retry attempts tries" },
         { id: "settings-timeout", title: Strings.settings-timeout, description: Strings.settings-timeout-hint, tab: 5, section: Strings.settings-connection, keywords: "timeout wait seconds slow" },
         { id: "settings-download-routing", title: Strings.settings-download-routing, description: Strings.settings-download-routing-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "gamebanana api mirror server download" },
-        { id: "settings-split-connection", title: Strings.settings-split-connection, description: Strings.settings-split-connection-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "threads parallel speed multi download" },
+        { id: "settings-split-connection", title: Strings.settings-split-connection, description: Strings.settings-split-connection-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "threads parallel speed multi download experimental" },
+        { id: "settings-split-override", title: Strings.settings-split-override, description: Strings.settings-split-override-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "split connection manual custom advanced" },
+        { id: "settings-split-chunks", title: Strings.settings-split-chunks, description: Strings.settings-split-chunks-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "split connection chunks parts threads parallel" },
+        { id: "settings-split-trigger", title: Strings.settings-split-trigger, description: Strings.settings-split-trigger-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "split connection size threshold minimum mb" },
         { id: "settings-launch-options-row", title: Strings.settings-launch-options-row, description: Strings.settings-launch-options-row-hint, tab: 3, section: Strings.settings-launch-options, keywords: "arguments args dx12 dx11 resolution command line flags" },
         { id: "settings-view-online", title: Strings.settings-view-online, description: Strings.settings-view-online-hint, tab: 3, section: Strings.settings-launch-options, keywords: "" },
         { id: "settings-telemetry", title: Strings.settings-telemetry, description: Strings.settings-telemetry-hint, tab: 7, section: Strings.settings-logs, keywords: "analytics tracking data privacy" },
@@ -1414,12 +1417,50 @@ export component SettingsPage inherits Rectangle {
                     ToggleRow {
                         search-id: "settings-split-connection";
                         title: Strings.settings-split-connection;
+                        badge: Strings.settings-experimental;
                         description: Strings.settings-split-connection-hint;
                         value <=> Config.split-connection;
-                        default-value: false;
+                        default-value: true;
                         info-kind: InfoKind.info;
                         info-shown: Config.split-connection;
                         info: [{ text: Strings.settings-split-connection-info }];
+                    }
+                    ToggleRow {
+                        nested: true;
+                        shown: Config.split-connection;
+                        search-id: "settings-split-override";
+                        title: Strings.settings-split-override;
+                        description: Strings.settings-split-override-hint;
+                        value <=> Config.split-override;
+                        default-value: false;
+                    }
+                    SliderRow {
+                        nested: true;
+                        shown: Config.split-connection && Config.split-override;
+                        search-id: "settings-split-chunks";
+                        title: Strings.settings-split-chunks;
+                        description: Strings.settings-split-chunks-hint;
+                        minimum: 2;
+                        maximum: 16;
+                        step: 1;
+                        value <=> Config.split-chunks;
+                        default-value: 4;
+                        info-kind: InfoKind.warning;
+                        info-shown: Config.split-chunks > 8;
+                        info: [{ text: Strings.settings-split-chunks-warning }];
+                    }
+                    SliderRow {
+                        nested: true;
+                        shown: Config.split-connection && Config.split-override;
+                        search-id: "settings-split-trigger";
+                        title: Strings.settings-split-trigger;
+                        description: Strings.settings-split-trigger-hint;
+                        minimum: 4;
+                        maximum: 128;
+                        step: 1;
+                        unit: " MB";
+                        value <=> Config.split-trigger;
+                        default-value: 8;
                     }
                 }
             }
