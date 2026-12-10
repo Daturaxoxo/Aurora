@@ -12,3 +12,6 @@ levels = [true, true, true, true, true]
 
 [colours]
 recent = []
+
+[notices]
+ual_modules = true

@@ -284,6 +284,7 @@ export component ProgressBar inherits Rectangle {
 export component Badge inherits Rectangle {
     in property <string> text;
     in property <color> tint;
+    in property <bool> keep-case;
 
     width: ceil(label.preferred-width / 1phx) * 1phx + 18px;
     height: 20px;
@@ -295,7 +296,7 @@ export component Badge inherits Rectangle {
     label := Text {
         x: 8px;
         height: parent.height;
-        text: root.text.to-uppercase();
+        text: root.keep-case ? root.text : root.text.to-uppercase();
         color: root.tint;
         font-size: 10px;
         font-weight: 700;

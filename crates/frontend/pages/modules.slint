@@ -1,0 +1,767 @@
+import { Theme } from "../global/theme.slint";
+import { Motion, Preferences, Config, Spotlight, Gestures, Sounds } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Navigation, Page } from "../global/navigation.slint";
+import { Modules, ModuleRow, ModuleWarning, ModuleImport } from "../global/data.slint";
+import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { ActionButton, Toggle, TextField, Badge } from "../library/controls.slint";
+import { Gate, SectionTitle, Fact } from "../library/layout.slint";
+import { Confirm, ConfirmKind } from "../library/dialogs.slint";
+import { Menu } from "../library/overlays.slint";
+
+component ModuleItem inherits Rectangle {
+    in property <ModuleRow> module;
+    in property <int> index;
+    in property <bool> selected;
+    in property <bool> renaming;
+    callback clicked();
+    callback menu(length, length);
+
+    height: 44px;
+    border-radius: 8px;
+    background: root.selected ? Theme.accent-soft : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                root.menu(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    source: Icons.modules-dll;
+                    colorize: root.selected || touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
+                    animate colorize { duration: Motion.hover; }
+                }
+                if root.module.alert > 0: Rectangle {
+                    x: 10px;
+                    y: -2px;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: root.module.alert == 2 ? Theme.danger : Theme.warning;
+                    border-width: 1px;
+                    border-color: Theme.backdrop;
+                }
+            }
+        }
+
+        if !root.renaming: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+
+            Text {
+                text: root.module.name;
+                color: root.module.enabled ? Theme.primary-text : Theme.secondary-text;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.module.size;
+                color: Theme.tertiary-text;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        if root.renaming: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+
+            TextField {
+                text: root.module.name;
+                field-height: 28px;
+                init => { self.start-editing(); }
+                accepted(text) => { Modules.rename(root.index, text); }
+                changed focused => {
+                    if !self.focused && self.text == root.module.name { Modules.renaming = -1; }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: switch.width;
+                height: switch.height;
+
+                switch := Toggle {
+                    checked: root.module.enabled;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Sounds.play(); Modules.toggle(root.index); }
+                }
+            }
+        }
+    }
+}
+
+component Warning inherits Rectangle {
+    in property <ModuleWarning> warning;
+    in property <int> index;
+
+    property <color> tint: root.warning.danger ? Theme.danger : Theme.warning;
+
+    height: ceil(body.preferred-height / 1phx) * 1phx;
+    border-radius: 8px;
+    background: root.tint.with-alpha(0.08);
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.25);
+
+    body := HorizontalLayout {
+        padding: 10px;
+        padding-left: 12px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+
+            Image {
+                width: 16px;
+                height: 16px;
+                source: root.warning.danger ? Icons.shared-danger : Icons.shared-warning;
+                colorize: root.tint;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+
+            Text {
+                text: root.warning.text;
+                color: Theme.primary-text;
+                font-size: 12px;
+                font-weight: 500;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.warning.hint;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.warning.action != "": VerticalLayout {
+            alignment: center;
+
+            ActionButton {
+                icon: Icons.shared-check;
+                text: root.warning.action;
+                clicked => { Modules.act(root.index); }
+            }
+        }
+
+        @children
+    }
+}
+
+component HashFact inherits VerticalLayout {
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    spacing: 3px;
+
+    Text {
+        text: Strings.modules-hash;
+        color: Theme.tertiary-text;
+        font-size: 11px;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        spacing: 6px;
+
+        Text {
+            horizontal-stretch: 0;
+            text: Modules.detail.hash-short;
+            color: copy.has-hover ? Theme.primary-text : Theme.secondary-text;
+            font-size: 13px;
+            overflow: elide;
+            animate color { duration: Motion.hover; }
+        }
+        if Modules.detail.hash != "": VerticalLayout {
+            alignment: center;
+            Image {
+                width: 13px;
+                height: 13px;
+                source: Icons.shared-copy;
+                colorize: copy.has-hover ? Preferences.icon-hover : Preferences.icon-dim;
+                animate colorize { duration: Motion.hover; }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+
+    copy := TouchArea {
+        enabled: Modules.detail.hash != "";
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); Modules.copy-hash(); }
+    }
+}
+
+component Imports inherits Rectangle {
+    property <int> columns: root.width >= 520px ? 4 : 3;
+    property <length> gap: 6px;
+    property <length> cell-height: 28px;
+    property <length> cell-width: floor((root.width - root.gap * (root.columns - 1)) / root.columns / 1phx) * 1phx;
+    property <int> count: Modules.imports.length;
+    property <int> limit: root.columns * 2;
+    property <bool> folds: root.count > root.limit;
+    property <bool> expanded;
+    property <int> shown: root.expanded || !root.folds ? root.count : root.limit - 1;
+    property <int> cells: root.shown + (root.folds ? 1 : 0);
+    property <int> selected: Modules.selected;
+
+    changed selected => { root.expanded = false; }
+
+    height: root.cells == 0 ? 0px : ceil(root.cells / root.columns) * (root.cell-height + root.gap) - root.gap;
+    animate height { duration: Motion.toggle; easing: ease-out-quart; }
+    clip: true;
+
+    if root.folds: Rectangle {
+        x: mod(root.shown, root.columns) * (root.cell-width + root.gap);
+        y: floor(root.shown / root.columns) * (root.cell-height + root.gap);
+        width: root.cell-width;
+        height: root.cell-height;
+        border-radius: 7px;
+        background: more.pressed ? Theme.pressed : more.has-hover ? Theme.hover : transparent;
+        border-width: 1px;
+        border-color: Theme.border-top;
+        animate background { duration: Motion.hover; }
+
+        more := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Sounds.play(); root.expanded = !root.expanded; }
+        }
+
+        Text {
+            x: 9px;
+            width: parent.width - 18px;
+            height: parent.height;
+            text: root.expanded ? Strings.modules-less : "+" + (root.count - root.shown) + " " + Strings.modules-more;
+            color: more.has-hover ? Theme.primary-text : Theme.secondary-text;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    for item[index] in Modules.imports: Rectangle {
+        visible: index < root.shown;
+        x: mod(index, root.columns) * (root.cell-width + root.gap);
+        y: floor(index / root.columns) * (root.cell-height + root.gap);
+        width: root.cell-width;
+        height: root.cell-height;
+        border-radius: 7px;
+        background: item.system ? Theme.hover : Theme.accent-strong.with-alpha(0.12);
+        border-width: 1px;
+        border-color: item.system ? Theme.border-bottom : Theme.accent-strong.with-alpha(0.3);
+
+        Text {
+            x: 9px;
+            width: parent.width - 18px;
+            height: parent.height;
+            text: item.name;
+            color: item.system ? Theme.secondary-text : Theme.primary-text;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component Notes inherits Rectangle {
+    min-height: 96px;
+    border-radius: 10px;
+    background: Theme.shadow.with-alpha(0.25);
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.border-top : Theme.border-bottom;
+    animate border-color { duration: Motion.hover; }
+    clip: true;
+
+    TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
+
+    if input.text == "": Text {
+        x: 12px;
+        y: 10px;
+        width: parent.width - 24px;
+        text: Strings.modules-notes-placeholder;
+        color: Theme.tertiary-text;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+
+    input := TextInput {
+        x: 12px;
+        y: 10px;
+        width: parent.width - 24px;
+        height: parent.height - 20px;
+        text <=> Modules.note;
+        single-line: false;
+        wrap: word-wrap;
+        color: Theme.primary-text;
+        selection-background-color: Theme.selection;
+        font-size: 12px;
+        edited => { Modules.save-note(self.text); }
+    }
+}
+
+component Details inherits Rectangle {
+    flick := Flickable {
+        interactive: !Gestures.locked;
+        content-height: max(self.height, ceil(body.preferred-height / 1phx) * 1phx);
+
+        body := VerticalLayout {
+            width: flick.width;
+            height: flick.content-height;
+            padding: 16px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 10px;
+
+                Rectangle {
+                    width: 38px;
+                    height: 38px;
+                    border-radius: 10px;
+                    background: Theme.hover;
+                    border-width: 1px;
+                    border-color: Theme.glass-border;
+
+                    Image {
+                        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                        width: 18px;
+                        height: 18px;
+                        source: Icons.modules-dll;
+                        colorize: Preferences.icon-hover;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            horizontal-stretch: 0;
+                            text: Modules.detail.name;
+                            color: Theme.primary-text;
+                            font-size: 15px;
+                            font-weight: 600;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        if Modules.detail.badge != "": VerticalLayout {
+                            alignment: center;
+                            Badge {
+                                text: Modules.detail.badge;
+                                tint: Theme.accent-strong;
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if Modules.detail.byline != "": Text {
+                        text: Modules.detail.byline;
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    ActionButton {
+                        icon: Icons.shared-folder;
+                        tooltip: Strings.modules-reveal-tip;
+                        clicked => { Modules.reveal(Modules.selected); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+
+                    Rectangle {
+                        width: switch.width;
+                        height: switch.height;
+
+                        switch := Toggle {
+                            checked: Modules.selected >= 0 && Modules.rows[Modules.selected].enabled;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Sounds.play(); Modules.toggle(Modules.selected); }
+                        }
+                    }
+                }
+            }
+
+            if Modules.detail.description != "": Text {
+                vertical-stretch: 0;
+                text: Modules.detail.description;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            for warning[index] in Modules.warnings: Warning {
+                vertical-stretch: 0;
+                warning: warning;
+                index: index;
+            }
+
+            VerticalLayout {
+                vertical-stretch: 0;
+                spacing: 10px;
+
+                SectionTitle { text: Strings.modules-section-file; }
+
+                GridLayout {
+                    spacing-horizontal: 16px;
+                    spacing-vertical: 12px;
+
+                    Row {
+                        Fact {
+                            label: Strings.modules-type;
+                            value: Modules.detail.loading ? Strings.modules-reading : Modules.detail.kind;
+                        }
+                        Fact {
+                            label: Strings.modules-size;
+                            value: Modules.detail.size;
+                        }
+                        Fact {
+                            label: Strings.modules-signature;
+                            value: Modules.detail.loading ? Strings.modules-reading : Modules.detail.signature;
+                            tint: Modules.detail.signed == 2 ? Theme.success : Modules.detail.signed == 1 ? Theme.warning : Theme.primary-text;
+                        }
+                    }
+                    Row {
+                        Fact {
+                            label: Strings.modules-built;
+                            value: Modules.detail.loading ? Strings.modules-reading : Modules.detail.built;
+                        }
+                        Fact {
+                            label: Strings.modules-added;
+                            value: Modules.detail.added;
+                        }
+                        HashFact { }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                vertical-stretch: 0;
+                spacing: 8px;
+
+                SectionTitle { text: Strings.modules-section-imports; }
+                Text {
+                    text: Modules.imports.length == 0 && !Modules.detail.loading ? Strings.modules-imports-none : Strings.modules-imports-hint;
+                    color: Theme.secondary-text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                Imports { }
+            }
+
+            VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 8px;
+
+                SectionTitle { text: Strings.modules-section-notes; }
+                Notes { vertical-stretch: 1; }
+            }
+        }
+    }
+}
+
+component ModulesTab inherits HorizontalLayout {
+    callback menu(int, length, length);
+
+    spacing: 12px;
+
+    FrostedPanel {
+        width: 272px;
+        border-radius: 12px;
+
+        side := VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            TextField {
+                icon: Icons.settings-search;
+                placeholder: Strings.modules-search;
+                edited(text) => { Modules.search(text); }
+            }
+
+            ActionButton {
+                wide: true;
+                width: side.width - 24px;
+                icon: Icons.shared-file-add;
+                text: Strings.modules-add;
+                tooltip: Strings.modules-add-tip;
+                clicked => { Modules.add(); }
+            }
+
+            list := Flickable {
+                vertical-stretch: 1;
+                interactive: !Gestures.locked;
+                content-height: rows.preferred-height;
+
+                rows := VerticalLayout {
+                    width: list.width;
+                    alignment: start;
+                    spacing: 2px;
+
+                    for module[index] in Modules.rows: VerticalLayout {
+                        if module.shown: ModuleItem {
+                            module: module;
+                            index: index;
+                            selected: index == Modules.selected;
+                            renaming: index == Modules.renaming;
+                            clicked => { Modules.select(index); }
+                            menu(x, y) => { root.menu(index, x, y); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FrostedPanel {
+        horizontal-stretch: 1;
+        border-radius: 12px;
+
+        if Modules.selected >= 0: Details { }
+    }
+}
+
+export component ModulesPage inherits Rectangle {
+    in property <bool> shown;
+    property <length> margin: 16px;
+    property <length> top: 58px;
+    property <bool> ual: Config.loader-provider != 0 && Modules.ual-notice;
+    property <bool> enabled: Config.third-party-modules;
+    property <length> body: root.top + (root.ual ? notice.height + 12px : 0px);
+
+    property <int> menu-id;
+    property <int> menu-target: -1;
+    property <int> picks: Menu.picks;
+    property <int> answers: Confirm.answers;
+
+    init => {
+        root.menu-id = Menu.next-owner;
+        Menu.next-owner += 1;
+    }
+
+    changed shown => {
+        if root.shown { Modules.refresh(); }
+    }
+
+    changed picks => {
+        if Menu.picked-owner != root.menu-id { return; }
+        if Menu.picked-index == 0 { Modules.renaming = root.menu-target; }
+        if Menu.picked-index == 1 { Modules.reveal(root.menu-target); }
+        if Menu.picked-index == 2 { Modules.export(root.menu-target); }
+        if Menu.picked-index == 3 {
+            Confirm.ask(31, ConfirmKind.danger, Strings.modules-delete-title, Strings.modules-delete-text, Strings.modules-delete-button);
+        }
+    }
+
+    changed answers => {
+        if Confirm.answer && Confirm.answer-owner == 31 { Modules.delete(root.menu-target); }
+    }
+
+    function open-menu(index: int, x: length, y: length) {
+        root.menu-target = index;
+        Menu.options = [
+            { text: Strings.modules-rename, icon: Icons.shared-edit },
+            { text: Strings.modules-reveal, icon: Icons.shared-folder },
+            { text: Strings.modules-export, icon: Icons.shared-export },
+            { text: Strings.modules-delete, icon: Icons.shared-delete, danger: true },
+        ];
+        Menu.selected = -1;
+        Menu.highlight = -1;
+        Menu.x = round(x / 1phx) * 1phx;
+        Menu.y = round(y / 1phx) * 1phx;
+        Menu.width = 168px;
+        Menu.anchor = 0px;
+        Menu.owner = root.menu-id;
+        Menu.open = true;
+    }
+
+    function switch-loader() {
+        Config.loader-proxy = Config.loader-proxy == 1 ? 2 : 0;
+        Config.loader-provider = 0;
+    }
+
+    function open-settings() {
+        Navigation.settings-tab = 6;
+        Navigation.current = Page.settings;
+        Spotlight.target = "settings-third-party";
+        Spotlight.pulses += 1;
+    }
+
+    Text {
+        x: root.margin + 4px;
+        y: 16px;
+        height: 34px;
+        text: Strings.nav-third-party-modules;
+        color: Theme.primary-text;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    Reveal {
+        y: root.top;
+        height: root.height - root.top * 2;
+        visible: !root.enabled;
+        shown: root.shown && !root.enabled;
+        delay: 60ms;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+
+                Gate {
+                    icon: Icons.settings-security;
+                    title: Strings.modules-off;
+                    hint: Strings.modules-off-hint;
+
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        alignment: center;
+
+                        ActionButton {
+                            primary: true;
+                            icon: Icons.sidebar-settings;
+                            text: Strings.modules-open-settings;
+                            clicked => { root.open-settings(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Reveal {
+        x: root.margin;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: notice.height;
+        visible: root.enabled && root.ual;
+        shown: root.shown && root.enabled && root.ual;
+        delay: 60ms;
+
+        FrostedPanel {
+            border-radius: 8px;
+
+            notice := Warning {
+                warning: { text: Strings.modules-ual, hint: Strings.modules-ual-hint, danger: false, action: "" };
+
+                VerticalLayout {
+                    alignment: center;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        ActionButton {
+                            quiet: true;
+                            icon: Icons.close;
+                            text: Strings.modules-hide;
+                            clicked => { Modules.ual-notice = false; }
+                        }
+                        ActionButton {
+                            primary: true;
+                            icon: Icons.games-switch;
+                            text: Strings.modules-switch;
+                            clicked => { root.switch-loader(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Reveal {
+        x: root.margin;
+        y: root.body;
+        width: root.width - root.margin * 2;
+        height: root.height - root.body - root.margin;
+        visible: root.enabled && Modules.rows.length > 0;
+        shown: root.shown && root.enabled && Modules.rows.length > 0;
+        delay: 60ms;
+
+        ModulesTab {
+            menu(index, x, y) => { root.open-menu(index, x, y); }
+        }
+    }
+
+    Reveal {
+        y: root.body;
+        height: root.height - root.body - root.top;
+        visible: root.enabled && Modules.rows.length == 0;
+        shown: root.shown && root.enabled && Modules.rows.length == 0;
+        delay: 60ms;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+
+                Gate {
+                    icon: Icons.sidebar-modules;
+                    title: Strings.modules-empty;
+                    hint: Strings.modules-empty-hint;
+
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        alignment: center;
+
+                        ActionButton {
+                            primary: true;
+                            icon: Icons.shared-file-add;
+                            text: Strings.modules-add;
+                            clicked => { Modules.add(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

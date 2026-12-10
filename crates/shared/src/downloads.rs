@@ -17,7 +17,45 @@ pub fn online() -> bool {
     crate::config::get_or(&File::Settings, key::ONLINE, true)
 }
 
-pub fn fetch(url: &str, dest: &Path, mut progress: impl FnMut(u64, Option<u64>)) -> io::Result<()> {
+#[derive(Default)]
+pub struct Control {
+    paused: AtomicBool,
+    cancelled: AtomicBool,
+}
+
+impl Control {
+    pub fn pause(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+
+    fn hold(&self) -> io::Result<()> {
+        while self.is_paused() && !self.is_cancelled() {
+            std::thread::sleep(REPORT_EVERY);
+        }
+        if self.is_cancelled() {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "the download was cancelled"));
+        }
+        Ok(())
+    }
+}
+
+pub fn fetch(url: &str, dest: &Path, progress: impl FnMut(u64, Option<u64>)) -> io::Result<()> {
+    fetch_controlled(url, dest, &Control::default(), progress)
+}
+
+pub fn fetch_controlled(url: &str, dest: &Path, control: &Control, mut progress: impl FnMut(u64, Option<u64>)) -> io::Result<()> {
     let retries: u32 = if crate::config::get_or(&File::Settings, key::RETRY_ON_FAILURE, true) {
         crate::config::get_or::<f64>(&File::Settings, key::RETRY_COUNT, 3.0).max(0.0) as u32
     } else {
@@ -27,8 +65,12 @@ pub fn fetch(url: &str, dest: &Path, mut progress: impl FnMut(u64, Option<u64>))
     let mut attempt = 0;
     loop {
         let split = split.as_ref().filter(|_| retries == 0 || attempt < retries);
-        match fetch_once(url, dest, split, retries, &mut progress) {
+        match fetch_once(url, dest, split, retries, control, &mut progress) {
             Ok(()) => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                let _ = fs::remove_file(dest);
+                return Err(e);
+            }
             Err(e) if attempt < retries => {
                 attempt += 1;
                 warn!("download of {url} failed ({e}), retrying ({attempt}/{retries})");
@@ -137,8 +179,10 @@ fn fetch_once(
     dest: &Path,
     split: Option<&Split>,
     retries: u32,
+    control: &Control,
     progress: &mut impl FnMut(u64, Option<u64>),
 ) -> io::Result<()> {
+    control.hold()?;
     let agent = agent();
     let mut request = agent.get(url).header("Accept-Encoding", "identity");
     if split.is_some() {
@@ -152,12 +196,12 @@ fn fetch_once(
         && source.total >= split.trigger
     {
         info!("downloading {url} in {} chunks ({} bytes)", split.chunks, source.total);
-        return fetch_split(&agent, response, &source, split.chunks, dest, retries, progress);
+        return fetch_split(&agent, response, &source, split.chunks, dest, retries, control, progress);
     }
-    stream(response, dest, progress)
+    stream(response, dest, control, progress)
 }
 
-fn stream(response: Response<ureq::Body>, dest: &Path, progress: &mut impl FnMut(u64, Option<u64>)) -> io::Result<()> {
+fn stream(response: Response<ureq::Body>, dest: &Path, control: &Control, progress: &mut impl FnMut(u64, Option<u64>)) -> io::Result<()> {
     if response.body().mime_type() == Some("text/html") {
         return Err(io::Error::other("the server sent a web page instead of the file which is a sign of ratelimiting"));
     }
@@ -173,6 +217,7 @@ fn stream(response: Response<ureq::Body>, dest: &Path, progress: &mut impl FnMut
     let mut reported = Instant::now();
     progress(0, total);
     loop {
+        control.hold()?;
         let read = reader.read(&mut buffer)?;
         if read == 0 {
             break;
@@ -202,6 +247,7 @@ fn fetch_split(
     chunks: u64,
     dest: &Path,
     retries: u32,
+    control: &Control,
     progress: &mut impl FnMut(u64, Option<u64>),
 ) -> io::Result<()> {
     if let Some(parent) = dest.parent() {
@@ -224,7 +270,7 @@ fn fetch_split(
                 let opened = first.take();
                 let (received, failed) = (&received, &failed);
                 scope.spawn(move || {
-                    let result = chunk(agent, source, start, end, opened, dest, retries, received, failed);
+                    let result = chunk(agent, source, start, end, opened, dest, retries, control, received, failed);
                     if result.is_err() {
                         failed.store(true, Ordering::Relaxed);
                     }
@@ -242,6 +288,7 @@ fn fetch_split(
             .map(|worker| worker.join().unwrap_or_else(|_| Err(io::Error::other("a download thread panicked"))))
             .collect::<io::Result<()>>()
     })?;
+    control.hold()?;
 
     if failed.load(Ordering::Relaxed) || received.load(Ordering::Relaxed) != total {
         return Err(io::Error::other("a chunk of the download went missing")); // better catch it before you lose it LOL mb i'm tweaking -datura
@@ -259,6 +306,7 @@ fn chunk(
     mut opened: Option<Response<ureq::Body>>,
     dest: &Path,
     retries: u32,
+    control: &Control,
     received: &AtomicU64,
     failed: &AtomicBool,
 ) -> io::Result<()> {
@@ -282,6 +330,7 @@ fn chunk(
                 if failed.load(Ordering::Relaxed) {
                     return Ok(());
                 }
+                control.hold()?;
                 let read = reader.read(&mut buffer)?;
                 if read == 0 {
                     break;
@@ -297,6 +346,7 @@ fn chunk(
         };
         match transfer() {
             Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
             Err(e) if attempt < retries => {
                 attempt += 1;
                 warn!("chunk {start}-{end} of {} failed at {position} ({e}) and we will now resume ({attempt}/{retries})", source.url);

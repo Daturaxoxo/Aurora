@@ -80,6 +80,79 @@ component InfoLink inherits Rectangle {
     }
 }
 
+export component SectionTitle inherits Text {
+    color: Theme.tertiary-text;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+export component Fact inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> tint: Theme.primary-text;
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    spacing: 3px;
+
+    Text {
+        text: root.label;
+        color: Theme.tertiary-text;
+        font-size: 11px;
+        overflow: elide;
+    }
+    Text {
+        text: root.value;
+        color: root.tint;
+        font-size: 13px;
+        overflow: elide;
+    }
+}
+
+export component Gate inherits FrostedPanel {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> hint;
+
+    width: 440px;
+    height: ceil(body.preferred-height / 1phx) * 1phx;
+    border-radius: 12px;
+
+    body := VerticalLayout {
+        padding: 28px;
+        padding-left: 36px;
+        padding-right: 36px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                width: 28px;
+                height: 28px;
+                source: root.icon;
+                colorize: Preferences.icon-dim;
+            }
+        }
+        Text {
+            text: root.title;
+            color: Theme.primary-text;
+            font-size: 16px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.hint;
+            color: Theme.secondary-text;
+            font-size: 13px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        @children
+    }
+}
+
 export component InfoBox inherits Rectangle {
     in property <InfoKind> kind;
     in property <[InfoLine]> lines;

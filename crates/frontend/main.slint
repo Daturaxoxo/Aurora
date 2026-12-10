@@ -3,7 +3,7 @@ import { Sizes, Typography, Motion, Preferences, Config, HomeLayout, Backdrop, S
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Console, LogLevel, LogRow } from "global/data.slint";
+import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Addons, AddonRow, AddonDetail, Console, LogLevel, LogRow } from "global/data.slint";
 import { ConfirmDialog, Confirm, ConfirmKind, LaunchDialog } from "library/dialogs.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
@@ -11,12 +11,14 @@ import { GamesPage } from "pages/games.slint";
 import { DownloadsPage } from "pages/downloads.slint";
 import { LaunchPage } from "pages/launch.slint";
 import { LuaPage } from "pages/lua.slint";
+import { ModulesPage } from "pages/modules.slint";
+import { AddonsPage } from "pages/addons.slint";
 import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint";
 import { ConsolePage, ConsoleWindow } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu, MenuOption, HintLayer, ToastHost, Toast, ToastItem, ToastKind, ToastStyle } from "library/overlays.slint";
 import { ModelViewer, ModelViewerWindow } from "pages/viewer.slint";
 import { WindowButton, MacButtons } from "library/controls.slint";
-export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption, Toast, ToastItem, ToastKind, ToastStyle, ModelViewer, ModelViewerWindow }
+export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Addons, AddonRow, AddonDetail, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption, Toast, ToastItem, ToastKind, ToastStyle, ModelViewer, ModelViewerWindow }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -590,6 +592,14 @@ export component MainWindow inherits Window {
                     downloads-page := PageSlot {
                         active: Navigation.current == Page.downloads;
                         DownloadsPage { shown: downloads-page.shown; }
+                    }
+                    addons-page := PageSlot {
+                        active: Navigation.current == Page.addons;
+                        AddonsPage { shown: addons-page.shown; }
+                    }
+                    modules-page := PageSlot {
+                        active: Navigation.current == Page.third-party-modules;
+                        ModulesPage { shown: modules-page.shown; }
                     }
                     lua-page := PageSlot {
                         active: Navigation.current == Page.lua-scripting;

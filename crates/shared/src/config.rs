@@ -99,11 +99,17 @@ pub mod key {
     pub const GAMES_SEEN: &str = "games.seen";
     pub const CONSOLE_LEVELS: &str = "console.levels";
     pub const RECENT_COLOURS: &str = "colours.recent";
+    pub const NOTICE_UAL_MODULES: &str = "notices.ual_modules";
 
     pub const HOTKEYS: &str = "hotkeys";
 
     pub const GAME_DIRECTORY: &str = "path";
     pub const LUA_ENABLED: &str = "lua.enabled";
+    pub const MODULES_ENABLED: &str = "modules.enabled";
+    pub const MODULES_FILES: &str = "modules.files";
+    pub const ADDONS_INSTALLED: &str = "addons.installed";
+    pub const ADDONS_DISABLED: &str = "addons.disabled";
+    pub const ADDONS_VARIANTS: &str = "addons.variants";
 
     pub const LAUNCH_OPTIONS: &str = "options";
     pub const LAUNCH_PROFILES: &str = "profiles";

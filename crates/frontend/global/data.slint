@@ -208,6 +208,118 @@ export global Lua {
     pure callback newline(string, int, int) -> LuaEdit;
 }
 
+export struct ModuleRow {
+    name: string,
+    file: string,
+    size: string,
+    enabled: bool,
+    alert: int,
+    shown: bool,
+}
+
+export struct ModuleImport {
+    name: string,
+    system: bool,
+}
+
+export struct ModuleWarning {
+    text: string,
+    hint: string,
+    danger: bool,
+    action: string,
+}
+
+export struct ModuleDetail {
+    name: string,
+    file: string,
+    byline: string,
+    description: string,
+    badge: string,
+    kind: string,
+    size: string,
+    signature: string,
+    signed: int,
+    built: string,
+    added: string,
+    hash: string,
+    hash-short: string,
+    loading: bool,
+}
+
+export global Modules {
+    in-out property <[ModuleRow]> rows;
+    in-out property <int> selected: -1;
+    in-out property <int> renaming: -1;
+    in-out property <bool> ual-notice: true;
+    in-out property <ModuleDetail> detail;
+    in-out property <string> note;
+    in-out property <[ModuleWarning]> warnings;
+    in-out property <[ModuleImport]> imports;
+    callback refresh();
+    callback select(int);
+    callback add();
+    callback toggle(int);
+    callback rename(int, string);
+    callback delete(int);
+    callback export(int);
+    callback reveal(int);
+    callback search(string);
+    callback save-note(string);
+    callback copy-hash();
+    callback act(int);
+}
+
+export struct AddonRow {
+    name: string,
+    author: string,
+    thumb: image,
+    has-thumb: bool,
+    installed: bool,
+    enabled: bool,
+    update: bool,
+    shown: bool,
+}
+
+export struct AddonDetail {
+    name: string,
+    version: string,
+    description: string,
+    author: string,
+    source: string,
+    link: string,
+    size: string,
+    status: string,
+    banner: image,
+    has-banner: bool,
+    installed: bool,
+    update: bool,
+}
+
+export global Addons {
+    in-out property <[AddonRow]> rows;
+    in-out property <int> selected: -1;
+    in-out property <AddonDetail> detail;
+    in-out property <[MenuOption]> variants;
+    in-out property <int> variant;
+    in-out property <bool> busy;
+    in-out property <bool> extracting;
+    in-out property <bool> paused;
+    in-out property <float> progress;
+    in-out property <string> received;
+    in-out property <string> error;
+    callback refresh();
+    callback select(int);
+    callback search(string);
+    callback toggle(int);
+    callback install();
+    callback pause();
+    callback cancel();
+    callback remove();
+    callback open-link();
+    callback reveal();
+    callback pick-variant(int);
+}
+
 export enum PathKind {
     folder,
     file,

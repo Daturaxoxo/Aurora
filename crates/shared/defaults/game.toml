@@ -2,3 +2,6 @@ path = ""
 
 [lua]
 enabled = []
+
+[modules]
+enabled = []

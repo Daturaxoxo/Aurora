@@ -5,52 +5,10 @@ import { Strings } from "../global/translations.slint";
 import { Navigation, Page } from "../global/navigation.slint";
 import { Games, Lua, LuaScript, LuaEdit, Links } from "../global/data.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { Gate } from "../library/layout.slint";
 import { ActionButton, PillSwitch, ProgressBar, Toggle, TextField, Badge } from "../library/controls.slint";
 import { Confirm, ConfirmKind } from "../library/dialogs.slint";
 import { Menu } from "../library/overlays.slint";
-
-component Gate inherits FrostedPanel {
-    in property <image> icon;
-    in property <string> title;
-    in property <string> hint;
-
-    width: 440px;
-    height: ceil(body.preferred-height / 1phx) * 1phx;
-    border-radius: 12px;
-
-    body := VerticalLayout {
-        padding: 28px;
-        padding-left: 36px;
-        padding-right: 36px;
-        spacing: 6px;
-
-        HorizontalLayout {
-            alignment: center;
-            Image {
-                width: 28px;
-                height: 28px;
-                source: root.icon;
-                colorize: Preferences.icon-dim;
-            }
-        }
-        Text {
-            text: root.title;
-            color: Theme.primary-text;
-            font-size: 16px;
-            font-weight: 600;
-            horizontal-alignment: center;
-        }
-        Text {
-            text: root.hint;
-            color: Theme.secondary-text;
-            font-size: 13px;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-
-        @children
-    }
-}
 
 component Detail inherits Rectangle {
     in property <string> label;

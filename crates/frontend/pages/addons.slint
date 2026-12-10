@@ -1,0 +1,574 @@
+import { Theme } from "../global/theme.slint";
+import { Motion, Preferences, Gestures, Sounds } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Addons, AddonRow } from "../global/data.slint";
+import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { ActionButton, Toggle, TextField, Badge, Dropdown, ProgressBar } from "../library/controls.slint";
+import { Gate, SectionTitle } from "../library/layout.slint";
+import { Confirm, ConfirmKind } from "../library/dialogs.slint";
+
+component AddonItem inherits Rectangle {
+    in property <AddonRow> addon;
+    in property <bool> selected;
+    callback clicked();
+
+    property <bool> faded: !root.addon.installed && !root.selected && !touch.has-hover;
+    property <color> tint: root.addon.update ? Theme.warning : root.addon.enabled ? Theme.success : Theme.tertiary-text;
+
+    height: 52px;
+    border-radius: 8px;
+    background: root.selected ? Theme.accent-soft : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 40px;
+                height: 40px;
+
+                Rectangle {
+                    border-radius: 8px;
+                    clip: true;
+                    background: Theme.hover;
+                    border-width: 1px;
+                    border-color: Theme.glass-border;
+                    opacity: root.faded ? 0.35 : 1;
+                    animate opacity { duration: Motion.hover; }
+
+                    if root.addon.has-thumb: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.addon.thumb;
+                        image-fit: cover;
+                    }
+                    if !root.addon.has-thumb: Image {
+                        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                        width: 16px;
+                        height: 16px;
+                        source: Icons.sidebar-addons;
+                        colorize: Preferences.icon-colour;
+                    }
+                }
+
+                if root.addon.installed: Rectangle {
+                    x: parent.width - 13px;
+                    y: parent.height - 13px;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: root.tint;
+                    border-width: 2px;
+                    border-color: Theme.backdrop;
+
+                    Image {
+                        x: 4px;
+                        y: 4px;
+                        width: 10px;
+                        height: 10px;
+                        source: root.addon.update ? Icons.shared-refresh : Icons.shared-check;
+                        colorize: root.addon.update || root.addon.enabled ? Theme.primary-text : Theme.backdrop;
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.addon.name;
+                color: root.faded ? Theme.tertiary-text : Theme.primary-text;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+                animate color { duration: Motion.hover; }
+            }
+            Text {
+                text: Strings.addons-by + " " + root.addon.author;
+                color: Theme.tertiary-text;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> value;
+    in property <color> tint: Theme.primary-text;
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    height: 60px;
+    border-radius: 10px;
+    background: Theme.hover;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 8px;
+                background: root.tint.with-alpha(0.12);
+
+                Image {
+                    x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                    y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                    width: 15px;
+                    height: 15px;
+                    source: root.icon;
+                    colorize: root.tint;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            min-width: 0px;
+
+            Text {
+                text: root.label;
+                color: Theme.tertiary-text;
+                font-size: 11px;
+                overflow: elide;
+            }
+            Text {
+                text: root.value;
+                color: root.tint;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component Banner inherits Rectangle {
+    in property <length> limit;
+
+    height: round(min(root.width * 9 / 16, root.limit) / 1phx) * 1phx;
+    background: Theme.hover;
+    clip: true;
+
+    if Addons.detail.has-banner: Image {
+        width: root.width;
+        height: root.height;
+        source: Addons.detail.banner;
+        image-fit: cover;
+    }
+
+    if !Addons.detail.has-banner: VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                width: 28px;
+                height: 28px;
+                source: Icons.sidebar-addons;
+                colorize: Preferences.icon-dim;
+            }
+        }
+        Text {
+            text: Strings.addons-no-banner;
+            color: Theme.tertiary-text;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+    }
+
+    Rectangle {
+        y: root.height - 1px;
+        height: 1px;
+        background: Theme.glass-border;
+    }
+}
+
+component Details inherits Rectangle {
+    callback remove();
+
+    flick := Flickable {
+        interactive: !Gestures.locked;
+        content-height: max(self.height, ceil(body.preferred-height / 1phx) * 1phx);
+
+        body := VerticalLayout {
+            width: flick.width;
+            height: flick.content-height;
+
+            Banner {
+                vertical-stretch: 0;
+                limit: root.height * 0.5;
+            }
+
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            Text {
+                                horizontal-stretch: 0;
+                                text: Addons.detail.name;
+                                color: Theme.primary-text;
+                                font-size: 18px;
+                                font-weight: 600;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                            if Addons.detail.version != "": VerticalLayout {
+                                alignment: center;
+                                Badge {
+                                    keep-case: true;
+                                    text: Addons.detail.version;
+                                    tint: Theme.accent-strong;
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if Addons.detail.author != "": Text {
+                            text: Strings.addons-by + " " + Addons.detail.author;
+                            color: Theme.secondary-text;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                    }
+
+                    if Addons.detail.installed: VerticalLayout {
+                        alignment: center;
+
+                        Rectangle {
+                            width: switch.width;
+                            height: switch.height;
+
+                            switch := Toggle {
+                                checked: Addons.selected >= 0 && Addons.rows[Addons.selected].enabled;
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Sounds.play(); Addons.toggle(Addons.selected); }
+                            }
+                        }
+                    }
+                }
+
+                if Addons.detail.description != "": Text {
+                    vertical-stretch: 0;
+                    text: Addons.detail.description;
+                    color: Theme.secondary-text;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
+                VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: 8px;
+
+                    SectionTitle { text: Strings.addons-section-details; }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Tile {
+                            icon: Addons.detail.update ? Icons.shared-refresh : Addons.detail.installed ? Icons.shared-check : Icons.shared-import;
+                            label: Strings.addons-status;
+                            value: Addons.detail.status;
+                            tint: Addons.detail.update ? Theme.warning : Addons.detail.installed ? Theme.success : Theme.primary-text;
+                        }
+                        Tile {
+                            icon: Icons.settings-network;
+                            label: Strings.addons-source;
+                            value: Addons.detail.source;
+                        }
+                        Tile {
+                            icon: Icons.shared-save;
+                            label: Strings.addons-size;
+                            value: Addons.detail.size;
+                        }
+                    }
+                }
+
+                if Addons.variants.length > 0: Rectangle {
+                    vertical-stretch: 0;
+                    height: variant.preferred-height;
+                    border-radius: 10px;
+                    background: Theme.accent-strong.with-alpha(0.08);
+                    border-width: 1px;
+                    border-color: Theme.accent-strong.with-alpha(0.35);
+
+                    variant := HorizontalLayout {
+                        padding: 12px;
+                        spacing: 12px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 30px;
+                                height: 30px;
+                                border-radius: 8px;
+                                background: Theme.accent-strong.with-alpha(0.16);
+
+                                Image {
+                                    x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                                    y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                                    width: 15px;
+                                    height: 15px;
+                                    source: Icons.settings-engine;
+                                    colorize: Theme.accent-strong;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+
+                            Text {
+                                text: Strings.addons-variant;
+                                color: Theme.primary-text;
+                                font-size: 13px;
+                                font-weight: 600;
+                            }
+                            Text {
+                                text: Strings.addons-variant-hint;
+                                color: Theme.secondary-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Dropdown {
+                                options: Addons.variants;
+                                selected: Addons.variant;
+                                enabled: !Addons.busy;
+                                selected-changed(index) => { Addons.pick-variant(index); }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                if Addons.error != "" && !Addons.busy: Text {
+                    vertical-stretch: 0;
+                    text: Addons.error;
+                    color: Theme.danger;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 8px;
+
+                    if Addons.busy: ActionButton {
+                        enabled: !Addons.extracting;
+                        icon: Addons.paused ? Icons.play : Icons.shared-pause;
+                        text: Addons.paused ? Strings.addons-resume : Strings.addons-pause;
+                        clicked => { Addons.pause(); }
+                    }
+                    if Addons.busy: ActionButton {
+                        destructive: true;
+                        enabled: !Addons.extracting;
+                        icon: Icons.close;
+                        text: Strings.addons-cancel;
+                        clicked => { Addons.cancel(); }
+                    }
+                    if !Addons.busy: ActionButton {
+                        primary: true;
+                        icon: Addons.detail.update ? Icons.shared-refresh : Icons.shared-import;
+                        text: Addons.detail.update ? Strings.addons-update-button : Addons.detail.installed ? Strings.addons-reinstall : Strings.addons-install;
+                        clicked => { Addons.install(); }
+                    }
+                    if Addons.detail.installed && !Addons.busy: ActionButton {
+                        destructive: true;
+                        icon: Icons.shared-delete;
+                        text: Strings.addons-remove;
+                        clicked => { root.remove(); }
+                    }
+                    if Addons.busy: VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        padding-left: 8px;
+                        spacing: 6px;
+
+                        Text {
+                            text: (Addons.extracting ? Strings.addons-extracting : Addons.paused ? Strings.addons-paused : Strings.addons-downloading) + (Addons.received != "" && !Addons.extracting ? " · " + Addons.received : "");
+                            color: Theme.secondary-text;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                        ProgressBar {
+                            value: Addons.extracting ? 1 : Addons.progress;
+                            tint: Addons.paused ? Theme.warning : Theme.accent-strong;
+                        }
+                    }
+                    if !Addons.busy: Rectangle { horizontal-stretch: 1; }
+                    if Addons.detail.installed && !Addons.busy: ActionButton {
+                        icon: Icons.shared-folder;
+                        tooltip: Strings.addons-reveal-tip;
+                        clicked => { Addons.reveal(); }
+                    }
+                    if Addons.detail.link != "" && !Addons.busy: ActionButton {
+                        icon: Icons.shared-arrow;
+                        text: Strings.addons-open-link;
+                        clicked => { Addons.open-link(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component AddonsTab inherits HorizontalLayout {
+    callback remove();
+
+    spacing: 12px;
+
+    FrostedPanel {
+        width: 272px;
+        border-radius: 12px;
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            TextField {
+                icon: Icons.settings-search;
+                placeholder: Strings.addons-search;
+                edited(text) => { Addons.search(text); }
+            }
+
+            list := Flickable {
+                vertical-stretch: 1;
+                interactive: !Gestures.locked;
+                content-height: rows.preferred-height;
+
+                rows := VerticalLayout {
+                    width: list.width;
+                    alignment: start;
+                    spacing: 2px;
+
+                    for addon[index] in Addons.rows: VerticalLayout {
+                        if addon.shown: AddonItem {
+                            addon: addon;
+                            selected: index == Addons.selected;
+                            clicked => { Addons.select(index); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FrostedPanel {
+        horizontal-stretch: 1;
+        border-radius: 12px;
+
+        if Addons.selected >= 0: Details {
+            remove => { root.remove(); }
+        }
+    }
+}
+
+export component AddonsPage inherits Rectangle {
+    in property <bool> shown;
+    property <length> margin: 16px;
+    property <length> top: 58px;
+    property <int> answers: Confirm.answers;
+
+    changed shown => {
+        if root.shown { Addons.refresh(); }
+    }
+
+    changed answers => {
+        if Confirm.answer && Confirm.answer-owner == 41 { Addons.remove(); }
+    }
+
+    Text {
+        x: root.margin + 4px;
+        y: 16px;
+        height: 34px;
+        text: Strings.nav-addons;
+        color: Theme.primary-text;
+        font-size: 16px;
+        font-weight: 600;
+        vertical-alignment: center;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    Reveal {
+        x: root.margin;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: root.height - root.top - root.margin;
+        visible: Addons.rows.length > 0;
+        shown: root.shown && Addons.rows.length > 0;
+        delay: 60ms;
+
+        AddonsTab {
+            remove => {
+                Confirm.ask(41, ConfirmKind.danger, Strings.addons-remove-title, Strings.addons-remove-text, Strings.addons-remove-button);
+            }
+        }
+    }
+
+    Reveal {
+        y: root.top;
+        height: root.height - root.top * 2;
+        visible: Addons.rows.length == 0;
+        shown: root.shown && Addons.rows.length == 0;
+        delay: 60ms;
+
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                alignment: center;
+
+                Gate {
+                    icon: Icons.sidebar-addons;
+                    title: Strings.addons-none;
+                    hint: Strings.addons-none-hint;
+                }
+            }
+        }
+    }
+}

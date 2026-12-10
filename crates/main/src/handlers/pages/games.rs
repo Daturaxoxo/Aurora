@@ -33,6 +33,8 @@ pub fn register(main_window: &MainWindow) {
         config::reload(&w);
         super::settings::load_launch(&w);
         super::lua::refresh(&w);
+        super::modules::refresh(&w);
+        super::addons::refresh(&w);
         heads_up(&w, &game.id);
     });
 

@@ -1,5 +1,5 @@
 use crate::handlers::{colors, shortcuts};
-use crate::{ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Preferences, Shortcuts, Typography};
+use crate::{ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Modules, Preferences, Shortcuts, Typography};
 use shared::config::{self, File, Value, key};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -123,6 +123,9 @@ fn fields() -> Vec<Field> {
         }
         ColorText in State {
             RECENT_COLOURS => recent,
+        }
+        Modules in State {
+            NOTICE_UAL_MODULES => ual_notice,
         }
         Preferences in Settings {
             LANGUAGE => language,
