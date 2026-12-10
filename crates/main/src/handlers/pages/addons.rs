@@ -8,8 +8,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-
 const MANIFEST: &str = "auadd";
+
+// NOTE: make sure to use the downloads.rs lib helper, do not handle downloads here
 
 #[derive(Clone, Default)]
 struct Addon {
