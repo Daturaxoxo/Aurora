@@ -1,10 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use crate::{Distribution, Engine, InstallInfo, ModelViewer, Region, pathfind};
+use crate::{Distribution, Engine, ModelViewer, Region, pathfind};
 
-use anyhow::Result;
 use log::*;
-use model_viewer::Vfs;
 use shared::config;
 
 pub struct Sp {}
@@ -118,7 +116,11 @@ impl Engine for Sp {
         Some(self)
     }
 
-    fn launch_arguments(&self, distribution: Distribution, region: Region) -> &[&'static str] {
+    fn launch_arguments(&self, _: Distribution, _: Region) -> &[&'static str] {
+        todo!()
+    }
+
+    fn package_extract_dir(&self) -> Option<PathBuf> {
         todo!()
     }
 

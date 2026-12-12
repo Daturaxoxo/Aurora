@@ -1,5 +1,6 @@
 use anyhow::Result;
 use log::*;
+use serde::{Deserialize, Serialize};
 use shared::config::{self, File, key};
 
 use std::collections::HashMap;
@@ -7,26 +8,35 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
 pub mod launcher;
+pub mod monitor;
 pub mod nte;
+pub mod package;
 pub mod pathfind;
 pub mod sp;
 
 pub static ENGINES: &[&dyn Engine] = &[&nte::Nte::new(), &sp::Sp::new()];
 
-static INSTALLS: LazyLock<RwLock<HashMap<&'static str, InstallInfo>>> = LazyLock::new(Default::default);
+static INSTALLS: LazyLock<RwLock<HashMap<&'static str, InstallInfo>>> =
+    LazyLock::new(Default::default);
 
 pub fn get(id: &str) -> Option<&'static dyn Engine> {
     ENGINES.iter().copied().find(|engine| engine.id() == id)
 }
 
 pub fn install(engine: &dyn Engine) -> Option<InstallInfo> {
-    let cached = INSTALLS.read().ok()?.get(engine.id()).cloned();
-    cached.or_else(|| refresh(engine))
+    cached_install(engine).or_else(|| refresh(engine))
+}
+
+pub(crate) fn cached_install(engine: &dyn Engine) -> Option<InstallInfo> {
+    INSTALLS.read().ok()?.get(engine.id()).cloned()
 }
 
 pub fn refresh(engine: &dyn Engine) -> Option<InstallInfo> {
     let info = engine.scan_root(&engine.install_dir()?);
-    info!("Detected {engine}: {:?} / {:?}", info.distribution, info.region);
+    info!(
+        "Detected {engine}: {:?} / {:?}",
+        info.distribution, info.region
+    );
     INSTALLS.write().ok()?.insert(engine.id(), info.clone());
     Some(info)
 }
@@ -127,8 +137,18 @@ pub trait Engine: Send + Sync + 'static {
     fn name(&self) -> &'static str;
     fn folder_names(&self) -> &[&'static str];
     fn install_dir(&self) -> Option<PathBuf>;
+    fn package_extract_dir(&self) -> Option<PathBuf>;
     fn bin_dir(&self) -> PathBuf {
-        PathBuf::from("Bin").join(self.id())
+        #[cfg(not(debug_assertions))]
+        return std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("Bin")
+            .join(self.id());
+
+        #[cfg(debug_assertions)]
+        return PathBuf::from("Bin").join(self.id());
     }
 
     fn detect_distribution(&self, root: &Path) -> Distribution;
@@ -138,7 +158,11 @@ pub trait Engine: Send + Sync + 'static {
     fn processes(&self) -> &[&'static str];
     fn markers(&self) -> &[&'static str];
     fn scan_root(&self, root: &Path) -> InstallInfo {
-        InstallInfo::new(root.to_path_buf(), self.detect_distribution(root), self.detect_region(root))
+        InstallInfo::new(
+            root.to_path_buf(),
+            self.detect_distribution(root),
+            self.detect_region(root),
+        )
     }
 
     fn launch_arguments(&self, distribution: Distribution, region: Region) -> &[&'static str];
@@ -167,13 +191,65 @@ impl std::fmt::Display for dyn Engine {
     }
 }
 
-pub trait Launcher {
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Injected {
+    File(PathBuf),
+    Folder(PathBuf),
+}
+
+pub trait Launcher: Engine {
     fn launch(
         &self,
         distribution: Distribution,
         region: Region,
         start_method: StartMethod,
     ) -> Result<LaunchInfo>;
+    fn game_processes(&self, region: Region) -> Vec<&'static str>;
+    fn after_game_stopped(&self) -> Result<()>;
+
+    /// Where the wrapper should reside
+    fn get_inject_destinations(&self) -> Option<Vec<PathBuf>>;
+    fn add_injected_file(&self, file: PathBuf) {
+        info!("Added injected file: {}", file.display());
+        launcher::add_injected(self.id(), Injected::File(file));
+    }
+    fn add_injected_folder(&self, folder: PathBuf) {
+        info!("Added injected folder: {}", folder.display());
+        launcher::add_injected(self.id(), Injected::Folder(folder));
+    }
+    fn get_injected(&self) -> Vec<Injected> {
+        launcher::injected(self.id())
+    }
+
+    fn cleanup(&self) -> Result<()> {
+        let mut remaining = Vec::new();
+        let mut failures = Vec::new();
+        for entry in self.get_injected() {
+            let (kind, path, removed) = match &entry {
+                Injected::File(file) => ("file", file, std::fs::remove_file(file)),
+                Injected::Folder(folder) => ("folder", folder, std::fs::remove_dir_all(folder)),
+            };
+            match removed {
+                Ok(()) => info!("Cleaned injected {kind}: {}", path.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    info!("Injected {kind} already gone: {}", path.display())
+                }
+                Err(e) => {
+                    failures.push(format!("{}: {e}", path.display()));
+                    remaining.push(entry);
+                }
+            }
+        }
+        launcher::set_injected(self.id(), remaining);
+        if failures.is_empty() {
+            return Ok(());
+        }
+        Err(anyhow::anyhow!(
+            "failed to remove {} injected path(s):\n{}",
+            failures.len(),
+            failures.join("\n")
+        ))
+    }
 }
 pub trait ModManager {
     fn mods_dir(&self) -> PathBuf; /* install, toggle, list… */

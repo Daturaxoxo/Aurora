@@ -4,6 +4,9 @@ name = "English"
 [app]
 name = "Aurora"
 launch = "Launch"
+launching = "Launching…"
+stop = "Stop game"
+stopping = "Stopping…"
 
 [section]
 general = "General"

@@ -6,11 +6,17 @@ edition = "2024"
 [dependencies]
 jwalk = "0.8"
 dirs = "7.0"
+sysinfo = { version = "0.40.5", default-features = false, features = [
+    "system",
+] }
 
 anyhow = { workspace = true }
 log = { workspace = true }
 rayon = { workspace = true }
 windows-sys = { workspace = true }
+serde = { workspace = true }
 
-model-viewer = { path = "../model-viewer/" }
 shared = { path = "../shared/" }
+
+[build-dependencies]
+toml = "1.2.3"

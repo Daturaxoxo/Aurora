@@ -3,7 +3,7 @@ import { Sizes, Typography, Motion, Preferences, Config, HomeLayout, Backdrop, S
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Addons, AddonRow, AddonDetail, Console, LogLevel, LogRow } from "global/data.slint";
+import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, LaunchState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Addons, AddonRow, AddonDetail, Console, LogLevel, LogRow } from "global/data.slint";
 import { ConfirmDialog, Confirm, ConfirmKind, LaunchDialog } from "library/dialogs.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
@@ -18,7 +18,7 @@ import { ConsolePage, ConsoleWindow } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu, MenuOption, HintLayer, ToastHost, Toast, ToastItem, ToastKind, ToastStyle } from "library/overlays.slint";
 import { ModelViewer, ModelViewerWindow } from "pages/viewer.slint";
 import { WindowButton, MacButtons } from "library/controls.slint";
-export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Addons, AddonRow, AddonDetail, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption, Toast, ToastItem, ToastKind, ToastStyle, ModelViewer, ModelViewerWindow }
+export { Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, LaunchState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Addons, AddonRow, AddonDetail, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption, Toast, ToastItem, ToastKind, ToastStyle, ModelViewer, ModelViewerWindow }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -153,18 +153,31 @@ component PageSlot inherits Rectangle {
 }
 
 component LaunchButton inherits Rectangle {
-    callback clicked();
+    in property <LaunchState> state;
+    callback launch();
+    callback stop();
+    property <bool> busy: root.state == LaunchState.launching || root.state == LaunchState.stopping;
     width: ceil(content.preferred-width / 1phx) * 1phx;
     height: 32px;
     border-radius: 8px;
-    background: touch.pressed ? Theme.accent-pressed
+    opacity: root.busy ? 0.6 : 1;
+    background: root.busy ? Theme.accent
+        : touch.pressed ? Theme.accent-pressed
         : touch.has-hover ? Theme.accent-hover
         : Theme.accent;
     animate background { duration: Motion.hover; }
 
     touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { Sounds.play(); root.clicked(); }
+        enabled: !root.busy;
+        mouse-cursor: root.busy ? default : pointer;
+        clicked => {
+            Sounds.play();
+            if root.state == LaunchState.running {
+                root.stop();
+            } else {
+                root.launch();
+            }
+        }
     }
 
     content := HorizontalLayout {
@@ -172,7 +185,7 @@ component LaunchButton inherits Rectangle {
         padding-right: 14px;
         spacing: 8px;
 
-        Rectangle {
+        if root.state == LaunchState.idle: Rectangle {
             width: 12px;
             Image {
                 width: 12px;
@@ -183,7 +196,10 @@ component LaunchButton inherits Rectangle {
             }
         }
         Text {
-            text: Strings.app-launch;
+            text: root.state == LaunchState.launching ? Strings.app-launching
+                : root.state == LaunchState.running ? Strings.app-stop
+                : root.state == LaunchState.stopping ? Strings.app-stopping
+                : Strings.app-launch;
             color: Theme.text-on-accent;
             font-size: 13px;
             font-weight: 600;
@@ -196,6 +212,7 @@ export component MainWindow inherits Window {
     callback minimize-window();
     callback close-window();
     callback launch();
+    callback stop();
     callback frost-changed();
     title: Strings.app-name;
     icon: Icons.logo;
@@ -374,7 +391,9 @@ export component MainWindow inherits Window {
                         alignment: center;
                         padding-right: 12px;
                         LaunchButton {
-                            clicked => { root.launch(); }
+                            state: Games.supported[Games.active].launch-state;
+                            launch => { root.launch(); }
+                            stop => { root.stop(); }
                         }
                     }
                     if Preferences.mac-buttons && !root.mac-left: MacButtons {

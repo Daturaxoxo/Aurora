@@ -1,8 +1,8 @@
-use crate::{nte::Nte, pathfind::Provenance::CompatData, *};
+use crate::{nte::Nte, *};
 use anyhow::{Context, Result, anyhow};
-use log::*;
 
 #[cfg(unix)]
+//TODO(IMPORTANT): need to add rest of wrappers here
 const PROTON_DLL_OVERRIDES: &[&str] = &["version", "dsound", "dwmapi"];
 
 impl Launcher for Nte {
@@ -57,5 +57,26 @@ impl Launcher for Nte {
             arguments,
             compat,
         })
+    }
+
+    fn get_inject_destinations(&self) -> Option<Vec<PathBuf>> {
+        let install_dir = self.install_dir()?;
+        Some(vec![
+            install_dir.clone(),
+            install_dir.join(super::WIN64_PATH),
+        ])
+    }
+
+    fn game_processes(&self, region: Region) -> Vec<&'static str> {
+        let info = self.region_to_processes(region);
+        std::iter::once(info.launcher_process)
+            .filter(|_| region != Region::Unknown)
+            .chain(info.helper_processes.iter().copied())
+            .chain(self.processes().iter().copied())
+            .collect()
+    }
+
+    fn after_game_stopped(&self) -> Result<()> {
+        self.cleanup()
     }
 }

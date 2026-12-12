@@ -1,5 +1,6 @@
 use crate::handlers::config;
-use crate::{Confirm, ConfirmKind, Game, GameState, Games, MainWindow, Strings};
+use crate::{Confirm, ConfirmKind, Game, GameState, Games, LaunchState, MainWindow, Strings};
+use engine::monitor::{self, GameStatus};
 use engine::{Engine, launcher};
 use log::*;
 use shared::config::{File, key};
@@ -12,6 +13,11 @@ pub fn register(main_window: &MainWindow) {
     let model: Rc<VecModel<Game>> = Rc::new(games.get_supported().iter().collect());
     games.set_supported(ModelRc::from(model.clone()));
     sync(main_window, &model);
+
+    let weak = main_window.as_weak();
+    monitor::start(move |id, status| {
+        let _ = weak.upgrade_in_event_loop(move |w| apply_status(&w, id, status));
+    });
 
     let weak = main_window.as_weak();
     games.on_switch(move |index| {
@@ -38,30 +44,64 @@ pub fn register(main_window: &MainWindow) {
         heads_up(&w, &game.id);
     });
 
-    let weak = main_window.as_weak();
-    games.on_launch(move |id| {
-        let Some(w) = weak.upgrade() else { return };
-        let Some(engine) = engine::get(&id) else {
-            return;
-        };
-        launch(&w, engine);
+    games.on_launch(|id| {
+        if let Some(engine) = engine::get(&id) {
+            launch(engine);
+        }
     });
-
-    let weak = main_window.as_weak();
-    main_window.on_launch(move || {
-        let Some(w) = weak.upgrade() else { return };
-        let Some(engine) = engine::active() else {
-            return;
-        };
-        launch(&w, engine);
+    games.on_stop(|id| {
+        if let Some(engine) = engine::get(&id) {
+            stop(engine);
+        }
+    });
+    main_window.on_launch(|| {
+        if let Some(engine) = engine::active() {
+            launch(engine);
+        }
+    });
+    main_window.on_stop(|| {
+        if let Some(engine) = engine::active() {
+            stop(engine);
+        }
     });
 }
 
 // [PRIVATE]
-fn launch(_main_window: &MainWindow, engine: &'static dyn Engine) {
-    if let Err(e) = launcher::launch(engine) {
-        // @daturas display a nice toast error here plz
-        error!("Failed to launch: {e}");
+fn launch(engine: &'static dyn Engine) {
+    std::thread::spawn(move || {
+        if let Err(e) = launcher::launch(engine) {
+            // @daturas display a nice toast error here plz
+            error!("Failed to launch: {e:#}");
+        }
+    });
+}
+
+fn stop(engine: &'static dyn Engine) {
+    std::thread::spawn(move || {
+        if let Err(e) = monitor::stop(engine) {
+            error!("Failed to stop {engine}: {e:#}");
+        }
+    });
+}
+
+fn apply_status(main_window: &MainWindow, id: &str, status: GameStatus) {
+    let state = match status {
+        GameStatus::Idle => LaunchState::Idle,
+        GameStatus::Launching => LaunchState::Launching,
+        GameStatus::Running => LaunchState::Running,
+        GameStatus::Stopping => LaunchState::Stopping,
+    };
+    let games = main_window.global::<Games>();
+    for model in [games.get_supported(), games.get_installed()] {
+        let rows: Vec<(usize, Game)> = model
+            .iter()
+            .enumerate()
+            .filter(|(_, game)| game.id == id)
+            .collect();
+        for (index, mut game) in rows {
+            game.launch_state = state;
+            model.set_row_data(index, game);
+        }
     }
 }
 

@@ -2,7 +2,7 @@ import { Theme } from "../global/theme.slint";
 import { Motion, Preferences, HomeLayout, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings, Greeting } from "../global/translations.slint";
-import { Changelog, Links, Release, ChangeKind, Session, Activity, Games, Game } from "../global/data.slint";
+import { Changelog, Links, Release, ChangeKind, Session, Activity, Games, Game, LaunchState } from "../global/data.slint";
 import { Navigation, Page } from "../global/navigation.slint";
 import { PillSwitch, ActionButton } from "../library/controls.slint";
 import { ModelViewer } from "viewer.slint";
@@ -689,7 +689,11 @@ component GamesBox inherits FrostedPanel {
 
             for game in Games.installed: GameCard {
                 game: game;
-                clicked => { Games.launch(game.id); }
+                clicked => {
+                    if game.launch-state == LaunchState.idle {
+                        Games.launch(game.id);
+                    }
+                }
             }
         }
 

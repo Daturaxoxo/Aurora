@@ -7,6 +7,10 @@ use crate::*;
 use anyhow::Result;
 use shared::config;
 
+pub(crate) const WIN64_PATH: &str = "Client/WindowsNoEditor/HT/Binaries/Win64/";
+pub(crate) const PAKS_PATH: &str = "Client/WindowsNoEditor/HT/Content/Paks/";
+pub(crate) const CONTENT_PATH: &str = "Client/WindowsNoEditor/HT/Content/";
+
 pub const LAUNCHER_MAP: &[(&str, Region)] = &[
     ("NTEGlobalLauncher.exe", Region::Global),
     ("NTELauncher.exe", Region::China),
@@ -14,11 +18,6 @@ pub const LAUNCHER_MAP: &[(&str, Region)] = &[
 ];
 
 pub struct Nte {}
-
-pub struct RegionInfo<'a> {
-    pub launcher_process: &'a str,
-    pub helper_processes: &'a [&'a str],
-}
 
 impl Nte {
     pub const fn new() -> Self {
@@ -68,24 +67,32 @@ impl Engine for Nte {
     }
 
     fn install_dir(&self) -> Option<PathBuf> {
-        let file = config::File::Game(self.id().to_string());
-        let key = config::key::GAME_DIRECTORY;
+        let file = File::Game(self.id().to_string());
+        let key = key::GAME_DIRECTORY;
         let config_dir: Option<PathBuf> = config::get(&file, key);
         if config_dir.is_some() {
             return config_dir;
         } else {
-            if let Ok(root) = pathfind::find_game_root(self) {
-                if root.is_some() {
-                    let path_root = root.unwrap().root;
-                    config::set(&file, key, &path_root);
-                    return Some(path_root);
+            if config::get(&File::Settings, key::PATH_FINDING).unwrap_or(true) {
+                if let Ok(root) = pathfind::find_game_root(self) {
+                    if root.is_some() {
+                        let path_root = root.unwrap().root;
+                        config::set(&file, key, &path_root);
+                        return Some(path_root);
+                    }
+                    error!("Could not find game root");
+                    return None;
                 }
                 error!("Could not find game root");
                 return None;
             }
-            error!("Could not find game root");
-            None
+
+            return None;
         }
+    }
+
+    fn package_extract_dir(&self) -> Option<PathBuf> {
+        Some(self.install_dir()?.join(WIN64_PATH).join("AuroraPackage"))
     }
 
     fn detect_distribution(&self, root: &Path) -> Distribution {
@@ -156,7 +163,7 @@ impl Engine for Nte {
             "NTELauncher.exe",
             "NTEGlobalLauncher.exe",
             "NTETWLauncher.exe",
-            "Client/WindowsNoEditor/HT/Content/Paks",
+            PAKS_PATH,
         ]
     }
 
@@ -189,7 +196,6 @@ impl Engine for Nte {
     // }
 }
 
-const CONTENT_PATH: &str = "Client/WindowsNoEditor/HT/Content/";
 impl ModelViewer for Nte {
     fn content_path(&self) -> Option<PathBuf> {
         Some(self.install_dir()?.join(CONTENT_PATH))

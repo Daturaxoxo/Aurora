@@ -2,7 +2,7 @@ import { Theme } from "../global/theme.slint";
 import { Motion, Preferences } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
-import { Games, Game, GameState } from "../global/data.slint";
+import { Games, Game, GameState, LaunchState } from "../global/data.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { ActionButton, ProgressBar, Badge } from "../library/controls.slint";
 import { Gestures } from "../global/global.slint";
@@ -152,9 +152,19 @@ component Hero inherits Rectangle {
 
                 ActionButton {
                     primary: true;
-                    icon: Icons.play;
-                    text: Strings.games-launch;
-                    clicked => { Games.launch(root.game.id); }
+                    icon: root.game.launch-state == LaunchState.idle ? Icons.play : @image-url("");
+                    busy: root.game.launch-state == LaunchState.launching || root.game.launch-state == LaunchState.stopping;
+                    text: root.game.launch-state == LaunchState.launching ? Strings.app-launching
+                        : root.game.launch-state == LaunchState.running ? Strings.app-stop
+                        : root.game.launch-state == LaunchState.stopping ? Strings.app-stopping
+                        : Strings.games-launch;
+                    clicked => {
+                        if root.game.launch-state == LaunchState.running {
+                            Games.stop(root.game.id);
+                        } else {
+                            Games.launch(root.game.id);
+                        }
+                    }
                 }
                 if root.game.state == GameState.update-available: ActionButton {
                     icon: Icons.sidebar-downloads;

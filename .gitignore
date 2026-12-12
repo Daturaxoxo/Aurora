@@ -36,6 +36,7 @@ config.json
 *.url
 /Bin/Lua
 /Bin/*/Lua/
+/Bin/*/package/
 AuroraTF.asi
 CNAuroraTF.asi
 /target-appimage

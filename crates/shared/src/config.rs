@@ -97,6 +97,7 @@ pub mod key {
 
     pub const ACTIVE_GAME: &str = "games.active";
     pub const GAMES_SEEN: &str = "games.seen";
+    pub const INJECTED: &str = "injected";
     pub const CONSOLE_LEVELS: &str = "console.levels";
     pub const RECENT_COLOURS: &str = "colours.recent";
     pub const NOTICE_UAL_MODULES: &str = "notices.ual_modules";
