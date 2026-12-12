@@ -17,6 +17,7 @@ pub enum Activation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EngineComponent {
     pub source: &'static str,
+    pub destination: Option<&'static str>,
     pub install: InstallDir,
     pub activation: Activation,
     pub variants: &'static [&'static str],
@@ -26,6 +27,7 @@ impl EngineComponent {
     pub const fn new(source: &'static str, activation: Activation) -> Self {
         Self {
             source,
+            destination: None,
             install: InstallDir::Binaries,
             activation,
             variants: &[],
@@ -47,6 +49,18 @@ impl EngineComponent {
     #[must_use]
     pub const fn installed_to(self, install: InstallDir) -> Self {
         Self { install, ..self }
+    }
+
+    #[must_use]
+    pub const fn deployed_as(self, destination: &'static str) -> Self {
+        Self {
+            destination: Some(destination),
+            ..self
+        }
+    }
+
+    pub fn deploy_path(&self) -> &'static str {
+        self.destination.unwrap_or_else(|| self.file_name())
     }
 
     #[must_use]
@@ -88,6 +102,12 @@ pub struct PakLayout {
 pub trait PakSupport: Send + Sync {
     fn layout(&self, installation: &InstallationFacts) -> PakLayout;
     fn signature(&self) -> &'static [u8];
+    fn signature_path(&self) -> &'static str {
+        "everlight.sig"
+    }
+    fn owned_dirs(&self) -> &[&'static str] {
+        &[]
+    }
     fn loaders(&self) -> &[EngineLoader];
     fn loader(&self, installation: &InstallationFacts, engine_method: i64) -> Result<&'static str> {
         let _ = installation;

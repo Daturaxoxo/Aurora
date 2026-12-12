@@ -101,10 +101,13 @@ impl PakEngine {
             .map(|f| (f.label, f.destination))
             .chain([(
                 "Everlight signature".to_string(),
-                self.layout
-                    .binaries
-                    .join(super::everlight::SIGNATURE_FILE_NAME),
+                self.signature_destination(),
             )])
+            .chain(
+                self.owned_dir_paths()
+                    .into_iter()
+                    .map(|dir| ("Engine folder".to_string(), dir)),
+            )
             .chain(self.lua.iter().flat_map(|lua| {
                 lua.deploy
                     .iter()
@@ -129,6 +132,12 @@ impl PakEngine {
             .collect();
         targets.sort_by(|a, b| a.1.cmp(&b.1));
         targets.dedup_by(|a, b| a.1 == b.1);
+        let owned = self.owned_dir_paths();
+        targets.retain(|(_, path)| {
+            !owned
+                .iter()
+                .any(|dir| path != dir && path.starts_with(dir))
+        });
 
         let handles: Vec<_> = targets
             .into_iter()

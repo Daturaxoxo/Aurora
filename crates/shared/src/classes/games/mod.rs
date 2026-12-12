@@ -271,6 +271,13 @@ fn check_pak(game: &dyn Game) -> Result<()> {
             .ok_or_else(|| anyhow!("{id}: pak loader '{loader}' is not a file name"))?;
     }
 
+    SafeRelativePath::parse(pak.signature_path())
+        .map_err(|e| anyhow!("{id}: pak signature path: {e}"))?;
+    check_list(&id, "pak.owned_dirs", pak.owned_dirs().iter().copied())?;
+    for dir in pak.owned_dirs() {
+        SafeRelativePath::parse(dir).map_err(|e| anyhow!("{id}: pak owned dir '{dir}': {e}"))?;
+    }
+
     let components = pak.components();
     check_list(&id, "pak.components", components.iter().map(|c| c.source))?;
     let shipped = game
@@ -279,6 +286,12 @@ fn check_pak(game: &dyn Game) -> Result<()> {
     for component in components {
         SafeRelativePath::parse(component.source)
             .map_err(|e| anyhow!("{id}: pak component '{}': {e}", component.source))?;
+        SafeRelativePath::parse(component.deploy_path()).map_err(|e| {
+            anyhow!(
+                "{id}: pak component '{}' deploy path: {e}",
+                component.source
+            )
+        })?;
         if let Activation::Addon(key) = component.activation
             && !shipped.iter().any(|a| a.config_key == key)
         {
@@ -727,7 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn nte_has_every_lane_a_capability_and_sp_has_none() {
+    fn nte_has_every_lane_a_capability_and_sp_has_basic_support() {
         let nte = find_game("nte").unwrap();
         assert!(nte.mod_manager().is_some());
         assert!(nte.modules().is_some());
@@ -739,11 +752,14 @@ mod tests {
         assert!(nte.launch_arguments().is_some());
 
         let sp = find_game("sp").unwrap();
-        assert!(sp.mod_manager().is_none());
+        assert!(sp.mod_manager().is_some());
+        assert!(sp.gamebanana().is_some());
+        assert!(sp.pak().is_some());
+        assert!(sp.launcher().is_some());
+        assert!(sp.addons().is_none());
         assert!(sp.modules().is_none());
         assert!(sp.lua().is_none());
         assert!(sp.characters().is_none());
-        assert!(sp.gamebanana().is_none());
         assert!(sp.screenshots().is_none());
         assert!(sp.unreal().is_none());
         assert!(sp.launch_arguments().is_none());

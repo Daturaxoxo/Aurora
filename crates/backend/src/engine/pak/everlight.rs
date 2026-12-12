@@ -9,11 +9,13 @@ use std::time::Duration;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const CHKSUM_MARKER: &str = "CHKSUM";
-pub(super) const SIGNATURE_FILE_NAME: &str = "everlight.sig";
 
-pub(super) fn install_signature(win64: &Path, signature: &[u8]) -> Result<()> {
-    let destination = win64.join(SIGNATURE_FILE_NAME);
-    fs::write(&destination, signature)
+pub(super) fn install_signature(destination: &Path, signature: &[u8]) -> Result<()> {
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create {}", parent.display()))?;
+    }
+    fs::write(destination, signature)
         .with_context(|| format!("Failed to write {}", destination.display()))?;
     trace!("Wrote {}", destination.display());
     Ok(())

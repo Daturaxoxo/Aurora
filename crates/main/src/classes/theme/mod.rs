@@ -6,7 +6,8 @@ use crate::translations::tr;
 use crate::{MainWindow, Palette, ThemeChoice};
 use anyhow::{Context, Result, anyhow};
 use log::*;
-use model::Theme;
+use model::{ImageRef, Theme};
+use shared::classes::games::locate::transitional_selected_game;
 use shared::config::{self, key};
 use slint::{ComponentHandle as _, Model as _, ModelRc, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
@@ -15,6 +16,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const PREVIEW_EDGE: u32 = 320;
+const GAME_BACKGROUND: &str = "background";
 
 thread_local! {
     static THEMES: RefCell<Vec<Theme>> = const { RefCell::new(Vec::new()) };
@@ -90,7 +92,7 @@ impl ThemeHandler {
         w.set_theme_author(theme.author.as_str().into());
         stop_playback();
 
-        let Some(image) = theme.image.clone() else {
+        let Some(image) = resolved_image(theme) else {
             palette.set_background_image(slint::Image::default());
             return;
         };
@@ -113,6 +115,25 @@ impl ThemeHandler {
                 install_wallpaper(&w, opened);
             });
         });
+    }
+
+    pub fn game_changed(window: &slint::Weak<MainWindow>) {
+        let selected_id = config::get(key::THEME)
+            .as_str()
+            .unwrap_or(model::DEFAULT_ID)
+            .to_string();
+        let default = THEMES.with(|cell| {
+            cell.borrow()
+                .iter()
+                .find(|theme| theme.id == model::DEFAULT_ID)
+                .cloned()
+        });
+        let Some(default) = default else { return };
+
+        if selected_id == default.id {
+            Self::apply(window, &default);
+        }
+        Self::load_previews(window);
     }
 
     fn publish_choices(window: &slint::Weak<MainWindow>, selected_id: &str) {
@@ -154,7 +175,7 @@ impl ThemeHandler {
         let pending: Vec<(String, model::ImageRef)> = THEMES.with(|cell| {
             cell.borrow()
                 .iter()
-                .filter_map(|theme| Some((theme.id.clone(), theme.image.clone()?)))
+                .filter_map(|theme| Some((theme.id.clone(), resolved_image(theme)?)))
                 .collect()
         });
 
@@ -343,6 +364,18 @@ impl ThemeHandler {
         );
         Ok(theme.id)
     }
+}
+
+fn resolved_image(theme: &Theme) -> Option<ImageRef> {
+    if theme.id != model::DEFAULT_ID {
+        return theme.image.clone();
+    }
+    let game =
+        crate::runtime::get().map_or_else(|_| transitional_selected_game(), |r| r.snapshot().game);
+    let candidate = format!("{}/{GAME_BACKGROUND}", game.descriptor().id);
+    wallpaper::builtin_name(&candidate)
+        .map(|name| ImageRef::Builtin(name.to_string()))
+        .or_else(|| theme.image.clone())
 }
 
 fn to_image(pixels: &[u8], width: u32, height: u32) -> slint::Image {

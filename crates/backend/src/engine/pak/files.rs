@@ -93,6 +93,23 @@ impl PakEngine {
             .collect()
     }
 
+    pub(super) fn signature_destination(&self) -> PathBuf {
+        let raw = self.pak.signature_path();
+        SafeRelativePath::parse(raw).map_or_else(
+            |_| self.layout.binaries.join(raw),
+            |path| path.resolve_under(&self.layout.binaries),
+        )
+    }
+
+    pub(super) fn owned_dir_paths(&self) -> Vec<PathBuf> {
+        self.pak
+            .owned_dirs()
+            .iter()
+            .filter_map(|raw| SafeRelativePath::parse(raw).ok())
+            .map(|path| path.resolve_under(&self.layout.binaries))
+            .collect()
+    }
+
     pub(super) fn component_source(&self, component: &EngineComponent) -> PathBuf {
         SafeRelativePath::parse(component.source).map_or_else(
             |_| self.payload.root().join(component.source),
@@ -136,9 +153,13 @@ impl PakEngine {
                     };
                 ManagedFile {
                     label: component.file_name().to_string(),
-                    destination: self
-                        .install_dir(component.install)
-                        .join(component.file_name()),
+                    destination: SafeRelativePath::parse(component.deploy_path()).map_or_else(
+                        |_| {
+                            self.install_dir(component.install)
+                                .join(component.file_name())
+                        },
+                        |path| path.resolve_under(self.install_dir(component.install)),
+                    ),
                     source,
                     required: applies && component.activation == Activation::Required,
                     enabled,

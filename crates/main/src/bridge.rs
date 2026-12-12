@@ -5,6 +5,7 @@ use crate::classes::pages::modmanager::ModManagerHandler;
 use crate::classes::pages::modules::ModulesHandler;
 use crate::classes::pages::screenshots::ScreenshotHandler;
 use crate::classes::pages::settings::SettingsHandler;
+use crate::classes::theme::ThemeHandler;
 use crate::runtime::{self, GameContext, RuntimeEvent, TransitionKind, startup};
 use crate::translations::tr;
 use crate::{LaunchState, MainWindow, PopupDetail, classes::updater};
@@ -317,6 +318,7 @@ impl Bridge {
             SettingsHandler::apply_context(w, &ui_context);
             crate::classes::pages::apply_capabilities(w, ui_context.game());
             if switched {
+                ThemeHandler::game_changed(&slint::ComponentHandle::as_weak(w));
                 w.set_show_menu(false);
                 w.set_show_addons(false);
                 w.set_show_modules(false);

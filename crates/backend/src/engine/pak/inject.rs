@@ -28,7 +28,7 @@ impl PakEngine {
 
         self.report_skipped_components();
         Self::copy_non_addon_files(&files, records)?;
-        super::everlight::install_signature(&self.layout.binaries, self.pak.signature())?;
+        super::everlight::install_signature(&self.signature_destination(), self.pak.signature())?;
         self.copy_pak_addons(&files)?;
         self.copy_overlay_addons(&files, records);
 

@@ -47,11 +47,15 @@ impl ResolvedPayloadLayout {
             .map(|file| file.resolve_under(root))
             .collect();
         let dirs = [WRAPPERS, PLUGINS, ADDONS].map(|name| root.join(name));
+        let needs_addons = game
+            .addons()
+            .is_some_and(|addons| !addons.shipped_addons().is_empty());
+        let required_dirs = if needs_addons { &dirs[..] } else { &dirs[..2] };
 
         let missing: Vec<PathBuf> = files
             .iter()
             .filter(|path| !path.is_file())
-            .chain(dirs.iter().filter(|path| !path.is_dir()))
+            .chain(required_dirs.iter().filter(|path| !path.is_dir()))
             .cloned()
             .collect();
         if !missing.is_empty() {
