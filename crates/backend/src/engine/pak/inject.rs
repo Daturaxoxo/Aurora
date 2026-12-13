@@ -258,6 +258,12 @@ impl PakEngine {
     fn launch_game(&self, request: &LaunchInput) -> Result<()> {
         let plan = &request.plan;
         let game_name = self.game.descriptor().display_name;
+
+        if let Some(uri) = &plan.uri {
+            info!("Launching {game_name} via {uri}");
+            return open_uri(uri).map_err(|e| anyhow!("Failed to launch {game_name}: {e}"));
+        }
+
         info!("Launching {game_name}: {}", plan.executable.display());
         debug!("Launch arguments: {:?}", plan.arguments);
 
@@ -279,4 +285,34 @@ impl PakEngine {
             Ok(())
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+fn open_uri(uri: &str) -> Result<()> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain(std::iter::once(0)).collect() };
+    let operation = wide("open");
+    let file = wide(uri);
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+
+    if result <= 32 {
+        return Err(anyhow!("the shell could not open {uri} (code {result})"));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn open_uri(uri: &str) -> Result<()> {
+    Err(anyhow!("opening {uri} is only supported on Windows"))
 }

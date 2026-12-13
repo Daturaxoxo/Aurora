@@ -87,6 +87,7 @@ impl LauncherSupport for Nte {
 
         Ok(LaunchPlan {
             executable,
+            uri: None,
             working_directory: root.to_path_buf(),
             arguments,
             environment: Vec::new(),

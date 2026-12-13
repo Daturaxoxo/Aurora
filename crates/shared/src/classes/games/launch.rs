@@ -68,6 +68,7 @@ pub enum CompatRequirement {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchPlan {
     pub executable: PathBuf,
+    pub uri: Option<String>,
     pub working_directory: PathBuf,
     pub arguments: Vec<String>,
     pub environment: Vec<(String, String)>,

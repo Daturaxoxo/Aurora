@@ -7,7 +7,11 @@ use super::{
 };
 use anyhow::{Result, anyhow};
 use log::warn;
-use std::{fs, path::Path, sync::LazyLock};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 const PROCESSES: &[&str] = &[
     "silverpalacelauncherglobal.exe",
@@ -16,7 +20,7 @@ const PROCESSES: &[&str] = &[
     "silverpalaceclient-win64-shipping.exe",
 ];
 
-const FOLDER_NAMES: &[&str] = &["Silver Palace"];
+const FOLDER_NAMES: &[&str] = &["Silver Palace", "Silver Palace Epic"];
 const CLIENT_EXE: &str = "SilverPalaceClient.exe";
 const LAUNCHER_EXE: &str = "Launcher.exe";
 const GAME_EXE: &str = "SilverPalaceClient-Win64-Shipping.exe";
@@ -28,7 +32,11 @@ const MODS: &str = "SilverPalace/Content/Paks/AuroraMods";
 const VERSION_FILE: &str = "version.txt";
 const VERSION_PREFIX: &str = "version:";
 const VARIANT: &str = "global";
-const DISTRIBUTION: &str = "standalone";
+const STANDALONE: &str = "standalone";
+const EPIC: &str = "epic";
+const EPIC_MARKER: &str = "EOSSDK-Win64-Shipping.dll";
+const EPIC_LAUNCH_URI: &str =
+    "com.epicgames.launcher://apps/2a4ea9858dfc4c838604d7539c0f468a?action=launch&silent=true";
 const GAMEBANANA_ID: u32 = 24145;
 
 const MARKERS: &[&str] = &[CLIENT_EXE, PAKS];
@@ -118,17 +126,21 @@ impl Game for SilverPalace {
     }
 
     fn inspect_installation(&self, root: &Path) -> Result<InstallationFacts> {
-        if !path(CLIENT_EXE).resolve_under(root).is_file() {
+        let distribution = if path(BINARIES).resolve_under(root).join(EPIC_MARKER).is_file() {
+            EPIC
+        } else if path(CLIENT_EXE).resolve_under(root).is_file() {
+            STANDALONE
+        } else {
             return Err(anyhow!(
-                "{} isn't a {} installation (missing {CLIENT_EXE})",
+                "{} isn't a {} installation (missing {CLIENT_EXE} and {EPIC_MARKER})",
                 root.display(),
                 self.descriptor.display_name
             ));
-        }
+        };
         Ok(InstallationFacts::new(
             root.to_path_buf(),
             VARIANT,
-            DISTRIBUTION,
+            distribution,
         ))
     }
 
@@ -162,6 +174,9 @@ impl LauncherSupport for SilverPalace {
         if !START_METHODS.iter().any(|m| m.id == request.start_method) {
             return Err(anyhow!("unsupported method: {}", request.start_method));
         }
+        if request.installation.distribution() == EPIC {
+            return epic_launch_plan(request);
+        }
         let root = request.installation.root();
         let launcher_dir = root
             .parent()
@@ -184,6 +199,7 @@ impl LauncherSupport for SilverPalace {
 
         Ok(LaunchPlan {
             executable,
+            uri: None,
             working_directory: launcher_dir.to_path_buf(),
             arguments: Vec::new(),
             environment: Vec::new(),
@@ -191,6 +207,23 @@ impl LauncherSupport for SilverPalace {
             dll_overrides,
         })
     }
+}
+
+fn epic_launch_plan(request: &LaunchRequest<'_>) -> Result<LaunchPlan> {
+    if request.platform != LaunchPlatform::Windows {
+        return Err(anyhow!(
+            "the Epic version of Silver Palace can only be launched on Windows"
+        ));
+    }
+    Ok(LaunchPlan {
+        executable: PathBuf::new(),
+        uri: Some(EPIC_LAUNCH_URI.to_string()),
+        working_directory: request.installation.root().to_path_buf(),
+        arguments: Vec::new(),
+        environment: Vec::new(),
+        compatibility: None,
+        dll_overrides: Vec::new(),
+    })
 }
 
 impl PakSupport for SilverPalace {
