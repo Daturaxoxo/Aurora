@@ -21,26 +21,23 @@ pub fn launch(engine: &dyn Engine) -> Result<()> {
 
 fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     package::download(engine)?;
-    package::install(engine)?;
-    package::customize(engine)?;
+    let installed = package::install(engine)?;
+    launcher.add_injected_folder(installed);
+
     let wrapper = package::get_wrapper(engine)?;
     let wrapper_name = wrapper
         .file_name()
         .with_context(|| format!("{} has no file name", wrapper.display()))?;
-    // if none of the package::* functions above errored,
-    // package_extract_dir can't be None (safe to unwrap)
-    launcher.add_injected_folder(engine.package_extract_dir().unwrap());
-
     for dest in launcher
         .get_inject_destinations()
         .with_context(|| format!("{engine} could not get inject destinations"))?
     {
         let dest = dest.join(wrapper_name);
         launcher.add_injected_file(dest.clone());
-        std::fs::copy(&wrapper, &dest)
-            .with_context(|| format!("failed to copy {} to {}", wrapper.display(), dest.display()))?;
+        std::fs::copy(&wrapper, &dest).with_context(|| {
+            format!("failed to copy {} to {}", wrapper.display(), dest.display())
+        })?;
     }
-    std::fs::remove_file(&wrapper)?;
 
     let install = crate::install(engine).with_context(|| format!("{engine} is not installed"))?;
     let start_method = match config::setting::<String>(engine.id(), key::START_METHOD).as_deref() {

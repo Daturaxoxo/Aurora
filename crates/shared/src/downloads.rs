@@ -92,6 +92,16 @@ pub fn size(url: &str) -> io::Result<u64> {
         .ok_or_else(|| io::Error::other("no content length"))
 }
 
+pub fn etag(url: &str) -> io::Result<String> {
+    let response = agent().head(url).call().map_err(io::Error::other)?;
+    response
+        .headers()
+        .get("etag")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.trim_start_matches("W/").trim_matches('"').to_ascii_lowercase())
+        .ok_or_else(|| io::Error::other("no etag"))
+}
+
 pub fn extract(archive: &Path, dir: &Path) -> io::Result<()> {
     let file = fs::File::open(archive)?;
     let mut zip = zip::ZipArchive::new(file).map_err(io::Error::other)?;

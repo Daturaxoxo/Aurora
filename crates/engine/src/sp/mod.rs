@@ -120,7 +120,7 @@ impl Engine for Sp {
         todo!()
     }
 
-    fn package_extract_dir(&self) -> Option<PathBuf> {
+    fn package_install_dir(&self) -> Option<PathBuf> {
         todo!()
     }
 

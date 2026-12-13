@@ -91,8 +91,8 @@ impl Engine for Nte {
         }
     }
 
-    fn package_extract_dir(&self) -> Option<PathBuf> {
-        Some(self.install_dir()?.join(WIN64_PATH).join("AuroraPackage"))
+    fn package_install_dir(&self) -> Option<PathBuf> {
+        Some(self.install_dir()?.join(WIN64_PATH))
     }
 
     fn detect_distribution(&self, root: &Path) -> Distribution {

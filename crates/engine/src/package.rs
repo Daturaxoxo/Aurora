@@ -2,58 +2,99 @@ use crate::Engine;
 
 use anyhow::{Context, Result, anyhow};
 use log::*;
+use md5::{Digest, Md5};
 use shared::config::{self, key};
 use shared::downloads;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub fn download(engine: &dyn Engine) -> Result<()> {
-    let nightly = env!("AURORA_NIGHTLY") == "true";
-    let channel = if nightly { "nightly" } else { "stable" };
-    let url = format!(
-        "https://host.getaurora.moe/files/v3/games/{channel}/{}/Package.zip",
+const INSTALL_FOLDER: &str = "Everlight";
+const WRAPPERS_FOLDER: &str = "Wrappers";
+
+fn channel() -> &'static str {
+    if env!("AURORA_NIGHTLY") == "true" {
+        "nightly"
+    } else {
+        "stable"
+    }
+}
+
+fn package_url(engine: &dyn Engine) -> String {
+    format!(
+        "https://host.getaurora.moe/files/v3/games/{}/{}/Package.zip",
+        channel(),
         engine.id()
-    );
-    let bin_dir = engine.bin_dir();
-    let archive = bin_dir.join("Package.zip");
-    let temp = bin_dir.join("package_temp");
-    let package = bin_dir.join("package");
+    )
+}
+
+fn game_dir(engine: &dyn Engine) -> PathBuf {
+    config::root().join("games").join(engine.id())
+}
+
+pub fn check_update(engine: &dyn Engine) -> Result<bool> {
+    fn md5(path: &Path) -> io::Result<String> {
+        let mut hasher = Md5::new();
+        io::copy(&mut fs::File::open(path)?, &mut hasher)?;
+        Ok(format!("{:x}", hasher.finalize()))
+    }
+
+    let archive = game_dir(engine).join("Package.zip");
+    if !archive.exists() {
+        return Ok(true);
+    }
+    if !downloads::online() {
+        return Err(anyhow!("offline, can't check the package for {engine}"));
+    }
+    let remote = downloads::etag(&package_url(engine))
+        .with_context(|| format!("failed to get the package hash for {engine}"))?;
+    let local = md5(&archive).with_context(|| format!("failed to hash {}", archive.display()))?;
+    Ok(local != remote)
+}
+
+pub fn download(engine: &dyn Engine) -> Result<()> {
+    let archive = game_dir(engine).join("Package.zip");
+    let temp = game_dir(engine).join("package_temp");
+    let package = game_dir(engine).join("package");
+
+    let outdated = match check_update(engine) {
+        Ok(outdated) => outdated,
+        Err(e) => {
+            warn!("{e:#}, using the package we already have");
+            false
+        }
+    };
+
+    let mut fresh = false;
+    if outdated {
+        info!("Downloading the {} package for {engine}", channel());
+        match downloads::fetch(&package_url(engine), &archive, |_, _| {}) {
+            Ok(()) => {
+                info!("Downloaded the package for {engine}");
+                fresh = true;
+            }
+            Err(e) => warn!("failed to download the package for {engine}: {e}"),
+        }
+    }
+
+    if !fresh && package.exists() {
+        return Ok(());
+    }
+    if !archive.exists() {
+        return Err(anyhow!("no package available for {engine}"));
+    }
 
     if temp.exists() {
         fs::remove_dir_all(&temp).with_context(|| format!("failed to clear {}", temp.display()))?;
     }
-
-    let fetched = if downloads::online() {
-        info!("Downloading the {channel} package for {engine}");
-        downloads::fetch(&url, &archive, |_, _| {})
-            .with_context(|| format!("failed to download the package for {engine}"))
-            .and_then(|()| {
-                downloads::extract(&archive, &temp)
-                    .with_context(|| format!("failed to extract the package for {engine}"))
-            })
-    } else {
-        Err(anyhow!("offline, not downloading the package for {engine}"))
-    };
-    let _ = fs::remove_file(&archive);
-
-    if let Err(e) = fetched {
+    if let Err(e) = downloads::extract(&archive, &temp) {
         let _ = fs::remove_dir_all(&temp);
-        if package.exists() {
-            warn!("{e:#}, using the package we already have");
-            return Ok(());
-        }
-        return Err(e);
+        return Err(e).with_context(|| format!("failed to extract the package for {engine}"));
     }
 
-    info!("Downloaded and extracted the package for {engine}");
-
-    let nested = temp.join("Package");
-    let source = if nested.is_dir() {
-        nested
-    } else {
-        temp.clone()
-    };
+    let source = single_folder(&temp)
+        .with_context(|| format!("failed to read {}", temp.display()))?
+        .unwrap_or_else(|| temp.clone());
 
     if package.exists() {
         mirror_dir(&source, &package)
@@ -71,14 +112,45 @@ pub fn download(engine: &dyn Engine) -> Result<()> {
     Ok(())
 }
 
-pub fn install(engine: &dyn Engine) -> Result<()> {
+pub fn install(engine: &dyn Engine) -> Result<PathBuf> {
     let target = engine
-        .package_extract_dir()
-        .with_context(|| format!("{engine} has no package directory"))?;
-    let package = engine.bin_dir().join("package");
-    sync_dir(&package, &target)
+        .package_install_dir()
+        .with_context(|| format!("{engine} has no package directory"))?
+        .join(INSTALL_FOLDER);
+    let package = game_dir(engine).join("package");
+    mirror_package(&package, &target)
         .with_context(|| format!("failed to copy the package to {}", target.display()))?;
     info!("Installed the package for {engine} to {}", target.display());
+    Ok(target)
+}
+
+fn single_folder(dir: &Path) -> io::Result<Option<PathBuf>> {
+    let entries = fs::read_dir(dir)?.collect::<io::Result<Vec<_>>>()?;
+    match entries.as_slice() {
+        [entry] if entry.file_type()?.is_dir() => Ok(Some(entry.path())),
+        _ => Ok(None),
+    }
+}
+
+fn mirror_package(src: &Path, dst: &Path) -> io::Result<()> {
+    prune_dir(src, dst)?;
+    let wrappers = dst.join(WRAPPERS_FOLDER);
+    if wrappers.exists() {
+        fs::remove_dir_all(&wrappers)?;
+    }
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        if entry.file_name().eq_ignore_ascii_case(WRAPPERS_FOLDER) {
+            continue;
+        }
+        let to = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            sync_dir(&entry.path(), &to)?;
+        } else {
+            fs::copy(entry.path(), &to)?;
+        }
+    }
     Ok(())
 }
 
@@ -135,80 +207,31 @@ fn remove(path: &Path, is_dir: bool) -> io::Result<()> {
     }
 }
 
-pub fn customize(engine: &dyn Engine) -> Result<()> {
+pub fn get_wrapper(engine: &dyn Engine) -> Result<PathBuf> {
     let proxy = format!(
         "{}.dll",
         config::setting::<String>(engine.id(), key::LOADER_PROXY)
             .unwrap_or_else(|| "version".into())
     );
-    let wrappers = engine
-        .package_extract_dir()
-        .with_context(|| format!("{engine} has no package directory"))?
-        .join("Wrappers");
+    let wrappers = game_dir(engine).join("package").join(WRAPPERS_FOLDER);
 
-    let dlls: Vec<_> = fs::read_dir(&wrappers)
-        .with_context(|| format!("failed to read {}", wrappers.display()))?
-        .collect::<io::Result<Vec<_>>>()?
-        .into_iter()
-        .filter(|entry| {
-            entry
-                .path()
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
-        })
-        .collect();
-
-    if !dlls.iter().any(|entry| {
-        entry
-            .file_name()
-            .to_string_lossy()
-            .eq_ignore_ascii_case(&proxy)
-    }) {
-        return Err(anyhow!(
-            "loader proxy {proxy} does not exist in {}",
-            wrappers.display()
-        ));
-    }
-
-    for entry in dlls {
-        if !entry
-            .file_name()
-            .to_string_lossy()
-            .eq_ignore_ascii_case(&proxy)
-        {
-            fs::remove_file(entry.path())
-                .with_context(|| format!("failed to remove {}", entry.path().display()))?;
-        }
-    }
-    info!("Customized the package for {engine}, using the {proxy} loader proxy");
-    Ok(())
-}
-
-pub fn get_wrapper(engine: &dyn Engine) -> Result<PathBuf> {
-    let wrappers = engine
-        .package_extract_dir()
-        .with_context(|| format!("{engine} has no package directory"))?
-        .join("Wrappers");
-
-    let mut dlls: Vec<PathBuf> = fs::read_dir(&wrappers)
+    let wrapper = fs::read_dir(&wrappers)
         .with_context(|| format!("failed to read {}", wrappers.display()))?
         .collect::<io::Result<Vec<_>>>()?
         .into_iter()
         .map(|entry| entry.path())
-        .filter(|path| {
+        .find(|path| {
             path.is_file()
                 && path
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(&proxy))
         })
-        .collect();
-
-    match dlls.len() {
-        0 => Err(anyhow!("no wrapper found in {}", wrappers.display())),
-        1 => Ok(dlls.remove(0)),
-        count => Err(anyhow!(
-            "expected one wrapper in {}, found {count}",
-            wrappers.display()
-        )),
-    }
+        .with_context(|| {
+            format!(
+                "loader proxy {proxy} does not exist in {}",
+                wrappers.display()
+            )
+        })?;
+    info!("Using the {proxy} loader proxy for {engine}");
+    Ok(wrapper)
 }

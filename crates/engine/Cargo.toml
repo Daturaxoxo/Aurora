@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 jwalk = "0.8"
+md-5 = "0.10"
 dirs = "7.0"
 sysinfo = { version = "0.40.5", default-features = false, features = [
     "system",

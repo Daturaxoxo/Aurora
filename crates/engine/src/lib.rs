@@ -137,7 +137,7 @@ pub trait Engine: Send + Sync + 'static {
     fn name(&self) -> &'static str;
     fn folder_names(&self) -> &[&'static str];
     fn install_dir(&self) -> Option<PathBuf>;
-    fn package_extract_dir(&self) -> Option<PathBuf>;
+    fn package_install_dir(&self) -> Option<PathBuf>;
     fn bin_dir(&self) -> PathBuf {
         #[cfg(not(debug_assertions))]
         return std::env::current_exe()
