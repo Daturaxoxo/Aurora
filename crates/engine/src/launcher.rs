@@ -47,12 +47,9 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     let launch_info = launcher.launch(install.distribution, install.region, start_method)?;
 
     //TODO(IMPORTANT): missing from v2:
-    //         injected_plugins: records(&profile),
     //         proton_args: text(&profile, game, ProfileKey::ProtonArgs),
     //         proton_version: text(&profile, game, ProfileKey::ProtonVersion),
     //         proton_custom_path: text(&profile, game, ProfileKey::ProtonCustomPath),
-
-    // missing step here to inject all the files where they belong
 
     info!(
         "Launching {}: {}",
