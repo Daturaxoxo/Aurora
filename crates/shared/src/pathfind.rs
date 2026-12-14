@@ -243,14 +243,28 @@ fn steam_candidates(game: &dyn Game, libraries: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn known_location_candidates(game: &dyn Game, bases: &[PathBuf]) -> Vec<PathBuf> {
-    bases
+    let aliases = game.descriptor().aliases;
+    let direct = bases
         .iter()
-        .flat_map(|base| {
-            game.descriptor()
-                .aliases
-                .iter()
-                .map(move |name| base.join(name))
-        })
+        .flat_map(|base| aliases.iter().map(move |name| base.join(name)));
+    let nested = bases.iter().flat_map(|base| {
+        let mut parents: Vec<PathBuf> = fs::read_dir(base)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter(|entry| !folder_name_matches(game, &entry.file_name().to_string_lossy()))
+            .map(|entry| entry.path())
+            .collect();
+        parents.sort();
+        parents
+            .into_iter()
+            .flat_map(|parent| aliases.iter().map(move |name| parent.join(name)))
+    });
+
+    direct
+        .chain(nested)
+        .filter(|candidate| candidate.is_dir())
         .filter(|candidate| {
             trace!("Probing default install path {}", candidate.display());
             validate_game_path(game, candidate)

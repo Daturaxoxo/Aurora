@@ -122,43 +122,6 @@ def path_to_filename(path):
     return os.path.basename(path)
 
 
-def get_all_files(folder_path, relative=False):
-    file_paths = []
-
-    if not os.path.exists(folder_path):
-        print(f"Folder not found: {folder_path}")
-        return
-
-    for root, _, files in os.walk(folder_path):
-        for file in files:
-            full_path = os.path.join(root, file)
-
-            if is_blacklisted(full_path):
-                continue
-
-            if relative:
-                rel_path = os.path.relpath(full_path, folder_path).replace(os.sep, "/")
-                file_paths.append(rel_path)
-            else:
-                file_paths.append(full_path)
-
-    return file_paths
-
-
-def check_flat_names(files_list):
-    seen = {}
-    for entry in files_list:
-        name = path_to_filename(entry["path"])
-        if name in seen:
-            print(
-                f"RELEASE: '{entry['path']}' and '{seen[name]}' are both named "
-                f"'{name}', but the host serves every file from one folder. "
-                "Rename one of them."
-            )
-            sys.exit(1)
-        seen[name] = entry["path"]
-
-
 def build_manifest(
     version, base_dir=".", output_filename="manifest.json", base_url=BASE_URL
 ):
@@ -179,20 +142,20 @@ def build_manifest(
             file_hash = calculate_sha256(filepath)
 
             if file_hash:
-                file_url = base_url + quote(path_to_filename(rel_path))
+                check_encodable(rel_path)
+                file_url = base_url + quote(encode_path(rel_path))
 
                 files_list.append(
                     {"path": rel_path, "sha256": file_hash, "url": file_url}
                 )
 
-    check_flat_names(files_list)
-
     os_name = get_os()
     updater_name = "updater.exe" if os_name == "windows" else "updater"
     updater_path = os.path.join(base_dir, updater_name)
-    updater_hash = (
-        calculate_sha256(updater_path) if os.path.exists(updater_path) else None
-    )
+    updater_hash = calculate_sha256(updater_path)
+    if updater_hash is None:
+        print(f"RELEASE: could not hash {updater_path}")
+        sys.exit(1)
 
     output_data = {
         "version": version,
@@ -204,7 +167,7 @@ def build_manifest(
     with open(manifest_path, "w", encoding="utf-8") as json_file:
         json.dump(output_data, json_file, indent=2)
 
-    print(f"Release script completely successfully! Processed {len(files_list)} files.")
+    print(f"Release script completed successfully! Processed {len(files_list)} files.")
     return output_data
 
 
@@ -267,9 +230,9 @@ def build_github_release(os_name, source_dir, manifest, version):
         json.dump(encode_manifest(manifest), json_file, indent=2)
     print(f"Wrote {manifest_path}")
 
-    archive_name = f"aurora-github-{version}-{os_name}"
-    archive_path = os.path.join(out_dir, archive_name)
-    shutil.make_archive(base_name=archive_name, format="zip", base_dir=out_dir)
+    archive_path = shutil.make_archive(
+        base_name=f"aurora-github-{version}-{os_name}", format="zip", root_dir=out_dir
+    )
     print(f"Wrote {archive_path}")
 
     print(
@@ -278,34 +241,40 @@ def build_github_release(os_name, source_dir, manifest, version):
     )
 
 
-def uninstaller_path():
-    slim = "./target/x86_64-pc-windows-msvc/release/AuroraUninstaller.exe"
-    plain = "./target/release/AuroraUninstaller.exe"
+WINDOWS_BINARIES = ("Aurora.exe", "updater.exe", "oneclick.exe", "AuroraUninstaller.exe")
 
-    if os.path.exists(slim):
-        return slim
-    if os.path.exists(plain):
+
+def check_windows_binaries():
+    target = "./target/release"
+    missing = [
+        name for name in WINDOWS_BINARIES if not os.path.isfile(os.path.join(target, name))
+    ]
+    if missing:
         print(
-            "RELEASE: warning: using {} -- run ./build-installer.ps1 for the "
-            "smaller build".format(plain)
+            f"RELEASE: missing {', '.join(missing)} in {target}; "
+            "run `cargo build --release --workspace` first"
         )
-        return plain
+        sys.exit(1)
 
-    print("RELEASE: AuroraUninstaller.exe not found; run ./build-installer.ps1")
-    sys.exit(1)
+    newest = max(os.path.getmtime(os.path.join(target, name)) for name in WINDOWS_BINARIES)
+    for name in WINDOWS_BINARIES:
+        age = newest - os.path.getmtime(os.path.join(target, name))
+        if age > 3600:
+            print(
+                f"RELEASE: warning: {name} is {age / 3600:.1f}h older than the newest "
+                "build output; it may be stale"
+            )
 
 
 def release_windows(version):
+    check_windows_binaries()
+
     if folder_exists("./release"):
         shutil.rmtree("./release")
     os.mkdir("./release")
 
-    uninstaller = uninstaller_path()
-
-    copy_file("./target/release/Aurora.exe", "./release/Aurora.exe")
-    copy_file("./target/release/updater.exe", "./release/updater.exe")
-    copy_file("./target/release/oneclick.exe", "./release/oneclick.exe")
-    copy_file(uninstaller, "./release/AuroraUninstaller.exe")
+    for name in WINDOWS_BINARIES:
+        copy_file(f"./target/release/{name}", f"./release/{name}")
 
     copy_folder("./Bin", "./release/Bin")
     manifest = build_manifest(version, "./release", "manifest.json", BASE_URL)
@@ -317,15 +286,12 @@ def release_windows(version):
     if folder_exists("./release-host"):
         shutil.rmtree("./release-host")
     os.mkdir("./release-host")
-    copy_file("./target/release/Aurora.exe", "./release-host/Aurora.exe")
-    copy_file("./target/release/updater.exe", "./release-host/updater.exe")
-    copy_file("./target/release/oneclick.exe", "./release-host/oneclick.exe")
-    copy_file(uninstaller, "./release-host/AuroraUninstaller.exe")
+    for entry in manifest["files"]:
+        copy_file(
+            f"./release/{entry['path']}", f"./release-host/{encode_path(entry['path'])}"
+        )
 
     copy_file("./release/manifest.json", "./release-host/windows/manifest.json")
-
-    for file in get_all_files("./release/Bin", relative=True) or []:
-        copy_file(f"./release/Bin/{file}", f"./release-host/{path_to_filename(file)}")
 
     shutil.make_archive(
         base_name=f"aurora-host-{version}-WINDOWS",

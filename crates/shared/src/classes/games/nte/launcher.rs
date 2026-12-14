@@ -143,6 +143,8 @@ mod tests {
             [
                 "-AUTH_PASSWORD=1234",
                 "-AUTH_TYPE=exchangecode",
+                "-epicdeploymentid=6767676767",
+                "-epicsandboxid=676767676767",
                 "/autoplay"
             ]
         );

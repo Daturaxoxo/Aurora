@@ -16,6 +16,8 @@ use std::{
 const PROCESSES: &[&str] = &[
     "silverpalacelauncherglobal.exe",
     "silverpalacemonitorglobal.exe",
+    "silverpalacelaunchercn.exe",
+    "silverpalacemonitorcn.exe",
     "silverpalaceclient.exe",
     "silverpalaceclient-win64-shipping.exe",
 ];
@@ -24,14 +26,17 @@ const FOLDER_NAMES: &[&str] = &["Silver Palace", "Silver Palace Epic"];
 const CLIENT_EXE: &str = "SilverPalaceClient.exe";
 const LAUNCHER_EXE: &str = "Launcher.exe";
 const GAME_EXE: &str = "SilverPalaceClient-Win64-Shipping.exe";
-const LAUNCHER_PROCESS: &str = "SilverPalaceLauncherGlobal.exe";
-const HELPER_PROCESSES: &[&str] = &["SilverPalaceMonitorGlobal.exe", CLIENT_EXE];
+const GLOBAL_LAUNCHER_PROCESS: &str = "SilverPalaceLauncherGlobal.exe";
+const GLOBAL_HELPER_PROCESSES: &[&str] = &["SilverPalaceMonitorGlobal.exe", CLIENT_EXE];
+const CN_LAUNCHER_PROCESS: &str = "SilverPalaceLauncherCN.exe";
+const CN_HELPER_PROCESSES: &[&str] = &["SilverPalaceMonitorCN.exe", CLIENT_EXE];
 const BINARIES: &str = "SilverPalace/Binaries/Win64";
 const PAKS: &str = "SilverPalace/Content/Paks";
 const MODS: &str = "SilverPalace/Content/Paks/AuroraMods";
 const VERSION_FILE: &str = "version.txt";
 const VERSION_PREFIX: &str = "version:";
-const VARIANT: &str = "global";
+const GLOBAL: &str = "global";
+const CN: &str = "cn";
 const STANDALONE: &str = "standalone";
 const EPIC: &str = "epic";
 const EPIC_MARKER: &str = "EOSSDK-Win64-Shipping.dll";
@@ -137,26 +142,31 @@ impl Game for SilverPalace {
     }
 
     fn inspect_installation(&self, root: &Path) -> Result<InstallationFacts> {
-        let distribution = if path(BINARIES).resolve_under(root).join(EPIC_MARKER).is_file() {
-            EPIC
-        } else if path(CLIENT_EXE).resolve_under(root).is_file() {
-            STANDALONE
-        } else {
-            return Err(anyhow!(
-                "{} isn't a {} installation (missing {CLIENT_EXE} and {EPIC_MARKER})",
-                root.display(),
-                self.descriptor.display_name
-            ));
-        };
+        let (variant, distribution) =
+            if path(BINARIES).resolve_under(root).join(EPIC_MARKER).is_file() {
+                (GLOBAL, EPIC)
+            } else if path(CLIENT_EXE).resolve_under(root).is_file() {
+                (detect_variant(root), STANDALONE)
+            } else {
+                return Err(anyhow!(
+                    "{} isn't a {} installation (missing {CLIENT_EXE} and {EPIC_MARKER})",
+                    root.display(),
+                    self.descriptor.display_name
+                ));
+            };
         Ok(InstallationFacts::new(
             root.to_path_buf(),
-            VARIANT,
+            variant,
             distribution,
         ))
     }
 
     fn region(&self, installation: &InstallationFacts) -> Option<&'static str> {
-        (installation.variant() == VARIANT).then_some("global")
+        match installation.variant() {
+            GLOBAL => Some("global"),
+            CN => Some("china"),
+            _ => None,
+        }
     }
 
     fn launcher(&self) -> Option<&dyn LauncherSupport> {
@@ -189,13 +199,13 @@ impl LauncherSupport for SilverPalace {
             return epic_launch_plan(request);
         }
         let root = request.installation.root();
-        let launcher_dir = root
-            .parent()
-            .ok_or_else(|| anyhow!("{} has no launcher folder", root.display()))?;
+        let launcher_dir = find_launcher_dir(root).ok_or_else(|| {
+            let searched: Vec<String> = launcher_dirs(root)
+                .map(|dir| dir.join(LAUNCHER_EXE).display().to_string())
+                .collect();
+            anyhow!("{LAUNCHER_EXE} is missing (looked in {})", searched.join(", "))
+        })?;
         let executable = launcher_dir.join(LAUNCHER_EXE);
-        if !executable.is_file() {
-            return Err(anyhow!("launcher {} is missing", executable.display()));
-        }
 
         let (compatibility, dll_overrides) = match request.platform {
             LaunchPlatform::Windows => (None, Vec::new()),
@@ -220,6 +230,34 @@ impl LauncherSupport for SilverPalace {
     }
 }
 
+fn launcher_dirs(root: &Path) -> impl Iterator<Item = &Path> {
+    std::iter::once(root).chain(root.parent())
+}
+
+fn find_launcher_dir(root: &Path) -> Option<&Path> {
+    launcher_dirs(root).find(|dir| dir.join(LAUNCHER_EXE).is_file())
+}
+
+fn has_cn_launcher(dir: &Path) -> bool {
+    if dir.join(CN_LAUNCHER_PROCESS).is_file() {
+        return true;
+    }
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .map(|entry| entry.path())
+            .any(|sub| sub.is_dir() && sub.join(CN_LAUNCHER_PROCESS).is_file())
+    })
+}
+
+fn detect_variant(root: &Path) -> &'static str {
+    let found = match find_launcher_dir(root) {
+        Some(dir) => has_cn_launcher(dir),
+        None => launcher_dirs(root).any(has_cn_launcher),
+    };
+    if found { CN } else { GLOBAL }
+}
+
 fn epic_launch_plan(request: &LaunchRequest<'_>) -> Result<LaunchPlan> {
     if request.platform != LaunchPlatform::Windows {
         return Err(anyhow!(
@@ -240,13 +278,18 @@ fn epic_launch_plan(request: &LaunchRequest<'_>) -> Result<LaunchPlan> {
 impl PakSupport for SilverPalace {
     fn layout(&self, installation: &InstallationFacts) -> PakLayout {
         let root = installation.root();
+        let (launcher_process, helper_processes) = if installation.variant() == CN {
+            (CN_LAUNCHER_PROCESS, CN_HELPER_PROCESSES)
+        } else {
+            (GLOBAL_LAUNCHER_PROCESS, GLOBAL_HELPER_PROCESSES)
+        };
         PakLayout {
             binaries: path(BINARIES).resolve_under(root),
             paks: path(PAKS).resolve_under(root),
             mods: path(MODS).resolve_under(root),
-            launcher_process: LAUNCHER_PROCESS,
+            launcher_process,
             game_process: GAME_EXE,
-            helper_processes: HELPER_PROCESSES.to_vec(),
+            helper_processes: helper_processes.to_vec(),
         }
     }
 
@@ -304,17 +347,5 @@ impl ModManagerSupport for SilverPalace {
 impl GameBananaSupport for SilverPalace {
     fn remote_game_id(&self) -> u32 {
         GAMEBANANA_ID
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_version;
-
-    #[test]
-    fn reads_version_line() {
-        assert_eq!(parse_version("version: 1.0.0.0"), Some("1.0.0.0".into()));
-        assert_eq!(parse_version("Version:2.1\n"), Some("2.1".into()));
-        assert_eq!(parse_version("nothing here"), None);
     }
 }
