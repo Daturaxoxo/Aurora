@@ -13,6 +13,7 @@ resolver = "3"
 [workspace.dependencies]
 slint = { version = "1.18.1", default-features = false, features = [
     "renderer-femtovg",
+    "renderer-software",
     "backend-winit",
     "compat-1-2",
     "unstable-fontique-011",
