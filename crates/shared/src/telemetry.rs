@@ -36,6 +36,8 @@ pub struct TelemetryContext {
     pub game: GameId,
     pub game_root: Option<PathBuf>,
     pub region: &'static str,
+    pub variant: Option<&'static str>,
+    pub distribution: Option<&'static str>,
 }
 
 static CONTEXT: RwLock<Option<TelemetryContext>> = RwLock::new(None);

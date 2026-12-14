@@ -146,7 +146,7 @@ impl Game for SilverPalace {
             if path(BINARIES).resolve_under(root).join(EPIC_MARKER).is_file() {
                 (GLOBAL, EPIC)
             } else if path(CLIENT_EXE).resolve_under(root).is_file() {
-                (detect_variant(root), STANDALONE)
+                (detect_variant(root, &registered_launchers()), STANDALONE)
             } else {
                 return Err(anyhow!(
                     "{} isn't a {} installation (missing {CLIENT_EXE} and {EPIC_MARKER})",
@@ -199,8 +199,11 @@ impl LauncherSupport for SilverPalace {
             return epic_launch_plan(request);
         }
         let root = request.installation.root();
-        let launcher_dir = find_launcher_dir(root).ok_or_else(|| {
-            let searched: Vec<String> = launcher_dirs(root)
+        let registered = registered_launchers();
+        let candidates = launcher_dirs(root, request.installation.variant(), &registered);
+        let launcher_dir = find_launcher_dir(&candidates).ok_or_else(|| {
+            let searched: Vec<String> = candidates
+                .iter()
                 .map(|dir| dir.join(LAUNCHER_EXE).display().to_string())
                 .collect();
             anyhow!("{LAUNCHER_EXE} is missing (looked in {})", searched.join(", "))
@@ -230,12 +233,93 @@ impl LauncherSupport for SilverPalace {
     }
 }
 
-fn launcher_dirs(root: &Path) -> impl Iterator<Item = &Path> {
-    std::iter::once(root).chain(root.parent())
+const REGISTRY_KEYS: &[(&str, &str)] = &[
+    (GLOBAL, "SilverPalaceLauncherGlobal"),
+    (CN, "SilverPalaceLauncherCN"),
+];
+
+#[cfg(windows)]
+fn registered_launchers() -> Vec<(&'static str, PathBuf)> {
+    const HKEY_CURRENT_USER: isize = -2_147_483_647;
+    const HKEY_LOCAL_MACHINE: isize = -2_147_483_646;
+    const UNINSTALL_KEYS: &[(isize, &str)] = &[
+        (
+            HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        ),
+        (
+            HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        ),
+        (
+            HKEY_CURRENT_USER,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        ),
+    ];
+
+    let clean = |path: PathBuf| -> PathBuf {
+        PathBuf::from(path.to_string_lossy().trim().trim_matches('"'))
+    };
+    let icon_file = |path: PathBuf| -> PathBuf {
+        let text = path.to_string_lossy().trim().trim_matches('"').to_string();
+        let end = text
+            .to_ascii_lowercase()
+            .rfind(".exe")
+            .map_or(text.len(), |i| i + 4);
+        PathBuf::from(&text[..end])
+    };
+
+    let mut found: Vec<(&'static str, PathBuf)> = Vec::new();
+    for (variant, key) in REGISTRY_KEYS {
+        for (hive, base) in UNINSTALL_KEYS {
+            let subkey = format!(r"{base}\{key}");
+            let dir = crate::pathfind::registry_string(*hive, &subkey, "InstallLocation")
+                .map(clean)
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .or_else(|| {
+                    crate::pathfind::registry_string(*hive, &subkey, "DisplayIcon")
+                        .map(icon_file)
+                        .and_then(|icon| icon.parent().map(Path::to_path_buf))
+                });
+            if let Some(dir) = dir
+                && !found.iter().any(|(_, known)| known == &dir)
+            {
+                found.push((variant, dir));
+            }
+        }
+    }
+    found
 }
 
-fn find_launcher_dir(root: &Path) -> Option<&Path> {
-    launcher_dirs(root).find(|dir| dir.join(LAUNCHER_EXE).is_file())
+#[cfg(not(windows))]
+fn registered_launchers() -> Vec<(&'static str, PathBuf)> {
+    Vec::new()
+}
+
+fn launcher_dirs(
+    root: &Path,
+    variant: &str,
+    registered: &[(&'static str, PathBuf)],
+) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::iter::once(root)
+        .chain(root.parent())
+        .map(Path::to_path_buf)
+        .collect();
+    let matching = registered.iter().filter(|(v, _)| *v == variant);
+    let others = registered.iter().filter(|(v, _)| *v != variant);
+    for (_, dir) in matching.chain(others) {
+        if !dirs.contains(dir) {
+            dirs.push(dir.clone());
+        }
+    }
+    dirs
+}
+
+fn find_launcher_dir(candidates: &[PathBuf]) -> Option<&Path> {
+    candidates
+        .iter()
+        .map(PathBuf::as_path)
+        .find(|dir| dir.join(LAUNCHER_EXE).is_file())
 }
 
 fn has_cn_launcher(dir: &Path) -> bool {
@@ -250,12 +334,20 @@ fn has_cn_launcher(dir: &Path) -> bool {
     })
 }
 
-fn detect_variant(root: &Path) -> &'static str {
-    let found = match find_launcher_dir(root) {
-        Some(dir) => has_cn_launcher(dir),
-        None => launcher_dirs(root).any(has_cn_launcher),
+fn detect_variant(root: &Path, registered: &[(&'static str, PathBuf)]) -> &'static str {
+    let nearby = launcher_dirs(root, GLOBAL, &[]);
+    if let Some(dir) = find_launcher_dir(&nearby) {
+        return if has_cn_launcher(dir) { CN } else { GLOBAL };
+    }
+    if nearby.iter().any(|dir| has_cn_launcher(dir)) {
+        return CN;
+    }
+    let installed = |variant: &str| {
+        registered
+            .iter()
+            .any(|(v, dir)| *v == variant && dir.join(LAUNCHER_EXE).is_file())
     };
-    if found { CN } else { GLOBAL }
+    if !installed(GLOBAL) && installed(CN) { CN } else { GLOBAL }
 }
 
 fn epic_launch_plan(request: &LaunchRequest<'_>) -> Result<LaunchPlan> {

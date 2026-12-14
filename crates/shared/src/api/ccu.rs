@@ -24,6 +24,12 @@ static SESSION: OnceLock<String> = OnceLock::new();
 static STOP_CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
 static HEARTBEAT_THREAD: Mutex<Option<Heartbeat>> = Mutex::new(None);
 static STOPPED: AtomicBool = AtomicBool::new(false);
+static OS_VERSION: OnceLock<String> = OnceLock::new();
+
+#[cfg(any(debug_assertions, feature = "beta"))]
+const CHANNEL: &str = "beta";
+#[cfg(not(any(debug_assertions, feature = "beta")))]
+const CHANNEL: &str = "stable";
 
 struct Heartbeat {
     stop: mpsc::Sender<()>,
@@ -37,7 +43,13 @@ struct Beat<'a> {
     event: &'a str,
     version: &'a str,
     os: &'a str,
+    os_version: &'a str,
+    arch: &'a str,
+    channel: &'a str,
     region: &'a str,
+    game: Option<&'a str>,
+    variant: Option<&'a str>,
+    distribution: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -49,6 +61,14 @@ pub struct Stats {
     pub by_version: HashMap<String, u32>,
     #[serde(default)]
     pub by_region: HashMap<String, u32>,
+    #[serde(default)]
+    pub by_game: HashMap<String, u32>,
+    #[serde(default)]
+    pub by_variant: HashMap<String, u32>,
+    #[serde(default)]
+    pub by_distribution: HashMap<String, u32>,
+    #[serde(default)]
+    pub by_channel: HashMap<String, u32>,
 }
 
 pub fn session_id() -> &'static str {
@@ -109,17 +129,35 @@ fn interval() -> Duration {
     HEARTBEAT.mul_f64(factor)
 }
 
+fn os_version() -> &'static str {
+    OS_VERSION.get_or_init(|| {
+        sysinfo::System::long_os_version()
+            .or_else(sysinfo::System::os_version)
+            .unwrap_or_else(|| "unknown".to_string())
+    })
+}
+
+fn with_beat<R>(session: &str, event: &str, version: &str, f: impl FnOnce(&Beat<'_>) -> R) -> R {
+    let context = telemetry::context();
+    f(&Beat {
+        session,
+        event,
+        version,
+        os: std::env::consts::OS,
+        os_version: os_version(),
+        arch: std::env::consts::ARCH,
+        channel: CHANNEL,
+        region: context.as_ref().map_or(REGION_UNKNOWN, |c| c.region),
+        game: context.as_ref().map(|c| c.game.as_str()),
+        variant: context.as_ref().and_then(|c| c.variant),
+        distribution: context.as_ref().and_then(|c| c.distribution),
+    })
+}
+
 fn send(event: &str, version: &str) -> Result<()> {
-    super::post_json(
-        PATH,
-        &Beat {
-            session: session_id(),
-            event,
-            version,
-            os: std::env::consts::OS,
-            region: region(),
-        },
-    )
+    with_beat(session_id(), event, version, |beat| {
+        super::post_json(PATH, beat)
+    })
 }
 
 pub fn spawn() {
@@ -208,15 +246,11 @@ pub fn stop() {
     });
 
     let version = get_local_version().trim().to_string();
-    let payload = Beat {
-        session,
-        event: "stop",
-        version: &version,
-        os: std::env::consts::OS,
-        region: region(),
-    };
+    let sent = with_beat(session, "stop", &version, |beat| {
+        client.post(super::url(PATH)).json(beat).send()
+    });
 
-    if let Err(e) = client.post(super::url(PATH)).json(&payload).send() {
+    if let Err(e) = sent {
         debug!("ccu stop failed: {e}");
     }
 }
