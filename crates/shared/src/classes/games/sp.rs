@@ -42,22 +42,33 @@ const GAMEBANANA_ID: u32 = 24145;
 const MARKERS: &[&str] = &[CLIENT_EXE, PAKS];
 const ENGINE_DIR: &str = "Everlight";
 const PAYLOAD_FILES: &[&str] = &[
-    "AuroraEngine.dll",
-    "Everlight/Everlight.asi",
-    "Everlight/Configuration/Everlight.cfg",
+    "Everlight.asi",
+    "Configurations/Everlight.cfg",
     "Plugins/ipc.asi",
     "Wrappers/dbghelp.dll",
+    "Wrappers/winhttp.dll",
+    "Wrappers/winmm.dll",
 ];
 
 const SIGNATURE: &[u8] = include_bytes!("../../../../../production/engine/SP/everlight.sig");
 const SIGNATURE_PATH: &str = "Everlight/Configuration/Everlight.sig";
-const LOADERS: &[EngineLoader] = &[EngineLoader {
-    dll: "dbghelp.dll",
-    label: "settings.engine-method.default",
-}];
+const LOADERS: &[EngineLoader] = &[
+    EngineLoader {
+        dll: "dbghelp.dll",
+        label: "settings.engine-method.default",
+    },
+    EngineLoader {
+        dll: "winhttp.dll",
+        label: "settings.engine-method.alternate",
+    },
+    EngineLoader {
+        dll: "winmm.dll",
+        label: "settings.engine-method.compatibility",
+    },
+];
 const COMPONENTS: &[EngineComponent] = &[
-    EngineComponent::required("Everlight/Everlight.asi").deployed_as("Everlight/Everlight.asi"),
-    EngineComponent::required("Everlight/Configuration/Everlight.cfg")
+    EngineComponent::required("Everlight.asi").deployed_as("Everlight/Everlight.asi"),
+    EngineComponent::required("Configurations/Everlight.cfg")
         .deployed_as("Everlight/Configuration/Everlight.cfg"),
     EngineComponent::optional("Plugins/ipc.asi").deployed_as("Everlight/Plugins/ipc.asi"),
 ];
@@ -68,7 +79,7 @@ const START_METHODS: &[StartMethodDescriptor] = &[StartMethodDescriptor {
     opens_launcher: true,
     confirmation: None,
 }];
-const PROTON_DLL_OVERRIDES: &[&str] = &["dbghelp"];
+const PROTON_DLL_OVERRIDES: &[&str] = &["dbghelp", "winhttp", "winmm"];
 
 const MOD_NAMING: ModNaming = ModNaming {
     extensions: &["pak", "utoc", "ucas"],

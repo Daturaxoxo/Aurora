@@ -950,6 +950,25 @@
         "id": "Alternatif"
     },
     {
+        "key": "settings.engine-method.compatibility",
+        "en": "Compatibility",
+        "tr": "Uyumluluk",
+        "zh-CN": "兼容方式",
+        "zh-TW": "相容",
+        "es": "Compatibilidad",
+        "de": "Kompatibilität",
+        "nl": "Compatibiliteit",
+        "fr": "Compatibilité",
+        "it": "Compatibilità",
+        "ru": "Совместимость",
+        "vi": "Tương thích",
+        "jp": "互換",
+        "ko": "호환성",
+        "pt": "Compatibilidade",
+        "pt-BR": "Compatibilidade",
+        "id": "Kompatibilitas"
+    },
+    {
         "key": "settings.start-method.title",
         "en": "Start Method",
         "tr": "Başlatma Yöntemi",
