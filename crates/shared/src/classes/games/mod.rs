@@ -277,6 +277,9 @@ fn check_pak(game: &dyn Game) -> Result<()> {
     for dir in pak.owned_dirs() {
         SafeRelativePath::parse(dir).map_err(|e| anyhow!("{id}: pak owned dir '{dir}': {e}"))?;
     }
+    if let Some(dir) = pak.modules_dir() {
+        SafeRelativePath::parse(dir).map_err(|e| anyhow!("{id}: pak modules dir '{dir}': {e}"))?;
+    }
 
     let components = pak.components();
     check_list(&id, "pak.components", components.iter().map(|c| c.source))?;
@@ -757,7 +760,7 @@ mod tests {
         assert!(sp.pak().is_some());
         assert!(sp.launcher().is_some());
         assert!(sp.addons().is_none());
-        assert!(sp.modules().is_none());
+        assert!(sp.modules().is_some());
         assert!(sp.lua().is_none());
         assert!(sp.characters().is_none());
         assert!(sp.screenshots().is_none());

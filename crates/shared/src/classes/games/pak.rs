@@ -108,6 +108,9 @@ pub trait PakSupport: Send + Sync {
     fn owned_dirs(&self) -> &[&'static str] {
         &[]
     }
+    fn modules_dir(&self) -> Option<&'static str> {
+        None
+    }
     fn loaders(&self) -> &[EngineLoader];
     fn loader(&self, installation: &InstallationFacts, engine_method: i64) -> Result<&'static str> {
         let _ = installation;
