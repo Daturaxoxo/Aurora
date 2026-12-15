@@ -1661,7 +1661,9 @@ impl ModManagerHandler {
                 Self::rebuild(&w);
                 Self::check_updates(&ww);
 
-                if let Some(error) = error {
+                if let Some(error) = error
+                    && !runtime::get().is_ok_and(|r| r.searching())
+                {
                     Self::show_toast(&w, "error", format!("Could not read mods folder - {error}"));
                 }
             });

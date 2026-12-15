@@ -534,6 +534,16 @@ impl SettingsHandler {
             info!("auto_pathfinding changed → {enabled}");
             config::set(key::AUTO_PATHFINDING, enabled);
             debug!("auto_pathfinding saved to config");
+            if !enabled && let Ok(runtime) = runtime::get() {
+                runtime.cancel_search();
+            }
+        });
+
+        w.on_cancel_game_search(|| {
+            info!("cancel_game_search triggered");
+            if let Ok(runtime) = runtime::get() {
+                runtime.cancel_search();
+            }
         });
 
         w.on_remember_window_size_changed(move |enabled| {

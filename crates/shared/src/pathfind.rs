@@ -1,10 +1,16 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Instant,
 };
 
 use anyhow::{Context as _, Result, anyhow};
-use jwalk::WalkDir;
+use jwalk::{Parallelism, WalkDir};
 use log::*;
 use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
 
@@ -28,7 +34,6 @@ pub enum Provenance {
     SteamLibrary,
     KnownLocation,
     CompatData,
-    MarkerScan,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,7 +56,6 @@ pub struct DiscoveryInputs {
     pub steam_libraries: Vec<PathBuf>,
     pub install_bases: Vec<PathBuf>,
     pub compat_prefixes: Vec<PathBuf>,
-    pub scan_roots: Vec<PathBuf>,
 }
 
 fn is_library_folder(name: &str) -> bool {
@@ -316,63 +320,109 @@ fn compat_data_candidates(game: &dyn Game, prefixes: &[PathBuf]) -> Vec<PathBuf>
     per_prefix.into_iter().flatten().collect()
 }
 
-fn scan_candidate(game: &dyn Game, roots: &[PathBuf]) -> Option<PathBuf> {
-    roots.to_vec().into_par_iter().find_map_any(|root| {
-        WalkDir::new(root)
-            .follow_links(false)
-            .skip_hidden(true)
-            .process_read_dir(|_, parent, (), dir_entry_results| {
-                dir_entry_results.retain(|dir_entry_result| {
-                    if let Ok(dir_entry) = dir_entry_result {
-                        if !dir_entry.file_type.is_dir() {
-                            return false;
-                        }
+pub fn scan_for_installation(game: &dyn Game, cancel: &Arc<AtomicBool>) -> Option<PathBuf> {
+    let roots = get_root_paths();
+    let cores = thread::available_parallelism().map_or(1, usize::from);
+    let walkers = (cores / 2 / roots.len().max(1)).max(1);
+    let found: OnceLock<PathBuf> = OnceLock::new();
+    let done = Arc::new(AtomicBool::new(false));
 
-                        should_descend(parent, &dir_entry.file_name.to_string_lossy())
-                    } else {
-                        true
+    info!("Scanning every drive for {}", game.descriptor().id);
+    let started = Instant::now();
+    thread::scope(|scope| {
+        for root in &roots {
+            let (found, done) = (&found, &done);
+            scope.spawn(move || {
+                if let Some(path) = scan_root(game, root, walkers, cancel, done) {
+                    found.set(path).ok();
+                    done.store(true, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+
+    let found = found.into_inner();
+    info!(
+        "The drive scan for {} took {:?} (found: {}, cancelled: {})",
+        game.descriptor().id,
+        started.elapsed(),
+        found.is_some(),
+        cancel.load(Ordering::Relaxed)
+    );
+    found
+}
+
+fn scan_root(
+    game: &dyn Game,
+    root: &Path,
+    walkers: usize,
+    cancel: &Arc<AtomicBool>,
+    done: &Arc<AtomicBool>,
+) -> Option<PathBuf> {
+    let (cancel, done) = (cancel.clone(), done.clone());
+    let stopped = move || cancel.load(Ordering::Relaxed) || done.load(Ordering::Relaxed);
+    let walk_stopped = stopped.clone();
+
+    WalkDir::new(root)
+        .follow_links(false)
+        .skip_hidden(true)
+        .parallelism(Parallelism::RayonNewPool(walkers))
+        .process_read_dir(move |_, parent, (), dir_entry_results| {
+            if walk_stopped() {
+                dir_entry_results.clear();
+                return;
+            }
+            dir_entry_results.retain(|dir_entry_result| {
+                if let Ok(dir_entry) = dir_entry_result {
+                    if !dir_entry.file_type.is_dir() {
+                        return false;
                     }
-                });
-            })
-            .into_iter()
-            .find_map(|dir_entry_result| {
-                let entry = dir_entry_result.ok()?;
-                if !entry.file_type().is_dir() {
-                    return None;
-                }
 
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let matches_name = folder_name_matches(game, &name);
-                let in_library = entry
-                    .parent_path()
-                    .file_name()
-                    .is_some_and(|parent| is_library_folder(&parent.to_string_lossy()));
-
-                if !matches_name && !in_library {
-                    return None;
-                }
-
-                let path = entry.path();
-                let valid = if matches_name {
-                    validate_game_path(game, &path)
+                    should_descend(parent, &dir_entry.file_name.to_string_lossy())
                 } else {
-                    has_launcher(game, &path)
-                };
-
-                if !valid {
-                    if matches_name {
-                        debug!(
-                            "{} matches the game folder name but holds no game files; \
-                             continuing the search",
-                            path.display()
-                        );
-                    }
-                    return None;
+                    true
                 }
+            });
+        })
+        .into_iter()
+        .take_while(|_| !stopped())
+        .find_map(|dir_entry_result| {
+            let entry = dir_entry_result.ok()?;
+            if !entry.file_type().is_dir() {
+                return None;
+            }
 
-                Some(path)
-            })
-    })
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let matches_name = folder_name_matches(game, &name);
+            let in_library = entry
+                .parent_path()
+                .file_name()
+                .is_some_and(|parent| is_library_folder(&parent.to_string_lossy()));
+
+            if !matches_name && !in_library {
+                return None;
+            }
+
+            let path = entry.path();
+            let valid = if matches_name {
+                validate_game_path(game, &path)
+            } else {
+                has_launcher(game, &path)
+            };
+
+            if !valid || game.inspect_installation(&path).is_err() {
+                if matches_name {
+                    debug!(
+                        "{} matches the game folder name but is not a usable install; \
+                         continuing the search",
+                        path.display()
+                    );
+                }
+                return None;
+            }
+
+            Some(path)
+        })
 }
 
 fn same_location(a: &Path, b: &Path) -> bool {
@@ -419,7 +469,6 @@ pub fn discover(game: &dyn Game, inputs: &DiscoveryInputs) -> Result<Vec<Install
     check_absolute("steam_libraries", &inputs.steam_libraries)?;
     check_absolute("install_bases", &inputs.install_bases)?;
     check_absolute("compat_prefixes", &inputs.compat_prefixes)?;
-    check_absolute("scan_roots", &inputs.scan_roots)?;
 
     let mut candidates = Vec::new();
     for root in steam_candidates(game, &inputs.steam_libraries) {
@@ -430,13 +479,6 @@ pub fn discover(game: &dyn Game, inputs: &DiscoveryInputs) -> Result<Vec<Install
     }
     for root in compat_data_candidates(game, &inputs.compat_prefixes) {
         push_candidate(&mut candidates, root, Provenance::CompatData);
-    }
-
-    if candidates.is_empty() && !inputs.scan_roots.is_empty() {
-        info!("Falling back to a full filesystem scan");
-        if let Some(root) = scan_candidate(game, &inputs.scan_roots) {
-            push_candidate(&mut candidates, root, Provenance::MarkerScan);
-        }
     }
 
     Ok(candidates)
@@ -508,7 +550,6 @@ impl DiscoveryInputs {
             install_bases: install_bases(),
             steam_libraries,
             compat_prefixes,
-            scan_roots: get_root_paths(),
         }
     }
 }

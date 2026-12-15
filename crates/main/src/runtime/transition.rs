@@ -7,7 +7,7 @@ use log::*;
 use shared::classes::games::{
     Game, InstallationFacts, find_game,
     identity::GameId,
-    locate::{find_installation_root, mirror_legacy_game_path, stored_installation_root},
+    locate::{auto_pathfinding_enabled, find_installation_root, mirror_legacy_game_path, stored_installation_root},
 };
 use shared::config::{
     ConfigChange, ConfigUndo, GlobalKey, ProfileKey, ProfilePatch, commit_change, rollback_change,
@@ -79,6 +79,14 @@ struct Work {
 struct Candidate {
     context: GameContext,
     notice: Option<String>,
+    search: bool,
+}
+
+#[derive(Default)]
+struct Discovery {
+    installation: Option<InstallationFacts>,
+    notice: Option<String>,
+    search: bool,
 }
 
 enum Admitted {
@@ -210,15 +218,17 @@ impl GameRuntime {
         };
         info!("Preparing {tag} to {}", request.kind);
 
-        Self::persist(request, work).map_err(|e| (Step::Persist, e))?;
-        let (installation, notice) =
+        if request.kind != TransitionKind::Switch {
+            Self::persist(request, work).map_err(|e| (Step::Persist, e))?;
+        }
+        let discovery =
             Self::discover(game, request, &tag, work).map_err(|e| (Step::Discover, e))?;
         let payload = engine::payload(game).map_err(|e| (Step::Payload, e))?;
 
         let mut context = GameContext {
             game,
             generation,
-            installation,
+            installation: discovery.installation,
             payload,
             readiness: Readiness::Unavailable,
         };
@@ -227,7 +237,15 @@ impl GameRuntime {
             .configure_engine(&context)
             .map_err(|e| (Step::Configure, e))?;
 
-        Ok(Candidate { context, notice })
+        if request.kind == TransitionKind::Switch {
+            Self::persist(request, work).map_err(|e| (Step::Persist, e))?;
+        }
+
+        Ok(Candidate {
+            context,
+            notice: discovery.notice,
+            search: discovery.search && request.kind != TransitionKind::Reconfigure,
+        })
     }
 
     fn drain(&self) -> Result<()> {
@@ -265,7 +283,7 @@ impl GameRuntime {
         request: &Request,
         tag: &CommandTag,
         work: &mut Work,
-    ) -> Result<(Option<InstallationFacts>, Option<String>)> {
+    ) -> Result<Discovery> {
         let id = &game.descriptor().id;
         let strict = request.change.touches_profile(id, ProfileKey::GamePath);
         let configured = stored_installation_root(game)?;
@@ -273,7 +291,12 @@ impl GameRuntime {
         trace!("Discovering the installation for {tag}");
         let Some(selected) = find_installation_root(game, configured.as_deref(), strict)? else {
             info!("{tag} has no installation");
-            return Ok((None, Some("Game path not found".to_string())));
+            let search = auto_pathfinding_enabled();
+            return Ok(Discovery {
+                notice: (!search).then(|| "Game path not found".to_string()),
+                search,
+                ..Discovery::default()
+            });
         };
         info!(
             "Using game directory {} ({:?}) for {tag}",
@@ -290,11 +313,17 @@ impl GameRuntime {
         }
 
         match game.inspect_installation(&selected.root) {
-            Ok(facts) => Ok((Some(facts), None)),
+            Ok(facts) => Ok(Discovery {
+                installation: Some(facts),
+                ..Discovery::default()
+            }),
             Err(e) if strict => Err(e),
             Err(e) => {
                 warn!("{tag} has an installation Aurora cannot use: {e}");
-                Ok((None, Some(e.to_string())))
+                Ok(Discovery {
+                    notice: Some(e.to_string()),
+                    ..Discovery::default()
+                })
             }
         }
     }
@@ -366,6 +395,7 @@ impl GameRuntime {
                 notice: candidate.notice,
             })
             .ok();
+        self.update_search(&context, candidate.search);
         self.resume_deferred();
         context
     }

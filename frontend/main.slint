@@ -159,6 +159,7 @@ export component MainWindow inherits Window {
     in-out property <bool> discord-rpc: true;
     in-out property <bool> remember-window-size: true;
     in-out property <string> game-directory: "";
+    in property <bool> game-searching: false;
     in-out property <bool> auto-pathfinding: true;
     in-out property <int> engine-method-index: 0;
     in-out property <int> start-method-index: 0;
@@ -196,6 +197,7 @@ export component MainWindow inherits Window {
     callback icon-pack-selected(string /* id */);
 
     callback browse-game-directory();
+    callback cancel-game-search();
     callback export-telemetry();
     callback language-index-changed(int);
     callback interface-minimization-changed(bool);
@@ -1502,6 +1504,7 @@ export component MainWindow inherits Window {
             discord-rpc <=> root.discord-rpc;
             remember-window-size <=> root.remember-window-size;
             game-directory <=> root.game-directory;
+            game-searching: root.game-searching;
             auto-pathfinding <=> root.auto-pathfinding;
             engine-method-index <=> root.engine-method-index;
             start-method-index <=> root.start-method-index;
@@ -1539,6 +1542,7 @@ export component MainWindow inherits Window {
             icon-pack-selected(id) => { root.icon-pack-selected(id); }
 
             browse-game-directory => { root.browse-game-directory(); }
+            cancel-game-search => { root.cancel-game-search(); }
             open-link(id) => { root.open-about-link(id); }
             search-filter(entries, query) => { root.settings-search-filter(entries, query) }
             copy-build-info => { root.copy-build-info(); }

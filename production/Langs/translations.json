@@ -5869,5 +5869,43 @@
         "pt": "Este mod é para um jogo que o Aurora não suporta",
         "pt-BR": "Este mod é para um jogo que o Aurora não suporta",
         "id": "Mod ini untuk game yang tidak didukung Aurora"
+    },
+    {
+        "key": "toast.game-searching",
+        "en": "Searching for the game folder…",
+        "tr": "Oyun klasörü aranıyor…",
+        "zh-CN": "正在搜索游戏文件夹…",
+        "zh-TW": "正在搜尋遊戲資料夾…",
+        "es": "Buscando la carpeta del juego…",
+        "de": "Spielordner wird gesucht…",
+        "nl": "Spelmap wordt gezocht…",
+        "fr": "Recherche du dossier du jeu…",
+        "it": "Ricerca della cartella del gioco…",
+        "ru": "Поиск папки с игрой…",
+        "vi": "Đang tìm thư mục trò chơi…",
+        "jp": "ゲームフォルダーを検索しています…",
+        "ko": "게임 폴더를 찾는 중…",
+        "pt": "A procurar a pasta do jogo…",
+        "pt-BR": "Procurando a pasta do jogo…",
+        "id": "Mencari folder game…"
+    },
+    {
+        "key": "toast.game-found",
+        "en": "{0} was found",
+        "tr": "{0} bulundu",
+        "zh-CN": "已找到 {0}",
+        "zh-TW": "已找到 {0}",
+        "es": "Se encontró {0}",
+        "de": "{0} wurde gefunden",
+        "nl": "{0} is gevonden",
+        "fr": "{0} a été trouvé",
+        "it": "{0} è stato trovato",
+        "ru": "Игра {0} найдена",
+        "vi": "Đã tìm thấy {0}",
+        "jp": "{0} が見つかりました",
+        "ko": "{0}을(를) 찾았습니다",
+        "pt": "{0} foi encontrado",
+        "pt-BR": "{0} foi encontrado",
+        "id": "{0} ditemukan"
     }
 ]

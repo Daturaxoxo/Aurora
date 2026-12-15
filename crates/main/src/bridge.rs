@@ -6,14 +6,14 @@ use crate::classes::pages::modules::ModulesHandler;
 use crate::classes::pages::screenshots::ScreenshotHandler;
 use crate::classes::pages::settings::SettingsHandler;
 use crate::classes::theme::ThemeHandler;
-use crate::runtime::{self, GameContext, RuntimeEvent, TransitionKind, startup};
+use crate::runtime::{self, GameContext, RuntimeEvent, SearchOutcome, TransitionKind, startup};
 use crate::translations::tr;
 use crate::{LaunchState, MainWindow, PopupDetail, classes::updater};
 use anyhow::{Result, anyhow};
 use backend::engine::contract::{NotificationKind, Readiness};
 use backend::handler::EngineEvent;
 use log::*;
-use shared::classes::games::identity::GameId;
+use shared::classes::games::{Game, identity::GameId};
 use shared::config::{self, key};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
@@ -114,8 +114,13 @@ impl Bridge {
     }
 
     fn quick_start_session(events: &mpsc::Receiver<RuntimeEvent>) -> Result<()> {
-        let context = startup::initialize()
+        let runtime = runtime::get()?;
+        let mut context = startup::initialize()
             .map_err(|e| anyhow!("Quick start failed: engine could not initialise: {e}"))?;
+        while runtime.searching() && events.recv().is_ok() {}
+        if let Some(current) = runtime.snapshot().context {
+            context = current;
+        }
         if context.readiness() != Readiness::Ready {
             return Err(anyhow!(
                 "Quick start failed: engine could not initialise: no game installation"
@@ -240,9 +245,49 @@ impl Bridge {
                         degraded,
                         context,
                     } => Self::failed(&w, kind, &error, degraded, context.as_deref()),
+                    RuntimeEvent::SearchStarted => {
+                        Self::refresh_searching(&w);
+                        Self::show_toast(&w, &tr("toast.game-searching"), "info");
+                    }
+                    RuntimeEvent::SearchStopped => Self::refresh_searching(&w),
+                    RuntimeEvent::SearchFinished { game, outcome } => {
+                        Self::search_finished(&w, game, outcome);
+                    }
                 }
             }
         });
+    }
+
+    fn refresh_searching(window: &slint::Weak<MainWindow>) {
+        let w = window.clone();
+        slint::invoke_from_event_loop(move || {
+            if let Some(w) = w.upgrade() {
+                w.set_game_searching(runtime::get().is_ok_and(|r| r.searching()));
+            }
+        })
+        .ok();
+    }
+
+    fn search_finished(
+        window: &slint::Weak<MainWindow>,
+        game: &'static dyn Game,
+        outcome: SearchOutcome,
+    ) {
+        Self::refresh_searching(window);
+        let d = game.descriptor();
+        match outcome {
+            SearchOutcome::Found => Self::show_toast(
+                window,
+                &tr("toast.game-found").replace("{0}", d.display_name),
+                "success",
+            ),
+            SearchOutcome::NotFound => {
+                Self::report_configure(window, Err(anyhow!("Game path not found")));
+            }
+            SearchOutcome::Cancelled | SearchOutcome::Failed => {
+                debug!("The search for {} ended: {outcome:?}", d.id);
+            }
+        }
     }
 
     fn invoke_current(

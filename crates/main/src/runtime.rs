@@ -1,3 +1,4 @@
+mod search;
 mod selection;
 mod services;
 pub mod startup;
@@ -17,6 +18,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crate::bridge::engine;
+pub use search::SearchOutcome;
 pub use transition::{Reconfigured, TransitionKind};
 static RUNTIME: OnceLock<GameRuntime> = OnceLock::new();
 
@@ -114,6 +116,12 @@ pub enum RuntimeEvent {
         degraded: bool,
         context: Option<Arc<GameContext>>,
     },
+    SearchStarted,
+    SearchStopped,
+    SearchFinished {
+        game: &'static dyn Game,
+        outcome: SearchOutcome,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +154,7 @@ pub struct GameRuntime {
     generations: AtomicU64,
     inflight: Mutex<Vec<InFlight>>,
     reply: Mutex<Option<transition::PendingReply>>,
+    search: Mutex<Option<search::Search>>,
     events: mpsc::Sender<RuntimeEvent>,
     pump: Mutex<Option<JoinHandle<()>>>,
 }
@@ -200,6 +209,7 @@ pub fn start() -> Result<mpsc::Receiver<RuntimeEvent>> {
             generations: AtomicU64::new(0),
             inflight: Mutex::new(Vec::new()),
             reply: Mutex::new(None),
+            search: Mutex::new(None),
             events,
             pump: Mutex::new(None),
         })
@@ -238,6 +248,7 @@ pub fn shutdown() {
     let Ok(runtime) = get() else { return };
     runtime.lock_state().admission = Admission::ShuttingDown;
     runtime.drained.notify_all();
+    runtime.cancel_search();
     if let Err(e) = runtime.engine.shutdown() {
         error!("Engine shutdown failed: {e}");
     }
