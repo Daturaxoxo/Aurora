@@ -977,10 +977,8 @@ impl AddonsHandler {
             .iter()
             .filter_map(|shipped| {
                 let key = ProfileKey::from_key(shipped.config_key)?;
-                let enabled = addons
-                    .iter()
-                    .any(|addon| addon.enabled && shipped.matches(&addon.name));
-                Some((key, enabled))
+                let addon = addons.iter().find(|addon| shipped.matches(&addon.name))?;
+                Some((key, addon.enabled))
             })
             .fold(ProfilePatch::new(), |patch, (key, enabled)| {
                 patch.set(key, enabled)

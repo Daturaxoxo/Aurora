@@ -239,7 +239,31 @@ pub fn payload(game: &dyn Game) -> Result<Option<ResolvedPayloadLayout>> {
         return Ok(None);
     }
     let bin = utils::get_bin_path().ok_or_else(|| anyhow!("Could not resolve bin path"))?;
-    resolve_payload(game, &PayloadRoots::new(bin), payload_mode(game)).map(Some)
+    let roots = PayloadRoots::new(bin);
+    let resolve = || resolve_payload(game, &roots, payload_mode(game));
+    let resolved = resolve();
+
+    #[cfg(target_os = "windows")]
+    let resolved = resolved.or_else(|e| {
+        repair_payload(game, &e);
+        resolve()
+    });
+    resolved.map(Some)
+}
+
+#[cfg(target_os = "windows")]
+fn repair_payload(game: &dyn Game, cause: &anyhow::Error) {
+    let d = game.descriptor();
+    warn!("Repairing the {} files before using them: {cause:#}", d.id);
+    match shared::repair::restore_missing_payload(&d.payload_dir.to_string()) {
+        Ok(report) => info!(
+            "Restored {} {} file(s), {} failed",
+            report.restored.len(),
+            d.id,
+            report.failed.len()
+        ),
+        Err(e) => warn!("Could not repair the {} files: {e:#}", d.id),
+    }
 }
 
 #[cfg(target_os = "linux")]

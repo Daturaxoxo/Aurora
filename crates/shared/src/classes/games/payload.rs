@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Game, identity::SafeRelativePath};
+use super::{Game, identity::SafeRelativePath, pak::Activation};
 use crate::config::{CopyOutcome, copy_verified};
 use anyhow::{Context as _, Result, anyhow};
 const WRAPPERS: &str = "Wrappers";
@@ -31,6 +31,22 @@ pub struct ResolvedPayloadLayout {
     lua: Option<PathBuf>,
 }
 
+fn is_required(game: &dyn Game, file: &SafeRelativePath) -> bool {
+    let Some(pak) = game.pak() else {
+        return true;
+    };
+    let is = |raw: &str| {
+        SafeRelativePath::parse(raw).is_ok_and(|path| is_owned(std::slice::from_ref(&path), file))
+    };
+    pak.components()
+        .iter()
+        .any(|c| c.activation == Activation::Required && is(c.source))
+        || pak
+            .loaders()
+            .iter()
+            .any(|loader| is(&format!("{WRAPPERS}/{}", loader.dll)))
+}
+
 impl ResolvedPayloadLayout {
     pub fn inspect(game: &dyn Game, root: &Path, kind: PayloadLayoutKind) -> Result<Self> {
         if !root.is_dir() {
@@ -47,24 +63,33 @@ impl ResolvedPayloadLayout {
             .map(|file| file.resolve_under(root))
             .collect();
         let dirs = [WRAPPERS, PLUGINS, ADDONS].map(|name| root.join(name));
-        let needs_addons = game
-            .addons()
-            .is_some_and(|addons| !addons.shipped_addons().is_empty());
-        let required_dirs = if needs_addons { &dirs[..] } else { &dirs[..2] };
 
-        let missing: Vec<PathBuf> = files
+        let (required, optional): (Vec<_>, Vec<_>) = game
+            .descriptor()
+            .payload_files
             .iter()
-            .filter(|path| !path.is_file())
-            .chain(required_dirs.iter().filter(|path| !path.is_dir()))
-            .cloned()
-            .collect();
-        if !missing.is_empty() {
-            let missing: Vec<String> = missing.iter().map(|p| p.display().to_string()).collect();
+            .filter(|file| !file.resolve_under(root).is_file())
+            .partition(|file| is_required(game, file));
+        let list = |files: &[&SafeRelativePath]| {
+            files
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        if !required.is_empty() {
             return Err(anyhow!(
                 "{kind:?} payload at {} is incomplete; missing {}",
                 root.display(),
-                missing.join(", ")
+                list(&required)
             ));
+        }
+        if !optional.is_empty() {
+            log::warn!(
+                "{kind:?} payload at {} has no {}, continuing without",
+                root.display(),
+                list(&optional)
+            );
         }
 
         let lua = root.join(LUA);

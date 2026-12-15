@@ -131,6 +131,47 @@ pub fn restore_missing_files_in(root: &Path) -> RepairReport {
         }
     };
 
+    restore_entries(
+        root,
+        &manifest,
+        |entry| first_attempt(&entry.path),
+        false,
+        &mut report,
+    );
+    report
+}
+
+pub fn restore_missing_payload(payload_dir: &str) -> Result<RepairReport> {
+    restore_missing_payload_in(&ipc::instance_root(), payload_dir)
+}
+
+fn restore_missing_payload_in(root: &Path, payload_dir: &str) -> Result<RepairReport> {
+    let prefix = format!("bin/{}/", payload_dir.to_lowercase());
+    let manifest = fetch_manifest()?;
+    let mut report = RepairReport::default();
+    restore_entries(
+        root,
+        &manifest,
+        |entry| {
+            entry
+                .path
+                .replace('\\', "/")
+                .to_lowercase()
+                .starts_with(&prefix)
+        },
+        true,
+        &mut report,
+    );
+    Ok(report)
+}
+
+fn restore_entries(
+    root: &Path,
+    manifest: &Manifest,
+    wanted: impl Fn(&FileEntry) -> bool,
+    stop_on_failure: bool,
+    report: &mut RepairReport,
+) {
     let mut local = LocalManifest::load(root).ok().flatten();
     let mut local_dirty = false;
 
@@ -148,7 +189,7 @@ pub fn restore_missing_files_in(root: &Path) -> RepairReport {
             warn!("Repair: skipping rejected manifest entry '{}'", entry.path);
             continue;
         };
-        if dest.exists() || !first_attempt(&entry.path) {
+        if dest.exists() || !wanted(entry) {
             continue;
         }
 
@@ -165,6 +206,9 @@ pub fn restore_missing_files_in(root: &Path) -> RepairReport {
             Err(e) => {
                 error!("Repair: could not restore '{}': {e:#}", entry.path);
                 report.failed.push(entry.path.clone());
+                if stop_on_failure {
+                    break;
+                }
             }
         }
     }
@@ -175,6 +219,4 @@ pub fn restore_missing_files_in(root: &Path) -> RepairReport {
     {
         warn!("Repair: could not update the local manifest: {e}");
     }
-
-    report
 }
