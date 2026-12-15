@@ -21,7 +21,7 @@ pub fn session_active() -> bool {
     runtime::get().is_ok_and(runtime::GameRuntime::session_active)
 }
 
-pub fn launch() -> Result<()> {
+pub fn launch(with_mods: bool) -> Result<()> {
     let runtime = runtime::get()?;
     let guard = runtime.try_begin_session()?;
     let context = guard.context();
@@ -51,6 +51,7 @@ pub fn launch() -> Result<()> {
     let input = LaunchInput {
         tag: context.tag(),
         plan,
+        with_mods,
         deployment: deployment(game, &profile),
         injected_plugins: records(&profile),
         proton_args: text(&profile, game, ProfileKey::ProtonArgs),
@@ -58,6 +59,13 @@ pub fn launch() -> Result<()> {
         proton_custom_path: text(&profile, game, ProfileKey::ProtonCustomPath),
     };
     runtime.submit(Operation::Launch, guard, EngineCommand::Launch(input))
+}
+
+pub fn missing_launcher() -> Option<(&'static dyn Game, &'static str)> {
+    let context = runtime::get().ok()?.snapshot().context?;
+    let game = context.game();
+    let file = game.launcher()?.missing_launcher(context.installation()?)?;
+    Some((game, file))
 }
 
 pub fn validate() -> Result<()> {

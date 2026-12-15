@@ -7,6 +7,7 @@ use super::{
     launch::{CompatRequirement, LaunchPlan, LaunchPlatform, LaunchRequest, StartMethodDescriptor},
     pak::{EngineComponent, EngineLoader, PakLayout, PakSupport},
 };
+use crate::config::{self, ProfileKey};
 use anyhow::{Result, anyhow};
 use log::warn;
 use std::{
@@ -93,6 +94,7 @@ const MOD_NAMING: ModNaming = ModNaming {
     extensions: &["pak", "utoc", "ucas"],
     toggle_extensions: &["pak"],
     disabled_suffix: ".disabled",
+    bypass_suffix: Some(".llc"),
     display_suffixes: &["_P"],
 };
 
@@ -100,6 +102,7 @@ const MODULE_NAMING: ModNaming = ModNaming {
     extensions: &["asi"],
     toggle_extensions: &["asi"],
     disabled_suffix: ".disabled",
+    bypass_suffix: None,
     display_suffixes: &[],
 };
 
@@ -126,6 +129,20 @@ fn parse_version(contents: &str) -> Option<String> {
 }
 
 impl SilverPalace {
+    fn known_launchers(&self) -> Vec<(&'static str, PathBuf)> {
+        let picked = match config::read_profile(&self.descriptor.id) {
+            Ok(profile) => profile
+                .get(ProfileKey::LauncherPath)
+                .and_then(|path| path.as_str())
+                .and_then(picked_launcher),
+            Err(e) => {
+                warn!("Could not read the picked {LAUNCHER_EXE}: {e:#}");
+                None
+            }
+        };
+        registered_launchers().into_iter().chain(picked).collect()
+    }
+
     fn new() -> Self {
         Self {
             descriptor: GameDescriptor {
@@ -156,7 +173,7 @@ impl Game for SilverPalace {
             if path(BINARIES).resolve_under(root).join(EPIC_MARKER).is_file() {
                 (GLOBAL, EPIC)
             } else if path(CLIENT_EXE).resolve_under(root).is_file() {
-                (detect_variant(root, &registered_launchers()), STANDALONE)
+                (detect_variant(root, &self.known_launchers()), STANDALONE)
             } else {
                 return Err(anyhow!(
                     "{} isn't a {} installation (missing {CLIENT_EXE} and {EPIC_MARKER})",
@@ -213,8 +230,8 @@ impl LauncherSupport for SilverPalace {
             return epic_launch_plan(request);
         }
         let root = request.installation.root();
-        let registered = registered_launchers();
-        let candidates = launcher_dirs(root, request.installation.variant(), &registered);
+        let known = self.known_launchers();
+        let candidates = launcher_dirs(root, request.installation.variant(), &known);
         let launcher_dir = find_launcher_dir(&candidates).ok_or_else(|| {
             let searched: Vec<String> = candidates
                 .iter()
@@ -244,6 +261,27 @@ impl LauncherSupport for SilverPalace {
             compatibility,
             dll_overrides,
         })
+    }
+
+    fn missing_launcher(&self, installation: &InstallationFacts) -> Option<&'static str> {
+        if installation.distribution() == EPIC {
+            return None;
+        }
+        let known = self.known_launchers();
+        let candidates = launcher_dirs(installation.root(), installation.variant(), &known);
+        find_launcher_dir(&candidates)
+            .is_none()
+            .then_some(LAUNCHER_EXE)
+    }
+
+    fn is_launcher(&self, file: &Path) -> bool {
+        file.is_file()
+            && file
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case(LAUNCHER_EXE))
+            && file.parent().is_some_and(|dir| {
+                has_launcher_process(dir, GLOBAL_LAUNCHER_PROCESS) || has_cn_launcher(dir)
+            })
     }
 }
 
@@ -336,15 +374,27 @@ fn find_launcher_dir(candidates: &[PathBuf]) -> Option<&Path> {
         .find(|dir| dir.join(LAUNCHER_EXE).is_file())
 }
 
+fn picked_launcher(file: &str) -> Option<(&'static str, PathBuf)> {
+    let dir = Path::new(file)
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())?;
+    let variant = if has_cn_launcher(dir) { CN } else { GLOBAL };
+    Some((variant, dir.to_path_buf()))
+}
+
 fn has_cn_launcher(dir: &Path) -> bool {
-    if dir.join(CN_LAUNCHER_PROCESS).is_file() {
+    has_launcher_process(dir, CN_LAUNCHER_PROCESS)
+}
+
+fn has_launcher_process(dir: &Path, process: &str) -> bool {
+    if dir.join(process).is_file() {
         return true;
     }
     fs::read_dir(dir).is_ok_and(|entries| {
         entries
             .flatten()
             .map(|entry| entry.path())
-            .any(|sub| sub.is_dir() && sub.join(CN_LAUNCHER_PROCESS).is_file())
+            .any(|sub| sub.is_dir() && sub.join(process).is_file())
     })
 }
 
@@ -463,5 +513,44 @@ impl ModuleSupport for SilverPalace {
 impl GameBananaSupport for SilverPalace {
     fn remote_game_id(&self) -> u32 {
         GAMEBANANA_ID
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn launcher(name: &str, process: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("aurora-sp-{name}-{}", std::process::id()));
+        fs::create_dir_all(dir.join("1.2.8")).unwrap();
+        fs::write(dir.join(LAUNCHER_EXE), b"").unwrap();
+        fs::write(dir.join("1.2.8").join(process), b"").unwrap();
+        dir
+    }
+
+    #[test]
+    fn picked_launcher_is_used_when_nothing_else_is_found() {
+        let dir = launcher("picked", CN_LAUNCHER_PROCESS);
+        let game = Path::new("missing/games/Silver Palace");
+        let picked = picked_launcher(&dir.join(LAUNCHER_EXE).to_string_lossy()).unwrap();
+        assert_eq!(picked, (CN, dir.clone()));
+
+        let known = [picked];
+        assert_eq!(detect_variant(game, &known), CN);
+        let candidates = launcher_dirs(game, CN, &known);
+        assert_eq!(find_launcher_dir(&candidates), Some(dir.as_path()));
+        assert_eq!(picked_launcher(""), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_silver_palace_launchers_can_be_picked() {
+        let global = launcher("global", GLOBAL_LAUNCHER_PROCESS);
+        let other = launcher("other", "SomethingElse.exe");
+        assert!(SP.is_launcher(&global.join(LAUNCHER_EXE)));
+        assert!(!SP.is_launcher(&global.join("1.2.8").join(GLOBAL_LAUNCHER_PROCESS)));
+        assert!(!SP.is_launcher(&other.join(LAUNCHER_EXE)));
+        fs::remove_dir_all(global).unwrap();
+        fs::remove_dir_all(other).unwrap();
     }
 }

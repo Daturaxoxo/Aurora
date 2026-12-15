@@ -1,3 +1,4 @@
+mod bypass;
 mod everlight;
 mod files;
 mod inject;
@@ -54,8 +55,12 @@ impl ModEngine for PakEngine {
         hooks: SessionHooks,
     ) -> OperationOutcome<Box<dyn ModSession>> {
         let mut records = RecordChanges::default();
-        let result = self
-            .inject(request, &mut records)
+        let launched = if request.with_mods {
+            self.inject(request, &mut records)
+        } else {
+            self.launch_clean(request, &mut records)
+        };
+        let result = launched
             .map(|()| Box::new(PakSession::start(self, hooks)) as Box<dyn ModSession>);
         OperationOutcome::from_result(request.tag.clone(), result, records)
     }

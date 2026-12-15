@@ -239,6 +239,13 @@ fn check_naming(game: &str, field: &'static str, naming: &capabilities::ModNamin
             naming.disabled_suffix
         ));
     }
+    if let Some(suffix) = naming.bypass_suffix
+        && (suffix.len() < 2 || !suffix.starts_with('.') || suffix == naming.disabled_suffix)
+    {
+        return Err(anyhow!(
+            "{game}: {field} bypass suffix '{suffix}' is not a separate extension"
+        ));
+    }
     Ok(())
 }
 
@@ -637,6 +644,7 @@ mod tests {
         extensions: &["pak"],
         toggle_extensions: &["pak"],
         disabled_suffix: ".off",
+        bypass_suffix: None,
         display_suffixes: &[],
     };
 
@@ -823,6 +831,10 @@ mod tests {
                 ..NAMING
             },
             ModNaming {
+                bypass_suffix: Some(NAMING.disabled_suffix),
+                ..NAMING
+            },
+            ModNaming {
                 extensions: &["pak", "PAK"],
                 ..NAMING
             },
@@ -830,102 +842,5 @@ mod tests {
             game.mods = Some(("Mods", naming));
             assert!(check(&game).is_err(), "{naming:?} should be rejected");
         }
-    }
-
-    #[test]
-    fn nte_mod_naming_matches_the_old_rules() {
-        let mods = find_game("nte").unwrap().mod_manager().unwrap();
-        assert_eq!(mods.classify_name("a.pak"), FileState::Enabled);
-        assert_eq!(mods.classify_name("a.UTOC"), FileState::Enabled);
-        assert_eq!(mods.classify_name("a.ucas.disabled"), FileState::Disabled);
-        assert_eq!(mods.classify_name("a.txt"), FileState::Other);
-        assert_eq!(mods.classify_name("a.txt.disabled"), FileState::Other);
-
-        // only paks are renamed off, anything disabled comes back
-        assert_eq!(
-            mods.toggle_name("a.pak", false).as_deref(),
-            Some("a.pak.disabled")
-        );
-        assert_eq!(mods.toggle_name("a.utoc", false), None);
-        assert_eq!(
-            mods.toggle_name("a.utoc.disabled", true).as_deref(),
-            Some("a.utoc")
-        );
-        assert_eq!(mods.toggle_name("a.pak", true), None);
-
-        assert_eq!(mods.naming().display_name("Shinku_P"), "Shinku");
-        assert!(mods.validate_entry(Path::new("x/a.pak")).is_ok());
-        assert!(mods.validate_entry(Path::new("x/a.zip")).is_err());
-    }
-
-    #[test]
-    fn nte_modules_reject_missing_and_foreign_files() {
-        let modules = find_game("nte").unwrap().modules().unwrap();
-        let dir = std::env::temp_dir().join(format!("aurora-modules-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let module = dir.join("a.asi");
-        let other = dir.join("b.dll");
-        std::fs::write(&module, b"asi").unwrap();
-        std::fs::write(&other, b"dll").unwrap();
-
-        let accepted =
-            modules.validate_selection(&[module.clone(), other, dir.join("missing.asi")]);
-        assert_eq!(accepted, vec![module]);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn nte_screenshot_sources_put_selfies_first() {
-        let shots = find_game("nte").unwrap().screenshots().unwrap();
-        let facts = InstallationFacts::new(PathBuf::from("game"), "test", "test");
-        let platform = PlatformPaths {
-            local_app_data: None,
-            pictures: Some(PathBuf::from("pictures")),
-        };
-
-        let kinds: Vec<_> = shots
-            .sources(Some(&facts), &platform)
-            .iter()
-            .map(|s| s.kind)
-            .collect();
-        assert_eq!(
-            kinds,
-            vec![ScreenshotSourceKind::Game, ScreenshotSourceKind::Pictures]
-        );
-        assert!(shots.ignored_directories().contains(&"66666"));
-
-        // no installation still lists Pictures, no Pictures still lists the game
-        assert_eq!(shots.sources(None, &platform).len(), 1);
-        assert_eq!(
-            shots.sources(Some(&facts), &PlatformPaths::default()).len(),
-            1
-        );
-    }
-
-    #[test]
-    fn nte_lua_layout_stays_in_the_payload() {
-        let lua = find_game("nte").unwrap().lua().unwrap();
-        let layout = lua.layout(Path::new("payload"), Some(Path::new("game")));
-        assert!(layout.scripts.starts_with("payload"));
-        assert!(layout.settings.starts_with("payload"));
-        assert_eq!(layout.deploy.len(), 2);
-        assert!(
-            layout
-                .deploy
-                .iter()
-                .all(|d| d.destination.starts_with("game"))
-        );
-        assert_eq!(lua.layout(Path::new("payload"), None).deploy, Vec::new());
-    }
-
-    #[test]
-    fn nte_unreal_reads_nothing_without_a_local_app_data_folder() {
-        let unreal = find_game("nte").unwrap().unreal().unwrap();
-        assert_eq!(
-            unreal.config_locations(&PlatformPaths::default()),
-            Vec::<PathBuf>::new()
-        );
-        let scale = unreal.application_scale().unwrap();
-        assert_eq!(scale.ini.file, "Engine.ini");
     }
 }

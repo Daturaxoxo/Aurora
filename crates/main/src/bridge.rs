@@ -127,7 +127,7 @@ impl Bridge {
             ));
         }
         info!("Quick start: engine ready for {}", context.tag());
-        engine::launch()?;
+        engine::launch(true)?;
         Self::quick_start_events(events)
     }
 
@@ -202,24 +202,11 @@ impl Bridge {
             w.set_launch_disabled(true);
         }
 
-        let w_launch = window.clone();
         if let Some(w) = window.upgrade() {
-            w.on_launch_clicked(move || {
-                if let Err(e) = engine::launch() {
-                    error!("Launch failed: {e}");
-                    Self::show_toast(&w_launch, &e.to_string(), "error");
-                    return;
-                }
-
-                let w_inner = w_launch.clone();
-                slint::invoke_from_event_loop(move || {
-                    if let Some(w) = w_inner.upgrade() {
-                        w.set_launch_state(LaunchState::Launching);
-                        w.set_launch_disabled(true);
-                    }
-                })
-                .ok();
-            });
+            let w_launch = window.clone();
+            w.on_launch_clicked(move || Self::launch_clicked(&w_launch, true));
+            let w_launch = window.clone();
+            w.on_launch_without_mods_clicked(move || Self::launch_clicked(&w_launch, false));
         }
 
         let w = window.clone();
@@ -256,6 +243,28 @@ impl Bridge {
                 }
             }
         });
+    }
+
+    fn launch_clicked(window: &slint::Weak<MainWindow>, with_mods: bool) {
+        if let Err(e) = engine::launch(with_mods) {
+            if let Some((game, file)) = engine::missing_launcher() {
+                warn!("Launch failed: {e}");
+                crate::classes::launcherpick::prompt(window, game, file);
+                return;
+            }
+            error!("Launch failed: {e}");
+            Self::show_toast(window, &e.to_string(), "error");
+            return;
+        }
+
+        let w = window.clone();
+        slint::invoke_from_event_loop(move || {
+            if let Some(w) = w.upgrade() {
+                w.set_launch_state(LaunchState::Launching);
+                w.set_launch_disabled(true);
+            }
+        })
+        .ok();
     }
 
     fn refresh_searching(window: &slint::Weak<MainWindow>) {

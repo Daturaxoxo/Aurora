@@ -25,6 +25,7 @@ impl PakEngine {
         let (cleaned, removed) = self.cleanup(&request.injected_plugins);
         records.extend(removed);
         cleaned?;
+        self.set_mods_bypassed(false)?;
 
         self.report_skipped_components();
         Self::copy_non_addon_files(&files, records)?;
@@ -41,6 +42,25 @@ impl PakEngine {
         }
 
         self.copy_custom_files(&request.deployment.modules, records)?;
+
+        self.launch_game(request)
+    }
+
+    pub fn launch_clean(
+        &mut self,
+        request: &LaunchInput,
+        records: &mut RecordChanges,
+    ) -> Result<()> {
+        info!(
+            "Launching {} without mods, nothing will be injected",
+            self.game.descriptor().display_name
+        );
+        self.deployment = request.deployment.clone();
+
+        let (cleaned, removed) = self.cleanup(&request.injected_plugins);
+        records.extend(removed);
+        cleaned?;
+        self.set_mods_bypassed(true)?;
 
         self.launch_game(request)
     }

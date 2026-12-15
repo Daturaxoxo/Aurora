@@ -15,6 +15,7 @@ use crate::classes::pages::screenshots::ScreenshotHandler;
 use anyhow::Result;
 use bridge::Bridge;
 use classes::buttons::ButtonHandler;
+use classes::gamesnote;
 use classes::iconpack::IconPackHandler;
 use classes::oneclick::OneClickHandler;
 use classes::pages::addons::AddonsHandler;
@@ -246,6 +247,8 @@ fn main() -> Result<()> {
 
     #[cfg(target_os = "linux")]
     classes::desktop::prompt_on_first_run(&window.as_weak());
+
+    gamesnote::prompt_on_startup(&window.as_weak());
 
     window.show()?;
     windowsize::apply_startup_maximized(&window);

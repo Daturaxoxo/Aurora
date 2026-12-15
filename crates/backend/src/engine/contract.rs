@@ -111,6 +111,7 @@ pub struct EngineInput {
 pub struct LaunchInput {
     pub tag: CommandTag,
     pub plan: LaunchPlan,
+    pub with_mods: bool,
     pub deployment: DeploymentSelection,
     pub injected_plugins: Vec<InjectedPluginRecord>,
     pub proton_args: String,

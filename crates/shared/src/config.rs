@@ -82,6 +82,7 @@ pub mod key {
     pub const TELEMETRY_OPT_OUT: &str = "telemetry_opt_out";
     pub const IGNORE_CHECKSUM: &str = "ignore_checksum";
     pub const LAUNCH_ARGS: &str = "launch_args";
+    pub const LAUNCHER_PATH: &str = "launcher_path";
     pub const INJECTED_PLUGINS: &str = "injected_plugins";
     pub const ADDON_AUTO_UPDATES: &str = "addon_auto_updates";
     pub const ADDON_VARIANTS: &str = "addon_variants";
@@ -90,6 +91,7 @@ pub mod key {
     pub const REMEMBER_WINDOW_SIZE: &str = "remember_window_size";
     pub const WINDOW_SIZE: &str = "window_size";
     pub const AUTO_PATHFINDING: &str = "auto_pathfinding";
+    pub const STARTUP_GAMES_WARNING: &str = "startup-games-warning";
 }
 
 pub fn default_value(k: &str) -> Value {
@@ -118,6 +120,7 @@ pub fn default_value(k: &str) -> Value {
         | key::QUICK_START_CREATED
         | key::DESKTOP_ENTRY
         | key::DESKTOP_ENTRY_PROMPTED
+        | key::STARTUP_GAMES_WARNING
         | key::TELEMETRY_OPT_OUT
         | key::IGNORE_CHECKSUM => {
             json!(false)
@@ -133,6 +136,7 @@ pub fn default_value(k: &str) -> Value {
         | key::PROTON_ARGS
         | key::PROTON_VERSION
         | key::LAUNCH_ARGS
+        | key::LAUNCHER_PATH
         | key::PROTON_CUSTOM_PATH => json!(""),
 
         key::ADDON_AUTO_UPDATES | key::ADDON_VARIANTS => json!({}),

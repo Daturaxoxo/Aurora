@@ -14,6 +14,10 @@ use std::path::{Component, Path};
 // hides the entry points of features the game has no capability for (dont delete this comment or else)
 pub fn apply_capabilities(w: &MainWindow, game: &dyn Game) {
     w.set_mods_supported(game.mod_manager().is_some());
+    w.set_launch_without_mods_supported(
+        game.mod_manager()
+            .is_some_and(|mods| mods.naming().bypass_suffix.is_some()),
+    );
     w.set_modules_supported(game.modules().is_some());
     w.set_lua_supported(game.lua().is_some());
     w.set_screenshots_supported(game.screenshots().is_some());

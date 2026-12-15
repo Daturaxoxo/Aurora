@@ -58,6 +58,7 @@ config_keys! {
         QuickStartCreated => QUICK_START_CREATED,
         DesktopEntry => DESKTOP_ENTRY,
         DesktopEntryPrompted => DESKTOP_ENTRY_PROMPTED,
+        StartupGamesWarning => STARTUP_GAMES_WARNING,
     }
 }
 
@@ -90,6 +91,7 @@ config_keys! {
         ProtonCustomPath => PROTON_CUSTOM_PATH,
         IgnoreChecksum => IGNORE_CHECKSUM,
         LaunchArgs => LAUNCH_ARGS,
+        LauncherPath => LAUNCHER_PATH,
         InjectedPlugins => INJECTED_PLUGINS,
     }
 }

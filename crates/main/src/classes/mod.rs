@@ -4,8 +4,10 @@ pub mod characters;
 pub mod desktop;
 #[cfg(target_os = "windows")]
 pub mod filedrop;
+pub mod gamesnote;
 pub mod iconpack;
 pub mod ingame;
+pub mod launcherpick;
 pub mod logwindow;
 pub mod modicons;
 pub mod oneclick;

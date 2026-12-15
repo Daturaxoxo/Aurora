@@ -158,6 +158,10 @@ impl OneClickHandler {
         info!("1-Click: listener stopped");
     }
 
+    pub fn request_active() -> bool {
+        REQUEST_ACTIVE.load(Ordering::SeqCst)
+    }
+
     pub fn handle(window: &slint::Weak<MainWindow>, request: &OneClick) {
         Self::raise_window(window);
 

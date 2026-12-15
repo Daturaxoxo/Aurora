@@ -11,6 +11,15 @@ use std::path::{Path, PathBuf};
 pub trait LauncherSupport: Send + Sync {
     fn start_methods(&self) -> &[StartMethodDescriptor];
     fn launch_plan(&self, request: &LaunchRequest<'_>) -> Result<LaunchPlan>;
+    // the launcher file the user has to pick by hand, None if it was found or can't be picked
+    fn missing_launcher(&self, installation: &InstallationFacts) -> Option<&'static str> {
+        let _ = installation;
+        None
+    }
+    fn is_launcher(&self, file: &Path) -> bool {
+        let _ = file;
+        false
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +72,7 @@ pub struct ModNaming {
     pub extensions: &'static [&'static str],
     pub toggle_extensions: &'static [&'static str],
     pub disabled_suffix: &'static str,
+    pub bypass_suffix: Option<&'static str>,
     pub display_suffixes: &'static [&'static str],
 }
 
@@ -73,7 +83,22 @@ impl ModNaming {
             .is_some_and(|ext| extensions.iter().any(|e| ext.eq_ignore_ascii_case(e)))
     }
 
+    fn bypassed_base<'a>(&self, name: &'a str) -> Option<&'a str> {
+        name.strip_suffix(self.bypass_suffix?)
+            .filter(|base| Self::has_extension(base, self.toggle_extensions))
+    }
+
+    pub fn bypassed(&self, name: &str, bypass: bool) -> Option<String> {
+        if bypass {
+            let suffix = self.bypass_suffix?;
+            Self::has_extension(name, self.toggle_extensions).then(|| format!("{name}{suffix}"))
+        } else {
+            self.bypassed_base(name).map(str::to_string)
+        }
+    }
+
     pub fn classify(&self, name: &str) -> FileState {
+        let name = self.bypassed_base(name).unwrap_or(name);
         if Self::has_extension(name, self.extensions) {
             return FileState::Enabled;
         }
@@ -84,6 +109,7 @@ impl ModNaming {
     }
 
     pub fn toggled(&self, name: &str, enabled: bool) -> Option<String> {
+        let name = self.bypassed_base(name).unwrap_or(name);
         match (self.classify(name), enabled) {
             (FileState::Enabled, false) if Self::has_extension(name, self.toggle_extensions) => {
                 Some(format!("{name}{}", self.disabled_suffix))

@@ -53,6 +53,12 @@ impl PopupHandler {
                     crate::classes::pages::settings::START_METHOD_POPUP_ID => {
                         SettingsHandler::confirm_start_method(&ww);
                     }
+                    crate::classes::launcherpick::POPUP_ID => {
+                        crate::classes::launcherpick::browse(&w);
+                    }
+                    crate::classes::gamesnote::POPUP_ID => {
+                        crate::classes::gamesnote::dismiss();
+                    }
                     #[cfg(target_os = "linux")]
                     crate::classes::desktop::POPUP_ID => {
                         crate::classes::desktop::apply(true);
@@ -125,6 +131,10 @@ impl PopupHandler {
                     || id.as_str() == crate::classes::oneclick::SWITCH_POPUP_ID
                 {
                     OneClickHandler::cancel();
+                }
+
+                if id.as_str() == crate::classes::gamesnote::POPUP_ID {
+                    crate::classes::gamesnote::dismiss();
                 }
 
                 #[cfg(target_os = "linux")]

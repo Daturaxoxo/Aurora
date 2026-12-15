@@ -129,6 +129,8 @@ export component MainWindow inherits Window {
     in-out property <LaunchState> launch-state: LaunchState.launch;
     in-out property <bool> launch-disabled: false;
     callback launch-clicked();
+    in property <bool> launch-without-mods-supported: false;
+    callback launch-without-mods-clicked();
 
     // Game selector
     in property <[GameChoice]> game-choices: [];
@@ -504,7 +506,7 @@ export component MainWindow inherits Window {
                                     }
                                 }
 
-                                IconButton {
+                                games-button := IconButton {
                                     source: Icons.game;
                                     icon-size: 22px;
                                     active: root.show-games;
@@ -814,6 +816,72 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        if root.launch-without-mods-supported: Rectangle {
+            height: launch-button-root.height;
+            width: min(clean-launch-inner.preferred-width, launch-button-root.x - bottom-row.x - bottom-row.width - 16px);
+            x: launch-button-root.x - self.width - 8px;
+            y: launch-button-root.y;
+            background: Palette.glass-background;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Palette.glass-border;
+            drop-shadow-color: Palette.shadow-color;
+            drop-shadow-blur: 15px;
+            drop-shadow-offset-y: 4px;
+            clip: true;
+
+            Rectangle {
+                background: clean-launch-ta.has-hover ? Palette.fg-12 : transparent;
+                animate background { duration: 120ms; }
+
+                clean-launch-ta := TouchArea {
+                    enabled: !root.launch-disabled;
+                    clicked => { root.launch-without-mods-clicked(); }
+                }
+
+                clean-launch-inner := HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 20px;
+                            height: 20px;
+                            border-radius: 10px;
+                            background: root.launch-disabled ? Palette.fg-55 : Icons.tint;
+                            animate background { duration: 200ms; }
+
+                            Path {
+                                x: 4px;
+                                y: 5px;
+                                width: 12px;
+                                height: 10px;
+                                viewbox-x: 0;
+                                viewbox-y: 0;
+                                viewbox-width: 14;
+                                viewbox-height: 12;
+                                commands: "M1 6 L5 10 L13 1";
+                                stroke: Icons.tint-contrast;
+                                stroke-width: 2px;
+                                fill: transparent;
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: Tr.values[TrKey.main-launch-button-without-mods];
+                        color: root.launch-disabled ? Palette.fg-66 : Palette.text-primary;
+                        font-size: 15px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
                 }
             }
@@ -1597,6 +1665,56 @@ export component MainWindow inherits Window {
             escape-locked: root.popup-escape-locked;
             confirm => { root.popup-confirm-callback(root.popup-id); reset-popup() }
             cancel => { root.popup-cancel-callback(root.popup-id); reset-popup() }
+        }
+
+        // Points at the controller icon while the "Game Profiles Note" popup is open
+        if root.popup-active && root.popup-id == "startup-games-warning": Rectangle {
+            x: games-button.absolute-position.x;
+            y: games-button.absolute-position.y;
+            width: games-button.width;
+            height: games-button.height;
+
+            Rectangle {
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Palette.accent;
+                background: spot-ta.has-hover ? Palette.fg-16 : transparent;
+            }
+
+            Image {
+                source: Icons.game;
+                width: 22px;
+                height: 22px;
+                image-rendering: smooth;
+                image-fit: contain;
+            }
+
+            spot-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.popup-confirm-callback(root.popup-id);
+                    reset-popup();
+                    root.show-settings = false;
+                    root.show-games = true;
+                }
+            }
+
+            Path {
+                x: parent.width / 2 - 7px;
+                y: parent.height + 8px;
+                width: 77px;
+                height: 63px;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 110;
+                viewbox-height: 90;
+                commands: "M106 84 C 50 84 14 60 10 6 M2 17 L10 5 L20 15";
+                stroke: Palette.text-primary;
+                stroke-width: 2px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
         }
 
         progress-overlay-widget := ProgressOverlay {

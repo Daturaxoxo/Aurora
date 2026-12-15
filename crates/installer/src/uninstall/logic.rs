@@ -590,6 +590,7 @@ mod tests {
         extensions: &["pak"],
         toggle_extensions: &["pak"],
         disabled_suffix: ".disabled",
+        bypass_suffix: None,
         display_suffixes: &[],
     };
 
