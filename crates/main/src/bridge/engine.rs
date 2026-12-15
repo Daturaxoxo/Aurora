@@ -101,7 +101,7 @@ pub fn engine_input(
         injected_plugins: records(&profile),
         tag,
         installation,
-        settings: settings(&profile, game)?,
+        settings: settings(&profile, game),
         payload,
         deployment: deployment(game, &profile),
     })
@@ -162,19 +162,39 @@ fn text(profile: &GameProfile, game: &dyn Game, key: ProfileKey) -> String {
         .to_string()
 }
 
-fn settings(profile: &GameProfile, game: &dyn Game) -> Result<EngineSettings> {
-    let raw = profile.value(ProfileKey::EngineMethod, game);
-    let engine_method = match raw.as_i64() {
-        Some(v) => v,
-        None => raw.as_str().unwrap_or("0").parse::<i64>()?,
-    };
-    Ok(EngineSettings {
-        engine_method,
+fn engine_method_index(game: &dyn Game, raw: &Value) -> Option<i64> {
+    let index = raw
+        .as_i64()
+        .or_else(|| raw.as_str().and_then(|s| s.trim().parse().ok()))?;
+    let loaders = game.pak().map_or(0, |pak| pak.loaders().len());
+    usize::try_from(index)
+        .is_ok_and(|i| i < loaders)
+        .then_some(index)
+}
+
+pub fn selected_engine_method(game: &dyn Game, raw: &Value) -> i64 {
+    engine_method_index(game, raw).unwrap_or_else(|| {
+        if !raw.is_null() {
+            warn!(
+                "{} has no engine method {raw}, using the default one",
+                game.descriptor().id
+            );
+        }
+        engine_method_index(game, &game.profile_default(ProfileKey::EngineMethod)).unwrap_or(0)
+    })
+}
+
+fn settings(profile: &GameProfile, game: &dyn Game) -> EngineSettings {
+    EngineSettings {
+        engine_method: selected_engine_method(
+            game,
+            &profile.value(ProfileKey::EngineMethod, game),
+        ),
         ignore_checksum: profile
             .value(ProfileKey::IgnoreChecksum, game)
             .as_bool()
             .unwrap_or(false),
-    })
+    }
 }
 
 fn deployment(game: &dyn Game, profile: &GameProfile) -> DeploymentSelection {

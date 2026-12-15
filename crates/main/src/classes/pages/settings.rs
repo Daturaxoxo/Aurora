@@ -107,8 +107,6 @@ impl SettingsHandler {
         let auto_pathfinding = raw_pathfinding.as_bool().unwrap_or(true);
         debug!("auto_pathfinding: raw={raw_pathfinding:?} → {auto_pathfinding}");
         w.set_auto_pathfinding(auto_pathfinding);
-
-        // Launcher, until the runtime commits a game this shows the selected game's profile
         Self::load_game(&w, Self::current_game(), None);
 
         // Linux only
@@ -181,10 +179,7 @@ impl SettingsHandler {
         Self::load_method_options(w, game);
 
         let raw_engine = Self::profile_value(game, ProfileKey::EngineMethod);
-        let engine_method = raw_engine
-            .as_i64()
-            .or_else(|| raw_engine.as_str().and_then(|s| s.parse().ok()))
-            .unwrap_or(0)
+        let engine_method = engine::selected_engine_method(game, &raw_engine)
             .try_into()
             .unwrap_or(0);
         debug!("engine_method: raw={raw_engine:?} → {engine_method}");
