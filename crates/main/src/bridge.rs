@@ -428,6 +428,7 @@ impl Bridge {
         };
 
         info!("Runtime kept {} after a failed {kind:?}", context.tag());
+        AddonsHandler::context_committed(w, context.id());
         let ready = context.readiness() == Readiness::Ready && !degraded;
         let root = context
             .installation()

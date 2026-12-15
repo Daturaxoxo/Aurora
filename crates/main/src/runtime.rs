@@ -152,6 +152,7 @@ pub struct GameRuntime {
     state: Mutex<State>,
     drained: Condvar,
     generations: AtomicU64,
+    switches: AtomicU64,
     inflight: Mutex<Vec<InFlight>>,
     reply: Mutex<Option<transition::PendingReply>>,
     search: Mutex<Option<search::Search>>,
@@ -207,6 +208,7 @@ pub fn start() -> Result<mpsc::Receiver<RuntimeEvent>> {
             }),
             drained: Condvar::new(),
             generations: AtomicU64::new(0),
+            switches: AtomicU64::new(0),
             inflight: Mutex::new(Vec::new()),
             reply: Mutex::new(None),
             search: Mutex::new(None),
@@ -272,6 +274,10 @@ impl GameRuntime {
 
     fn allocate_generation(&self) -> u64 {
         self.generations.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn switch_count(&self) -> u64 {
+        self.switches.load(Ordering::SeqCst)
     }
 
     pub fn snapshot(&self) -> RuntimeSnapshot {

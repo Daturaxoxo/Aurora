@@ -11,12 +11,13 @@ use once_cell::sync::Lazy;
 use serde_json::{Map, Value};
 use shared::archive::{ARCHIVE_EXTENSIONS, extract_archive};
 use shared::classes::gamebanana::api::GameBananaApi;
-use shared::classes::games::{Game, InstallationFacts, identity::GameId};
+use shared::classes::games::{Game, InstallationFacts, find_game, identity::GameId};
 use shared::config::{self, ProfileKey, ProfilePatch};
 use shared::utils;
 use shared::utils::get_cache_dir;
 use slint::{Model, VecModel};
 use std::fs;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
@@ -24,13 +25,18 @@ use std::sync::{Mutex, PoisonError};
 static PENDING_DELETE: Mutex<Option<usize>> = Mutex::new(None);
 static AUTO_UPDATE_GATE: Mutex<AutoUpdateGate> = Mutex::new(AutoUpdateGate {
     confirmed: false,
+    running: None,
     updated: Vec::new(),
 });
 
 struct AutoUpdateGate {
     confirmed: bool,
+    running: Option<u64>,
     updated: Vec<GameId>,
 }
+
+const UPDATE_GUARD_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 #[derive(Clone)]
 struct Scope {
     game: &'static dyn Game,
@@ -253,88 +259,208 @@ impl AddonsHandler {
     }
 
     fn admit_auto_updates(window: &slint::Weak<MainWindow>, game: Option<&GameId>) {
-        let Some(game) = game else { return };
+        let Some(game) = game.filter(|game| {
+            find_game(game.as_str()).is_some_and(|game| game.addons().is_some())
+        }) else {
+            return;
+        };
+        let Ok(switches) = runtime::get().map(runtime::GameRuntime::switch_count) else {
+            return;
+        };
         let admitted = {
             let mut gate = AUTO_UPDATE_GATE
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let admitted = gate.confirmed && !gate.updated.contains(game);
+            let admitted = gate.confirmed
+                && gate.running != Some(switches)
+                && !gate.updated.contains(game);
             if admitted {
-                gate.updated.push(game.clone());
+                gate.running = Some(switches);
             }
             admitted
         };
         if admitted {
-            Self::run_auto_updates(window, game.clone());
+            Self::run_auto_updates(window, game.clone(), switches);
         }
     }
 
-    fn run_auto_updates(window: &slint::Weak<MainWindow>, game: GameId) {
+    fn run_auto_updates(window: &slint::Weak<MainWindow>, game: GameId, switches: u64) {
         let ww = window.clone();
         std::thread::spawn(move || {
-            let (guard, scope) = match Scope::guarded() {
-                Ok(guarded) => guarded,
-                Err(e) => {
-                    info!("Skipping automatic addon updates for {game}: {e}");
-                    return;
-                }
-            };
-            if scope.id() != &game {
-                info!(
-                    "Skipping automatic addon updates for {game}, {} is selected now",
-                    scope.id()
-                );
-                return;
+            let cancelled = || !runtime::get().is_ok_and(|r| r.switch_count() == switches);
+            let updates_dir = std::env::temp_dir().join("Aurora/AddonUpdates");
+            let own_prefix = format!("{}-", std::process::id());
+            Self::remove_stale_staging(&updates_dir, &own_prefix);
+            let staging = updates_dir.join(format!("{own_prefix}{switches}"));
+
+            let finished = Self::auto_update(&ww, &game, &staging, &cancelled);
+            if staging.exists()
+                && let Err(e) = fs::remove_dir_all(&staging)
+            {
+                warn!("Could not remove '{}': {e}", staging.display());
             }
 
-            let mut addons = Self::scan(&scope);
-            let auto_updates = preferences(scope.game, ProfileKey::AddonAutoUpdates);
-            let mut failures = Vec::new();
-
-            for addon in &mut addons {
-                if !addon.installed
-                    || !addon.update_available
-                    || !Self::auto_update_enabled(scope.game, &auto_updates, &addon.name)
-                    || Self::is_unavailable(&scope, addon)
-                {
-                    continue;
-                }
-
-                let was_enabled = addon.enabled;
-                if !was_enabled {
-                    Self::set_enabled(addon, true);
-                }
-
-                let result = Self::install(addon);
-
-                if !was_enabled {
-                    Self::set_enabled(addon, false);
-                }
-
-                match result {
-                    Ok(()) => {
-                        addon.enabled = was_enabled;
-                        addon.update_available = false;
-                        info!("Auto-updated addon '{}'", addon.name);
-                    }
-                    Err(e) => {
-                        error!("Could not auto-update addon '{}': {e}", addon.name);
-                        failures.push(format!("{}: {e}", addon.name));
-                    }
-                }
+            let mut gate = AUTO_UPDATE_GATE
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if finished {
+                gate.updated.push(game);
+            } else {
+                info!("Automatic addon updates for {game} stopped, they resume with the game");
             }
-            Self::persist_enabled(&scope, &addons);
-            drop(guard);
-
-            if !failures.is_empty() {
-                ToastHandler::show(
-                    &ww,
-                    format!("Failed to auto-update: {}", failures.join("; ")),
-                    "error",
-                );
+            if gate.running == Some(switches) {
+                gate.running = None;
             }
-            Self::show(&ww, Some(scope), addons);
         });
+    }
+
+    fn remove_stale_staging(updates_dir: &Path, own_prefix: &str) {
+        for entry in fs::read_dir(updates_dir).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with(own_prefix) {
+                continue;
+            }
+            if let Err(e) = fs::remove_dir_all(entry.path()) {
+                warn!("Could not remove '{}': {e}", entry.path().display());
+            }
+        }
+    }
+
+    fn auto_update(
+        window: &slint::Weak<MainWindow>,
+        game: &GameId,
+        staging: &Path,
+        cancelled: &dyn Fn() -> bool,
+    ) -> bool {
+        let Some(scope) = Scope::current().filter(|scope| scope.id() == game) else {
+            return false;
+        };
+        let mut addons = Self::scan(&scope);
+        if cancelled() {
+            return false;
+        }
+
+        let auto_updates = preferences(scope.game, ProfileKey::AddonAutoUpdates);
+        let mut failures = Vec::new();
+
+        for (index, addon) in addons.iter_mut().enumerate() {
+            if !addon.installed
+                || !addon.update_available
+                || !Self::auto_update_enabled(scope.game, &auto_updates, &addon.name)
+                || Self::is_unavailable(&scope, addon)
+            {
+                continue;
+            }
+
+            let result = Self::stage(addon, &staging.join(index.to_string()), cancelled).and_then(
+                |files| {
+                    let (_guard, scope) = Self::update_guard(game, cancelled)?;
+                    Self::install_staged(&scope, addon, &files)
+                },
+            );
+            if cancelled() {
+                return false;
+            }
+            match result {
+                Ok(()) => {
+                    addon.update_available = false;
+                    info!("Auto-updated addon '{}'", addon.name);
+                }
+                Err(e) => {
+                    error!("Could not auto-update addon '{}': {e:#}", addon.name);
+                    failures.push(format!("{}: {e}", addon.name));
+                }
+            }
+        }
+
+        let (guard, scope) = match Self::update_guard(game, cancelled) {
+            Ok(guarded) => guarded,
+            Err(e) => {
+                info!("Could not finish the automatic addon updates for {game}: {e:#}");
+                return false;
+            }
+        };
+        let local = Self::scan_local(&scope);
+        Self::persist_enabled(&scope, &local);
+        drop(guard);
+
+        for addon in &mut addons {
+            if let Some(local) = local.iter().find(|l| l.folder == addon.folder) {
+                addon.installed = local.installed;
+                addon.enabled = local.enabled;
+            }
+        }
+        if !failures.is_empty() {
+            ToastHandler::show(
+                window,
+                format!("Failed to auto-update: {}", failures.join("; ")),
+                "error",
+            );
+        }
+        Self::show(window, Some(scope), addons);
+        true
+    }
+
+    fn update_guard(
+        game: &GameId,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(MutationGuard, Scope)> {
+        let guard = runtime::get()?.wait_for_mutation(UPDATE_GUARD_WAIT)?;
+        let scope = Scope::of(guard.context())
+            .filter(|scope| scope.id() == game && !cancelled())
+            .ok_or_else(|| anyhow::anyhow!("the selected game changed"))?;
+        Ok((guard, scope))
+    }
+
+    fn stage(
+        addon: &Addon,
+        staging: &Path,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<PathBuf>> {
+        if addon.install_data.is_empty() {
+            return Err(anyhow::anyhow!(
+                "there are no files to download for this addon"
+            ));
+        }
+        addon
+            .install_data
+            .iter()
+            .enumerate()
+            .map(|(index, data)| {
+                Self::download_to(
+                    &data.file_name,
+                    &data.url,
+                    &staging.join(index.to_string()),
+                    cancelled,
+                )
+            })
+            .collect()
+    }
+
+    fn install_staged(scope: &Scope, addon: &Addon, files: &[PathBuf]) -> Result<()> {
+        let local = Self::scan_local(scope)
+            .into_iter()
+            .find(|local| local.folder == addon.folder && local.installed)
+            .ok_or_else(|| anyhow::anyhow!("it was removed while its update was downloading"))?;
+        let installed = fs::read_to_string(addon.folder.join("addon.md5")).unwrap_or_default();
+        if installed.trim() == Self::combined_md5(&addon.install_data) {
+            debug!("'{}' was already updated by hand", addon.name);
+            return Ok(());
+        }
+
+        if !local.enabled {
+            Self::set_enabled(addon, true);
+        }
+        let result = Self::install_files(addon, |index, _| {
+            let file = &files[index];
+            let name = file.file_name().context("the download has no file name")?;
+            let dest = addon.folder.join(name);
+            Self::move_into_place(file, &dest)?;
+            Ok(dest)
+        });
+        if !local.enabled {
+            Self::set_enabled(addon, false);
+        }
+        result
     }
 
     fn set_auto_update(game: &dyn Game, name: &str, enabled: bool) -> bool {
@@ -1092,6 +1218,15 @@ impl AddonsHandler {
     }
 
     fn install(addon: &Addon) -> Result<()> {
+        Self::install_files(addon, |_, data| {
+            Self::download_file(&data.file_name, &data.url, &addon.folder)
+        })
+    }
+
+    fn install_files(
+        addon: &Addon,
+        fetch: impl Fn(usize, &AddonData) -> Result<PathBuf>,
+    ) -> Result<()> {
         if addon.install_data.is_empty() {
             return Err(anyhow::anyhow!(
                 "there are no files to download for this addon"
@@ -1099,13 +1234,13 @@ impl AddonsHandler {
         }
 
         let mut failures: Vec<String> = Vec::new();
-        for data in &addon.install_data {
+        for (index, data) in addon.install_data.iter().enumerate() {
             debug!(
-                "Installing addon: downloading '{}' → '{}'",
+                "Installing addon: fetching '{}' → '{}'",
                 data.file_name,
                 addon.folder.display()
             );
-            match Self::download_file(&data.file_name, &data.url, &addon.folder) {
+            match fetch(index, data) {
                 Ok(dest) => {
                     if dest
                         .extension()
@@ -1276,26 +1411,38 @@ impl AddonsHandler {
     const DOWNLOAD_MAX_ATTEMPTS: u32 = 4;
 
     fn download_file(file_name: &str, url: &str, dest_folder: &Path) -> anyhow::Result<PathBuf> {
+        let temp_dir = std::env::temp_dir().join("Aurora/Addons");
+        let temp_path = Self::download_to(file_name, url, &temp_dir, &|| false)?;
+        let name = temp_path
+            .file_name()
+            .context("the download has no file name")?;
+        let dest = dest_folder.join(name);
+        Self::move_into_place(&temp_path, &dest).inspect_err(|_| {
+            Self::remove_partial(&temp_path);
+        })?;
+        Ok(dest)
+    }
+
+    fn download_to(
+        file_name: &str,
+        url: &str,
+        temp_dir: &Path,
+        cancelled: &dyn Fn() -> bool,
+    ) -> anyhow::Result<PathBuf> {
         let file_name = sanitize_download_filename(file_name)
             .with_context(|| format!("refusing to download to unsafe file name '{file_name}'"))?;
 
-        let temp_dir = std::env::temp_dir().join("Aurora/Addons");
-        std::fs::create_dir_all(&temp_dir)
+        std::fs::create_dir_all(temp_dir)
             .with_context(|| format!("creating '{}'", temp_dir.display()))?;
         let temp_path = temp_dir.join(&file_name);
 
         let mut last_err = None;
         for attempt in 1..=Self::DOWNLOAD_MAX_ATTEMPTS {
-            match Self::stream_to_file(url, &temp_path) {
-                Ok(()) => {
-                    let dest = dest_folder.join(&file_name);
-                    return match Self::move_into_place(&temp_path, &dest) {
-                        Ok(()) => Ok(dest),
-                        Err(e) => {
-                            Self::remove_partial(&temp_path);
-                            Err(e)
-                        }
-                    };
+            match Self::stream_to_file(url, &temp_path, cancelled) {
+                Ok(()) => return Ok(temp_path),
+                Err(e) if cancelled() => {
+                    Self::remove_partial(&temp_path);
+                    return Err(e);
                 }
                 Err(e) => {
                     warn!(
@@ -1320,14 +1467,30 @@ impl AddonsHandler {
         ))
     }
 
-    fn stream_to_file(url: &str, path: &Path) -> anyhow::Result<()> {
+    fn stream_to_file(
+        url: &str,
+        path: &Path,
+        cancelled: &dyn Fn() -> bool,
+    ) -> anyhow::Result<()> {
         let mut response = DOWNLOAD_CLIENT
             .get(url)
             .send()
             .and_then(reqwest::blocking::Response::error_for_status)?;
         let mut file =
             fs::File::create(path).with_context(|| format!("creating '{}'", path.display()))?;
-        response.copy_to(&mut file)?;
+        let mut chunk = vec![0u8; 64 * 1024];
+        loop {
+            if cancelled() {
+                return Err(anyhow::anyhow!("the download was cancelled"));
+            }
+            let read = match response.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => read,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            };
+            file.write_all(&chunk[..read])?;
+        }
         file.sync_all()
             .with_context(|| format!("writing '{}' to disk", path.display()))?;
         Ok(())

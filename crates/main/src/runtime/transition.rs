@@ -13,6 +13,7 @@ use shared::config::{
     ConfigChange, ConfigUndo, GlobalKey, ProfileKey, ProfilePatch, commit_change, rollback_change,
 };
 use std::fmt;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -198,6 +199,9 @@ impl GameRuntime {
             context: state.current.clone(),
         };
         state.admission = Admission::Transitioning;
+        if request.kind == TransitionKind::Switch {
+            self.switches.fetch_add(1, Ordering::SeqCst);
+        }
         drop(state);
         Ok(Admitted::Run(previous))
     }
