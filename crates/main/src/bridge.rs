@@ -344,17 +344,6 @@ impl Bridge {
         kind: TransitionKind,
         context: &Arc<GameContext>,
     ) {
-        static APPLIED: Mutex<Option<(GameId, Option<PathBuf>)>> = Mutex::new(None);
-
-        let applied = (
-            context.id().clone(),
-            context.installation().map(|i| i.root().to_path_buf()),
-        );
-        let changed = APPLIED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .replace(applied.clone())
-            .is_none_or(|previous| previous != applied);
         let switched = kind == TransitionKind::Switch;
 
         let ui_context = context.clone();
@@ -375,16 +364,7 @@ impl Bridge {
             }
         });
 
-        if changed {
-            debug!("Reloading the page models for {}", context.tag());
-            AddonsHandler::reload(w);
-            ModManagerHandler::reload(w);
-            ScreenshotHandler::reload(w);
-            ModulesHandler::reload(w);
-            Self::invoke_current(w, context.generation(), |w| {
-                crate::classes::pages::lua::LuaScriptsHandler::reload(w);
-            });
-        }
+        Self::reload_pages(w, context);
         if switched {
             let name = context.game().descriptor().display_name;
             Self::show_toast(
@@ -393,6 +373,37 @@ impl Bridge {
                 "success",
             );
         }
+    }
+
+    fn reload_pages(w: &slint::Weak<MainWindow>, context: &GameContext) {
+        static APPLIED: Mutex<Option<(GameId, Option<PathBuf>, u64)>> = Mutex::new(None);
+
+        let root = context.installation().map(|i| i.root().to_path_buf());
+        let previous = APPLIED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace((context.id().clone(), root.clone(), context.generation()));
+        if previous
+            .as_ref()
+            .is_some_and(|(_, _, generation)| *generation == context.generation())
+        {
+            return;
+        }
+        let changed =
+            previous.is_none_or(|(id, previous, _)| id != *context.id() || previous != root);
+
+        debug!("Reloading the page models for {}", context.tag());
+        if changed {
+            AddonsHandler::reload(w);
+        }
+        if changed || root.is_some() {
+            ModManagerHandler::reload(w);
+        }
+        ScreenshotHandler::reload(w);
+        ModulesHandler::reload(w);
+        Self::invoke_current(w, context.generation(), |w| {
+            crate::classes::pages::lua::LuaScriptsHandler::reload(w);
+        });
     }
 
     fn failed(
@@ -428,6 +439,7 @@ impl Bridge {
         };
 
         info!("Runtime kept {} after a failed {kind:?}", context.tag());
+        Self::reload_pages(w, context);
         AddonsHandler::context_committed(w, context.id());
         let ready = context.readiness() == Readiness::Ready && !degraded;
         let root = context

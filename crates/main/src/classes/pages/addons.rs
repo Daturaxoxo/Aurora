@@ -72,6 +72,14 @@ impl Scope {
         Ok((guard, scope))
     }
 
+    fn is_shown_game(&self) -> bool {
+        Self::current().is_some_and(|current| {
+            current.id() == self.id()
+                && current.dir == self.dir
+                && current.installation == self.installation
+        })
+    }
+
     fn id(&self) -> &GameId {
         &self.game.descriptor().id
     }
@@ -221,10 +229,7 @@ impl AddonsHandler {
         });
         let ww = window.clone();
         let _ = slint::invoke_from_event_loop(move || {
-            if scope
-                .as_ref()
-                .is_some_and(|s| !runtime::is_current_generation(s.generation))
-            {
+            if scope.as_ref().is_some_and(|s| !s.is_shown_game()) {
                 debug!("Addons manager skipped a reload for a superseded game");
                 return;
             }
