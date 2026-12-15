@@ -155,3 +155,21 @@ pub fn on_drag(
 
     (new_x, new_y)
 }
+
+pub fn log_renderer(window: &slint::Window) {
+    let result = window.set_rendering_notifier(|state, api| {
+        if let slint::RenderingState::RenderingSetup = state {
+            let name = match api {
+                slint::GraphicsAPI::NativeOpenGL { .. } => "FemtoVG (OpenGL)",
+                _ => "unknown GPU renderer",
+            };
+            info!("Slint renderer: {name}");
+        }
+    });
+
+    match result {
+        Ok(()) => {}
+        Err(slint::SetRenderingNotifierError::Unsupported) => info!("Slint renderer: software"),
+        Err(e) => warn!("Could not detect the Slint renderer: {e}"),
+    }
+}

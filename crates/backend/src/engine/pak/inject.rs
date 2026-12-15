@@ -233,16 +233,22 @@ impl PakEngine {
         modules: &[ModuleSelection],
         records: &mut RecordChanges,
     ) -> Result<()> {
-        for file in modules.iter().filter(|m| m.enabled).map(|m| &m.path) {
+        let target = self.modules_destination();
+        let mut enabled = modules.iter().filter(|m| m.enabled).map(|m| &m.path).peekable();
+        if enabled.peek().is_some() {
+            fs::create_dir_all(&target)
+                .with_context(|| format!("Failed to create {}", target.display()))?;
+        }
+        for file in enabled {
             info!(
                 "Copying custom file {} to {}",
                 file.display(),
-                self.layout.binaries.display()
+                target.display()
             );
             let file_name = file
                 .file_name()
                 .ok_or_else(|| anyhow!("Failed to get file name"))?;
-            let destination = self.layout.binaries.join(file_name);
+            let destination = target.join(file_name);
             if let Err(e) = fs::copy(file, &destination) {
                 error!("Failed to copy custom file {}: {e}", file.display());
                 return Err(anyhow!(

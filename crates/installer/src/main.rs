@@ -17,7 +17,7 @@ mod registry;
 #[cfg(target_os = "windows")]
 use log::{error, info, warn};
 #[cfg(target_os = "windows")]
-use shared::display::{center_window, on_drag};
+use shared::display::{center_window, log_renderer, on_drag};
 #[cfg(target_os = "windows")]
 use shared::utils::format_bytes;
 
@@ -86,6 +86,7 @@ fn run() -> Result<(), slint::PlatformError> {
     let ui = InstallerWindow::new()?;
 
     let window = ui.window();
+    log_renderer(window);
 
     window.set_size(slint::LogicalSize::new(850.0, 580.0));
     match center_window(window) {

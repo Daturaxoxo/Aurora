@@ -1,6 +1,8 @@
 use super::{
     EngineKind, Game, GameDescriptor, InstallationFacts,
-    capabilities::{GameBananaSupport, LauncherSupport, ModLayout, ModManagerSupport, ModNaming},
+    capabilities::{
+        GameBananaSupport, LauncherSupport, ModLayout, ModManagerSupport, ModNaming, ModuleSupport,
+    },
     identity::{GameId, SafeRelativePath},
     launch::{CompatRequirement, LaunchPlan, LaunchPlatform, LaunchRequest, StartMethodDescriptor},
     pak::{EngineComponent, EngineLoader, PakLayout, PakSupport},
@@ -46,6 +48,7 @@ const GAMEBANANA_ID: u32 = 24145;
 
 const MARKERS: &[&str] = &[CLIENT_EXE, PAKS];
 const ENGINE_DIR: &str = "Everlight";
+const MODULES_DIR: &str = "Everlight/Modules";
 const PAYLOAD_FILES: &[&str] = &[
     "Everlight.asi",
     "Configurations/Everlight.cfg",
@@ -91,6 +94,13 @@ const MOD_NAMING: ModNaming = ModNaming {
     toggle_extensions: &["pak"],
     disabled_suffix: ".disabled",
     display_suffixes: &["_P"],
+};
+
+const MODULE_NAMING: ModNaming = ModNaming {
+    extensions: &["asi"],
+    toggle_extensions: &["asi"],
+    disabled_suffix: ".disabled",
+    display_suffixes: &[],
 };
 
 pub static SP: LazyLock<SilverPalace> = LazyLock::new(SilverPalace::new);
@@ -174,6 +184,10 @@ impl Game for SilverPalace {
     }
 
     fn mod_manager(&self) -> Option<&dyn ModManagerSupport> {
+        Some(self)
+    }
+
+    fn modules(&self) -> Option<&dyn ModuleSupport> {
         Some(self)
     }
 
@@ -397,6 +411,10 @@ impl PakSupport for SilverPalace {
         &[ENGINE_DIR]
     }
 
+    fn modules_dir(&self) -> Option<&'static str> {
+        Some(MODULES_DIR)
+    }
+
     fn loaders(&self) -> &[EngineLoader] {
         LOADERS
     }
@@ -433,6 +451,12 @@ impl ModManagerSupport for SilverPalace {
 
     fn naming(&self) -> &ModNaming {
         &MOD_NAMING
+    }
+}
+
+impl ModuleSupport for SilverPalace {
+    fn naming(&self) -> &ModNaming {
+        &MODULE_NAMING
     }
 }
 

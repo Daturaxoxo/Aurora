@@ -101,6 +101,16 @@ impl PakEngine {
         )
     }
 
+    pub(super) fn modules_destination(&self) -> PathBuf {
+        self.pak
+            .modules_dir()
+            .and_then(|raw| SafeRelativePath::parse(raw).ok())
+            .map_or_else(
+                || self.layout.binaries.clone(),
+                |path| path.resolve_under(&self.layout.binaries),
+            )
+    }
+
     pub(super) fn owned_dir_paths(&self) -> Vec<PathBuf> {
         self.pak
             .owned_dirs()

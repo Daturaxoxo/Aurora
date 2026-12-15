@@ -26,7 +26,7 @@ use classes::updater::UpdateHandler;
 use classes::windowsize;
 use log::*;
 use shared::config::{self, key};
-use shared::display::center_window;
+use shared::display::{center_window, log_renderer};
 use shared::logger::Logger;
 
 fn main() -> Result<()> {
@@ -142,6 +142,7 @@ fn main() -> Result<()> {
 
     window.set_app_version(format!("v{}", shared::utils::get_local_version()).into());
     let slint_window = window.window();
+    log_renderer(slint_window);
 
     window.set_ui_font_family("Segoe UI".into());
     translations::apply_saved_language(&window);
