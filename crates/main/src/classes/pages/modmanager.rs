@@ -624,7 +624,7 @@ impl ModSort {
                 let primary = match self {
                     Self::Author => mod_author(m).map(str::to_lowercase),
                     Self::Character => mod_character(m, &name, characters)
-                        .map(|slug| characters::display_name(slug).to_lowercase()),
+                        .and_then(|slug| Some(characters?.name(slug).to_lowercase())),
                     _ => unreachable!(),
                 };
                 (
@@ -2090,16 +2090,17 @@ impl ModManagerHandler {
             }
         }
 
-        let character_rows: Vec<FilterOption> = characters
+        let mut character_rows: Vec<FilterOption> = characters
             .into_iter()
             .map(|(slug, count)| FilterOption {
                 id: slug.into(),
-                name: characters::display_name(slug).as_str().into(),
+                name: chars.map_or_default(|c| c.name(slug)).as_str().into(),
                 icon: chars.and_then(|c| c.icon(slug)).unwrap_or_default(),
                 count,
                 selected: state.filter_characters.contains(slug),
             })
             .collect();
+        character_rows.sort_by(|a, b| a.name.cmp(&b.name));
 
         let author_rows: Vec<FilterOption> = authors
             .into_iter()

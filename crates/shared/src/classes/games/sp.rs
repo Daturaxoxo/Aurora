@@ -1,11 +1,14 @@
 use super::{
     EngineKind, Game, GameDescriptor, InstallationFacts, ProtonPreference,
     capabilities::{
-        GameBananaSupport, LauncherSupport, ModLayout, ModManagerSupport, ModNaming, ModuleSupport,
+        CharacterCatalogue, CharacterSupport, GameBananaSupport, LauncherSupport, ModLayout,
+        ModManagerSupport, ModNaming, ModuleSupport, RemoteCharacter, ScreenshotMutation,
+        ScreenshotNesting, ScreenshotSource, ScreenshotSourceKind, ScreenshotSupport,
     },
     identity::{GameId, SafeRelativePath},
     launch::{CompatRequirement, LaunchPlan, LaunchPlatform, LaunchRequest, StartMethodDescriptor},
     pak::{EngineComponent, EngineLoader, PakLayout, PakSupport},
+    platform::PlatformPaths,
 };
 use crate::config::{self, ProfileKey};
 use anyhow::{Result, anyhow};
@@ -36,6 +39,7 @@ const CN_HELPER_PROCESSES: &[&str] = &["SilverPalaceMonitorCN.exe", CLIENT_EXE];
 const BINARIES: &str = "SilverPalace/Binaries/Win64";
 const PAKS: &str = "SilverPalace/Content/Paks";
 const MODS: &str = "SilverPalace/Content/Paks/AuroraMods";
+const PHOTOS: &str = "Silver Palace/Photo";
 const VERSION_FILE: &str = "version.txt";
 const VERSION_PREFIX: &str = "version:";
 const GLOBAL: &str = "global";
@@ -104,6 +108,50 @@ const MODULE_NAMING: ModNaming = ModNaming {
     bypass_suffix: None,
     display_suffixes: &[],
 };
+
+const CHARACTERS: CharacterCatalogue = CharacterCatalogue {
+    assets: "sp",
+    aliases: &[
+        ("cynthia", "cynthia ii"),
+        ("kaboom", "captain kaboom"),
+        ("redrose", "red rose"),
+        ("red_rose", "red rose"),
+    ],
+    hidden: &[],
+    renamed: &[
+        ("captain kaboom", "Captain Kaboom"),
+        ("cynthia ii", "Cynthia II"),
+        ("red rose", "Red Rose"),
+    ],
+};
+
+const fn remote(name: &'static str, category: u32) -> RemoteCharacter {
+    RemoteCharacter { name, category }
+}
+
+const REMOTE_CHARACTERS: &[RemoteCharacter] = &[
+    remote("Alf", 52708),
+    remote("Argos", 52709),
+    remote("Bentham", 52710),
+    remote("Captain Kaboom", 52711),
+    remote("Cinderella", 52712),
+    remote("Cordelia", 52713),
+    remote("Cynthia II", 52714),
+    remote("Feys", 52715),
+    remote("Firtho", 52716),
+    remote("Gratia", 52717),
+    remote("Grimm", 52718),
+    remote("Gucia", 52719),
+    remote("Hugin", 52720),
+    remote("Lorin", 52721),
+    remote("Morgane", 52722),
+    remote("Munin", 52723),
+    remote("Red Rose", 52724),
+    remote("Rex", 52725),
+    remote("Skink", 52726),
+    remote("Susan", 52727),
+    remote("Tinsley", 52728),
+];
 
 pub static SP: LazyLock<SilverPalace> = LazyLock::new(SilverPalace::new);
 
@@ -211,7 +259,15 @@ impl Game for SilverPalace {
         Some(self)
     }
 
+    fn characters(&self) -> Option<&dyn CharacterSupport> {
+        Some(self)
+    }
+
     fn gamebanana(&self) -> Option<&dyn GameBananaSupport> {
+        Some(self)
+    }
+
+    fn screenshots(&self) -> Option<&dyn ScreenshotSupport> {
         Some(self)
     }
 
@@ -532,9 +588,44 @@ impl ModuleSupport for SilverPalace {
     }
 }
 
+impl CharacterSupport for SilverPalace {
+    fn catalogue(&self) -> &CharacterCatalogue {
+        &CHARACTERS
+    }
+}
+
+impl ScreenshotSupport for SilverPalace {
+    fn sources(
+        &self,
+        _installation: Option<&InstallationFacts>,
+        platform: &PlatformPaths,
+    ) -> Vec<ScreenshotSource> {
+        platform
+            .pictures
+            .iter()
+            .map(|pictures| ScreenshotSource {
+                kind: ScreenshotSourceKind::Pictures,
+                dir: path(PHOTOS).resolve_under(pictures),
+                nesting: ScreenshotNesting::Flat,
+            })
+            .collect()
+    }
+
+    fn permits(&self, mutation: ScreenshotMutation) -> bool {
+        matches!(
+            mutation,
+            ScreenshotMutation::Delete | ScreenshotMutation::Rename
+        )
+    }
+}
+
 impl GameBananaSupport for SilverPalace {
     fn remote_game_id(&self) -> u32 {
         GAMEBANANA_ID
+    }
+
+    fn characters(&self) -> &[RemoteCharacter] {
+        REMOTE_CHARACTERS
     }
 }
 

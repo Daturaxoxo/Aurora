@@ -900,6 +900,8 @@ export component SettingsPage inherits Rectangle {
     // what the current game supports, controls it cannot use are hidden
     in property <bool> engine-settings: true;
     in property <bool> start-method-choice: true;
+    in property <bool> checksum-supported: true;
+    in property <bool> launch-args-supported: true;
     in property <[string]> engine-method-options: [];
     in property <[string]> start-method-options: [];
 
@@ -968,8 +970,8 @@ export component SettingsPage inherits Rectangle {
         { title: Tr.values[TrKey.settings-auto-pathfinding-title], subtitle: Tr.values[TrKey.settings-auto-pathfinding-subtitle], tab: 1, enabled: true },
         { title: Tr.values[TrKey.settings-engine-method-title], subtitle: Tr.values[TrKey.settings-engine-method-subtitle], tab: 1, enabled: root.engine-settings },
         { title: Tr.values[TrKey.settings-start-method-title], subtitle: Tr.values[TrKey.settings-start-method-subtitle], tab: 1, enabled: root.start-method-choice },
-        { title: Tr.values[TrKey.settings-ignore-checksum-title], subtitle: Tr.values[TrKey.settings-ignore-checksum-subtitle], tab: 1, enabled: root.engine-settings },
-        { title: Tr.values[TrKey.settings-launch-args-title], subtitle: Tr.values[TrKey.settings-launch-args-subtitle], tab: 1, enabled: root.engine-settings },
+        { title: Tr.values[TrKey.settings-ignore-checksum-title], subtitle: Tr.values[TrKey.settings-ignore-checksum-subtitle], tab: 1, enabled: root.checksum-supported },
+        { title: Tr.values[TrKey.settings-launch-args-title], subtitle: Tr.values[TrKey.settings-launch-args-subtitle], tab: 1, enabled: root.launch-args-supported },
         { title: Tr.values[TrKey.settings-engine-scale-title], subtitle: Tr.values[TrKey.settings-engine-scale-subtitle], tab: 1, enabled: root.engine-settings && root.show-engine-scale },
         { title: Tr.values[TrKey.settings-linux-args-title], subtitle: Tr.values[TrKey.settings-linux-args-subtitle], tab: 3, enabled: root.is-linux },
         { title: Tr.values[TrKey.settings-proton-version-title], subtitle: Tr.values[TrKey.settings-proton-version-subtitle], tab: 3, enabled: root.is-linux },
@@ -1535,9 +1537,9 @@ export component SettingsPage inherits Rectangle {
                                         }
                                     }
 
-                                    if root.engine-settings: RowDivider { }
+                                    if root.checksum-supported: RowDivider { }
 
-                                    if root.engine-settings: SettingRow {
+                                    if root.checksum-supported: SettingRow {
                                         title: Tr.values[TrKey.settings-ignore-checksum-title];
                                         subtitle: Tr.values[TrKey.settings-ignore-checksum-subtitle];
                                         ToggleSwitch {
@@ -1547,10 +1549,10 @@ export component SettingsPage inherits Rectangle {
                                     }
                                 }
 
-                                if root.engine-settings: Section {
+                                if root.launch-args-supported || root.show-engine-scale: Section {
                                     label: Tr.values[TrKey.settings-section-launch-arguments];
 
-                                    SettingRow {
+                                    if root.launch-args-supported: SettingRow {
                                         title: Tr.values[TrKey.settings-launch-args-title];
                                         subtitle: Tr.values[TrKey.settings-launch-args-subtitle];
 
@@ -1571,7 +1573,7 @@ export component SettingsPage inherits Rectangle {
                                         }
                                     }
 
-                                    if root.show-engine-scale: RowDivider { }
+                                    if root.launch-args-supported && root.show-engine-scale: RowDivider { }
 
                                     if root.show-engine-scale: SettingRow {
                                         title: Tr.values[TrKey.settings-engine-scale-title];

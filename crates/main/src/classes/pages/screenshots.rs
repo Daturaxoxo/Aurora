@@ -429,6 +429,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 fn parse_name_timestamp(stem: &str) -> Option<NaiveDateTime> {
+    // Silver Palace names its photos Photo_YYYYMMDD_HHMMSS
+    if let Some(taken) = stem.strip_prefix("Photo_") {
+        return NaiveDateTime::parse_from_str(taken, "%Y%m%d_%H%M%S").ok();
+    }
+
     let parts: Vec<u32> = stem
         .split('_')
         .map(str::parse)
@@ -1153,5 +1158,20 @@ impl ScreenshotHandler {
         });
 
         info!("[Screenshots] bind() complete");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_date_from_each_games_file_names() {
+        let date = |stem| parse_name_timestamp(stem).map(|dt| dt.to_string());
+        let expected = Some("2026-12-15 18:27:38".to_string());
+        assert_eq!(date("26_12_15_18_27_38"), expected);
+        assert_eq!(date("Photo_20261215_182738"), expected);
+        assert_eq!(date("Photo_renamed"), None);
+        assert_eq!(date("holiday"), None);
     }
 }
