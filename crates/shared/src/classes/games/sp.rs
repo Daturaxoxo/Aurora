@@ -2,11 +2,13 @@ use super::{
     EngineKind, Game, GameDescriptor, InstallationFacts,
     capabilities::{
         CharacterCatalogue, CharacterSupport, GameBananaSupport, LauncherSupport, ModLayout,
-        ModManagerSupport, ModNaming, ModuleSupport, RemoteCharacter,
+        ModManagerSupport, ModNaming, ModuleSupport, RemoteCharacter, ScreenshotMutation,
+        ScreenshotNesting, ScreenshotSource, ScreenshotSourceKind, ScreenshotSupport,
     },
     identity::{GameId, SafeRelativePath},
     launch::{CompatRequirement, LaunchPlan, LaunchPlatform, LaunchRequest, StartMethodDescriptor},
     pak::{EngineComponent, EngineLoader, PakLayout, PakSupport},
+    platform::PlatformPaths,
 };
 use crate::config::{self, ProfileKey};
 use anyhow::{Result, anyhow};
@@ -37,6 +39,7 @@ const CN_HELPER_PROCESSES: &[&str] = &["SilverPalaceMonitorCN.exe", CLIENT_EXE];
 const BINARIES: &str = "SilverPalace/Binaries/Win64";
 const PAKS: &str = "SilverPalace/Content/Paks";
 const MODS: &str = "SilverPalace/Content/Paks/AuroraMods";
+const PHOTOS: &str = "Silver Palace/Photo";
 const VERSION_FILE: &str = "version.txt";
 const VERSION_PREFIX: &str = "version:";
 const GLOBAL: &str = "global";
@@ -258,6 +261,10 @@ impl Game for SilverPalace {
     }
 
     fn gamebanana(&self) -> Option<&dyn GameBananaSupport> {
+        Some(self)
+    }
+
+    fn screenshots(&self) -> Option<&dyn ScreenshotSupport> {
         Some(self)
     }
 
@@ -562,6 +569,31 @@ impl ModuleSupport for SilverPalace {
 impl CharacterSupport for SilverPalace {
     fn catalogue(&self) -> &CharacterCatalogue {
         &CHARACTERS
+    }
+}
+
+impl ScreenshotSupport for SilverPalace {
+    fn sources(
+        &self,
+        _installation: Option<&InstallationFacts>,
+        platform: &PlatformPaths,
+    ) -> Vec<ScreenshotSource> {
+        platform
+            .pictures
+            .iter()
+            .map(|pictures| ScreenshotSource {
+                kind: ScreenshotSourceKind::Pictures,
+                dir: path(PHOTOS).resolve_under(pictures),
+                nesting: ScreenshotNesting::Flat,
+            })
+            .collect()
+    }
+
+    fn permits(&self, mutation: ScreenshotMutation) -> bool {
+        matches!(
+            mutation,
+            ScreenshotMutation::Delete | ScreenshotMutation::Rename
+        )
     }
 }
 

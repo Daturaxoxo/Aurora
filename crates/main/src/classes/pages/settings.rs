@@ -13,7 +13,7 @@ use once_cell::sync::Lazy;
 use serde_json::Value;
 use shared::classes::games::{
     EngineKind, Game, InstallationFacts, capabilities::ScaleSetting,
-    locate::transitional_selected_game, platform::PlatformPaths,
+    locate::transitional_selected_game, pak::Activation, platform::PlatformPaths,
 };
 use shared::config::{self, ConfigChange, ProfileKey, ProfilePatch, key};
 use shared::pathfind::resolve_game_root;
@@ -170,12 +170,21 @@ impl SettingsHandler {
 
         let engine_settings = d.engine == Some(EngineKind::Pak);
         let start_method_choice = game.launcher().is_some_and(|l| l.start_methods().len() > 1);
+        let checksum_supported = game.pak().is_some_and(|pak| {
+            pak.components()
+                .iter()
+                .any(|c| matches!(c.activation, Activation::ChecksumGuard))
+        });
+        let launch_args_supported = game.unreal().is_some() && game.launch_arguments().is_some();
         debug!(
-            "{}: engine_settings={engine_settings} start_method_choice={start_method_choice}",
+            "{}: engine_settings={engine_settings} start_method_choice={start_method_choice} \
+             checksum_supported={checksum_supported} launch_args_supported={launch_args_supported}",
             d.id
         );
         w.set_engine_settings(engine_settings);
         w.set_start_method_choice(start_method_choice);
+        w.set_checksum_supported(checksum_supported);
+        w.set_launch_args_supported(launch_args_supported);
         Self::load_method_options(w, game);
 
         let raw_engine = Self::profile_value(game, ProfileKey::EngineMethod);
