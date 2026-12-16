@@ -82,21 +82,22 @@ impl Characters {
             .map(|(_, bytes)| *bytes)
     }
 
+    #[must_use]
+    pub fn name(&self, slug: &str) -> String {
+        self.catalogue
+            .renamed
+            .iter()
+            .find(|(candidate, _)| *candidate == slug)
+            .map_or_else(|| display_name(slug), |(_, name)| (*name).to_string())
+    }
+
     // (slug, name) pairs for the icon picker
     pub fn choices(&self) -> Vec<(&'static str, String)> {
         self.icons
             .iter()
             .map(|(slug, _)| *slug)
             .filter(|slug| !self.catalogue.hidden.contains(slug))
-            .map(|slug| {
-                let name = self
-                    .catalogue
-                    .renamed
-                    .iter()
-                    .find(|(candidate, _)| *candidate == slug)
-                    .map_or_else(|| display_name(slug), |(_, name)| (*name).to_string());
-                (slug, name)
-            })
+            .map(|slug| (slug, self.name(slug)))
             .collect()
     }
 }
@@ -131,7 +132,7 @@ mod tests {
     use super::*;
     use shared::classes::games::{
         GameDescriptor, InstallationFacts, capabilities::CharacterSupport, identity::GameId,
-        identity::SafeRelativePath, nte::NTE,
+        identity::SafeRelativePath, nte::NTE, sp::SP,
     };
     use std::path::Path;
 
@@ -161,6 +162,22 @@ mod tests {
     }
 
     #[test]
+    fn silver_palace_matches_partial_names() {
+        let sp = of(&*SP).expect("Silver Palace has characters");
+        for (text, slug) in [
+            ("Cynthia", "cynthia ii"),
+            ("Cynthia II - Dress_P", "cynthia ii"),
+            ("CaptainKaboom", "captain kaboom"),
+            ("Kaboom Retexture", "captain kaboom"),
+            ("RedRose_P", "red rose"),
+            ("Red_Rose", "red rose"),
+            ("Bentham", "bentham"),
+        ] {
+            assert_eq!(sp.character_for(text), Some(slug), "{text}");
+        }
+    }
+
+    #[test]
     fn slugs_read_back_as_names() {
         assert_eq!(display_name("shinku"), "Shinku");
         assert_eq!(display_name("mc"), "MC");
@@ -185,19 +202,32 @@ mod tests {
 
     #[test]
     fn every_gamebanana_character_has_an_icon() {
-        let nte = nte();
-        let remote = NTE
-            .gamebanana()
-            .expect("NTE browses GameBanana")
-            .characters();
-        assert!(!remote.is_empty());
-        for character in remote {
-            assert!(
-                nte.character_for(character.name).is_some(),
-                "no icon matches '{}'",
-                character.name
-            );
+        let games: [&'static dyn Game; 2] = [&*NTE, &*SP];
+        for game in games {
+            let icons = of(game).expect("the game has characters");
+            let remote = game
+                .gamebanana()
+                .expect("the game browses GameBanana")
+                .characters();
+            assert!(!remote.is_empty());
+            for character in remote {
+                assert!(
+                    icons.character_for(character.name).is_some(),
+                    "no icon matches '{}'",
+                    character.name
+                );
+            }
         }
+    }
+
+    #[test]
+    fn names_use_the_catalogue() {
+        let sp = of(&*SP).expect("Silver Palace has characters");
+        assert_eq!(nte().name("mc"), "Zero");
+        assert_eq!(sp.name("cynthia ii"), "Cynthia II");
+        assert_eq!(sp.name("captain kaboom"), "Captain Kaboom");
+        assert_eq!(sp.name("red rose"), "Red Rose");
+        assert_eq!(sp.name("bentham"), "Bentham");
     }
 
     struct Local(GameDescriptor);

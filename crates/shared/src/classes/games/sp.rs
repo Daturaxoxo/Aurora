@@ -1,7 +1,8 @@
 use super::{
     EngineKind, Game, GameDescriptor, InstallationFacts,
     capabilities::{
-        GameBananaSupport, LauncherSupport, ModLayout, ModManagerSupport, ModNaming, ModuleSupport,
+        CharacterCatalogue, CharacterSupport, GameBananaSupport, LauncherSupport, ModLayout,
+        ModManagerSupport, ModNaming, ModuleSupport, RemoteCharacter,
     },
     identity::{GameId, SafeRelativePath},
     launch::{CompatRequirement, LaunchPlan, LaunchPlatform, LaunchRequest, StartMethodDescriptor},
@@ -106,6 +107,50 @@ const MODULE_NAMING: ModNaming = ModNaming {
     display_suffixes: &[],
 };
 
+const CHARACTERS: CharacterCatalogue = CharacterCatalogue {
+    assets: "sp",
+    aliases: &[
+        ("cynthia", "cynthia ii"),
+        ("kaboom", "captain kaboom"),
+        ("redrose", "red rose"),
+        ("red_rose", "red rose"),
+    ],
+    hidden: &[],
+    renamed: &[
+        ("captain kaboom", "Captain Kaboom"),
+        ("cynthia ii", "Cynthia II"),
+        ("red rose", "Red Rose"),
+    ],
+};
+
+const fn remote(name: &'static str, category: u32) -> RemoteCharacter {
+    RemoteCharacter { name, category }
+}
+
+const REMOTE_CHARACTERS: &[RemoteCharacter] = &[
+    remote("Alf", 52708),
+    remote("Argos", 52709),
+    remote("Bentham", 52710),
+    remote("Captain Kaboom", 52711),
+    remote("Cinderella", 52712),
+    remote("Cordelia", 52713),
+    remote("Cynthia II", 52714),
+    remote("Feys", 52715),
+    remote("Firtho", 52716),
+    remote("Gratia", 52717),
+    remote("Grimm", 52718),
+    remote("Gucia", 52719),
+    remote("Hugin", 52720),
+    remote("Lorin", 52721),
+    remote("Morgane", 52722),
+    remote("Munin", 52723),
+    remote("Red Rose", 52724),
+    remote("Rex", 52725),
+    remote("Skink", 52726),
+    remote("Susan", 52727),
+    remote("Tinsley", 52728),
+];
+
 pub static SP: LazyLock<SilverPalace> = LazyLock::new(SilverPalace::new);
 
 pub struct SilverPalace {
@@ -205,6 +250,10 @@ impl Game for SilverPalace {
     }
 
     fn modules(&self) -> Option<&dyn ModuleSupport> {
+        Some(self)
+    }
+
+    fn characters(&self) -> Option<&dyn CharacterSupport> {
         Some(self)
     }
 
@@ -510,9 +559,19 @@ impl ModuleSupport for SilverPalace {
     }
 }
 
+impl CharacterSupport for SilverPalace {
+    fn catalogue(&self) -> &CharacterCatalogue {
+        &CHARACTERS
+    }
+}
+
 impl GameBananaSupport for SilverPalace {
     fn remote_game_id(&self) -> u32 {
         GAMEBANANA_ID
+    }
+
+    fn characters(&self) -> &[RemoteCharacter] {
+        REMOTE_CHARACTERS
     }
 }
 
