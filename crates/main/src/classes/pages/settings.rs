@@ -242,12 +242,10 @@ impl SettingsHandler {
         };
         let loaders = game
             .pak()
-            .map(|pak| pak.loaders().iter().map(|l| l.label).collect())
-            .unwrap_or_default();
+            .map_or_default(|pak| pak.loaders().iter().map(|l| l.label).collect());
         let starts = game
             .launcher()
-            .map(|l| l.start_methods().iter().map(|m| m.label).collect())
-            .unwrap_or_default();
+            .map_or_default(|l| l.start_methods().iter().map(|m| m.label).collect());
         w.set_engine_method_options(options(loaders));
         w.set_start_method_options(options(starts));
     }
@@ -291,13 +289,13 @@ impl SettingsHandler {
     fn load_proton_versions(w: &MainWindow) {
         use backend::classes::linux;
 
-        let builds = linux::installed_dwproton_builds();
+        let game = Self::current_game();
+        let builds = linux::installed_dwproton_builds(game.descriptor().proton);
         let customs = linux::custom_proton_builds();
         debug!("installed DW-Proton builds: {builds:?}, added manually: {customs:?}");
 
         let builtin_count = builds.len() + 1;
 
-        let game = Self::current_game();
         let raw_custom = Self::profile_value(game, ProfileKey::ProtonCustomPath);
         let selected_custom = raw_custom.as_str().unwrap_or("").trim().to_string();
         let raw_version = Self::profile_value(game, ProfileKey::ProtonVersion);
@@ -353,6 +351,7 @@ impl SettingsHandler {
         w.set_proton_builtin_count(i32::try_from(builtin_count).unwrap_or(1));
         w.set_proton_version_not_recommended(linux::is_proton_version_not_recommended(
             &selected_name,
+            game.descriptor().proton,
         ));
     }
 
@@ -404,7 +403,10 @@ impl SettingsHandler {
         }
         debug!("proton_version saved to config");
 
-        w.set_proton_version_not_recommended(linux::is_proton_version_not_recommended(&name));
+        w.set_proton_version_not_recommended(linux::is_proton_version_not_recommended(
+            &name,
+            Self::current_game().descriptor().proton,
+        ));
     }
 
     #[cfg(not(target_os = "linux"))]

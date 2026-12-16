@@ -12,12 +12,12 @@ name = "AuroraUninstaller"
 path = "src/uninstall/main.rs"
 
 [dependencies]
-shared = { path = "../shared", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
 serde_json = { workspace = true }
 dirs = { workspace = true }
 anyhow = { workspace = true }
-
-[target.'cfg(windows)'.dependencies]
+shared = { path = "../shared", default-features = false }
 windows-sys = { workspace = true }
 rfd = { version = "0.17", default-features = false, features = [
     "xdg-portal",

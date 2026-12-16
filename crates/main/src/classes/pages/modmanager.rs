@@ -335,7 +335,7 @@ impl ModManager {
             }
         };
 
-        let support_link = optional("support link").map(&with_scheme);
+        let support_link = optional("support link").map(with_scheme);
         let image_url = optional("custom image url").map(with_scheme);
 
         let icon = field("icon")
@@ -1662,7 +1662,7 @@ impl ModManagerHandler {
                 Self::check_updates(&ww);
 
                 if let Some(error) = error
-                    && !runtime::get().is_ok_and(|r| r.searching())
+                    && !runtime::get().is_ok_and(crate::runtime::GameRuntime::searching)
                 {
                     Self::show_toast(&w, "error", format!("Could not read mods folder - {error}"));
                 }

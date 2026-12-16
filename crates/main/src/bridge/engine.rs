@@ -194,10 +194,7 @@ pub fn selected_engine_method(game: &dyn Game, raw: &Value) -> i64 {
 
 fn settings(profile: &GameProfile, game: &dyn Game) -> EngineSettings {
     EngineSettings {
-        engine_method: selected_engine_method(
-            game,
-            &profile.value(ProfileKey::EngineMethod, game),
-        ),
+        engine_method: selected_engine_method(game, &profile.value(ProfileKey::EngineMethod, game)),
         ignore_checksum: profile
             .value(ProfileKey::IgnoreChecksum, game)
             .as_bool()

@@ -264,9 +264,9 @@ impl AddonsHandler {
     }
 
     fn admit_auto_updates(window: &slint::Weak<MainWindow>, game: Option<&GameId>) {
-        let Some(game) = game.filter(|game| {
-            find_game(game.as_str()).is_some_and(|game| game.addons().is_some())
-        }) else {
+        let Some(game) = game
+            .filter(|game| find_game(game.as_str()).is_some_and(|game| game.addons().is_some()))
+        else {
             return;
         };
         let Ok(switches) = runtime::get().map(runtime::GameRuntime::switch_count) else {
@@ -276,9 +276,8 @@ impl AddonsHandler {
             let mut gate = AUTO_UPDATE_GATE
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let admitted = gate.confirmed
-                && gate.running != Some(switches)
-                && !gate.updated.contains(game);
+            let admitted =
+                gate.confirmed && gate.running != Some(switches) && !gate.updated.contains(game);
             if admitted {
                 gate.running = Some(switches);
             }
@@ -356,12 +355,11 @@ impl AddonsHandler {
                 continue;
             }
 
-            let result = Self::stage(addon, &staging.join(index.to_string()), cancelled).and_then(
-                |files| {
+            let result =
+                Self::stage(addon, &staging.join(index.to_string()), cancelled).and_then(|files| {
                     let (_guard, scope) = Self::update_guard(game, cancelled)?;
                     Self::install_staged(&scope, addon, &files)
-                },
-            );
+                });
             if cancelled() {
                 return false;
             }
@@ -405,10 +403,7 @@ impl AddonsHandler {
         true
     }
 
-    fn update_guard(
-        game: &GameId,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<(MutationGuard, Scope)> {
+    fn update_guard(game: &GameId, cancelled: &dyn Fn() -> bool) -> Result<(MutationGuard, Scope)> {
         let guard = runtime::get()?.wait_for_mutation(UPDATE_GUARD_WAIT)?;
         let scope = Scope::of(guard.context())
             .filter(|scope| scope.id() == game && !cancelled())
@@ -416,11 +411,7 @@ impl AddonsHandler {
         Ok((guard, scope))
     }
 
-    fn stage(
-        addon: &Addon,
-        staging: &Path,
-        cancelled: &dyn Fn() -> bool,
-    ) -> Result<Vec<PathBuf>> {
+    fn stage(addon: &Addon, staging: &Path, cancelled: &dyn Fn() -> bool) -> Result<Vec<PathBuf>> {
         if addon.install_data.is_empty() {
             return Err(anyhow::anyhow!(
                 "there are no files to download for this addon"
@@ -1472,11 +1463,7 @@ impl AddonsHandler {
         ))
     }
 
-    fn stream_to_file(
-        url: &str,
-        path: &Path,
-        cancelled: &dyn Fn() -> bool,
-    ) -> anyhow::Result<()> {
+    fn stream_to_file(url: &str, path: &Path, cancelled: &dyn Fn() -> bool) -> anyhow::Result<()> {
         let mut response = DOWNLOAD_CLIENT
             .get(url)
             .send()

@@ -35,6 +35,13 @@ pub struct LauncherIdentifier {
     pub variant: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProtonPreference {
+    #[default]
+    Stable,
+    Latest,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SteamMetadata {
     pub app_id: &'static str,
@@ -53,6 +60,7 @@ pub struct GameDescriptor {
     pub payload_dir: SafeRelativePath,
     pub payload_files: Vec<SafeRelativePath>,
     pub steam: Option<SteamMetadata>,
+    pub proton: ProtonPreference,
     pub engine: Option<EngineKind>,
 }
 
@@ -672,6 +680,7 @@ mod tests {
                     payload_dir: SafeRelativePath::parse("synthetic").unwrap(),
                     payload_files: Vec::new(),
                     steam: None,
+                    proton: ProtonPreference::Stable,
                     engine: None,
                 }),
                 ..Self::default()
@@ -744,7 +753,10 @@ mod tests {
     fn tracked_bin_is_a_complete_target_for_every_engine_game() {
         let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Bin");
         let roots = payload::PayloadRoots::new(bin);
-        for game in registry().iter().filter(|g| g.descriptor().engine.is_some()) {
+        for game in registry()
+            .iter()
+            .filter(|g| g.descriptor().engine.is_some())
+        {
             payload::resolve_payload(*game, &roots, payload::PayloadResolutionMode::TargetOnly)
                 .unwrap();
         }

@@ -5,6 +5,7 @@ use crate::engine::contract::{InjectedPluginRecord, LaunchInput, ModuleSelection
 use crate::engine::lua::LuaManager;
 use anyhow::{Context, Result, anyhow};
 use log::*;
+
 use shared::classes::games::pak::Activation;
 use std::fs;
 
@@ -254,7 +255,11 @@ impl PakEngine {
         records: &mut RecordChanges,
     ) -> Result<()> {
         let target = self.modules_destination();
-        let mut enabled = modules.iter().filter(|m| m.enabled).map(|m| &m.path).peekable();
+        let mut enabled = modules
+            .iter()
+            .filter(|m| m.enabled)
+            .map(|m| &m.path)
+            .peekable();
         if enabled.peek().is_some() {
             fs::create_dir_all(&target)
                 .with_context(|| format!("Failed to create {}", target.display()))?;
@@ -282,11 +287,20 @@ impl PakEngine {
     }
 
     fn launch_game(&self, request: &LaunchInput) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        use crate::classes::linux;
+        #[cfg(target_os = "linux")]
+        use shared::classes::games::launch::CompatRequirement;
+
         let plan = &request.plan;
         let game_name = self.game.descriptor().display_name;
 
         if let Some(uri) = &plan.uri {
             info!("Launching {game_name} via {uri}");
+            #[cfg(target_os = "linux")]
+            if let Some(CompatRequirement::EpicLauncher { app }) = &plan.compatibility {
+                linux::prepare_epic_prefix(app, &plan.dll_overrides);
+            }
             return open_uri(uri).map_err(|e| anyhow!("Failed to launch {game_name}: {e}"));
         }
 
@@ -295,8 +309,8 @@ impl PakEngine {
 
         #[cfg(target_os = "linux")]
         {
-            let steam = self.game.descriptor().steam;
-            crate::classes::linux::launch_via_proton(request, steam.as_ref())?;
+            let descriptor = self.game.descriptor();
+            crate::classes::linux::launch_via_proton(request, descriptor)?;
             Ok(())
         }
 
@@ -338,7 +352,7 @@ fn open_uri(uri: &str) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
 fn open_uri(uri: &str) -> Result<()> {
-    Err(anyhow!("opening {uri} is only supported on Windows"))
+    crate::classes::linux::open_uri(uri)
 }

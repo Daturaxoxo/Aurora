@@ -3,6 +3,8 @@ pub mod handler;
 
 pub mod classes {
     pub mod addons;
+    #[cfg(target_os = "linux")]
+    pub mod heroic;
     pub mod helpers {
         pub mod ini;
     }

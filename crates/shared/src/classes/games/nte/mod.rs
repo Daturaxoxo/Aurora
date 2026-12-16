@@ -11,7 +11,8 @@ mod screenshots;
 mod unreal;
 mod version;
 use super::{
-    EngineKind, Game, GameDescriptor, InstallationFacts, LauncherIdentifier, SteamMetadata,
+    EngineKind, Game, GameDescriptor, InstallationFacts, LauncherIdentifier, ProtonPreference,
+    SteamMetadata,
     capabilities::{
         AddonSupport, CharacterSupport, GameBananaSupport, LaunchArgumentsSupport, LauncherSupport,
         LuaSupport, ModManagerSupport, ModuleSupport, ScreenshotSupport, UnrealSupport,
@@ -105,6 +106,7 @@ impl Nte {
                 steam: Some(SteamMetadata {
                     app_id: STEAM_APP_ID,
                 }),
+                proton: ProtonPreference::Stable,
                 engine: Some(EngineKind::Pak),
             },
         }

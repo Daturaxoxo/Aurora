@@ -271,7 +271,9 @@ impl Bridge {
         let w = window.clone();
         slint::invoke_from_event_loop(move || {
             if let Some(w) = w.upgrade() {
-                w.set_game_searching(runtime::get().is_ok_and(|r| r.searching()));
+                w.set_game_searching(
+                    runtime::get().is_ok_and(super::runtime::GameRuntime::searching),
+                );
             }
         })
         .ok();

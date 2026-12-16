@@ -1,10 +1,10 @@
-use std::cell::RefCell;
-use std::time::Duration;
-use shared::config::{self, key};
 use crate::MainWindow;
 use crate::bridge::PopupSpec;
 use crate::classes::oneclick::OneClickHandler;
 use crate::translations::tr;
+use shared::config::{self, key};
+use std::cell::RefCell;
+use std::time::Duration;
 pub const POPUP_ID: &str = "startup-games-warning";
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 

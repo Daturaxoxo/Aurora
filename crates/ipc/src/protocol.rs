@@ -31,7 +31,9 @@ pub enum Message {
         bytes_total: u64,
     },
     InitConfirmed,
-    Error { message: String },
+    Error {
+        message: String,
+    },
     NoUpdate,
     OneClick {
         url: String,

@@ -158,7 +158,7 @@ pub fn on_drag(
 
 pub fn log_renderer(window: &slint::Window) {
     let result = window.set_rendering_notifier(|state, api| {
-        if let slint::RenderingState::RenderingSetup = state {
+        if matches!(state, slint::RenderingState::RenderingSetup) {
             let name = match api {
                 slint::GraphicsAPI::NativeOpenGL { .. } => "FemtoVG (OpenGL)",
                 _ => "unknown GPU renderer",

@@ -1,13 +1,13 @@
+use crate::logfile::log;
+use ipc::manifest::Manifest;
+use ipc::manifest_urls;
+use shared::classes::proxy::registry_proxy_url;
+use shared::utils;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
-use ipc::manifest::Manifest;
-use ipc::manifest_urls;
-use shared::utils;
-use shared::classes::proxy::{registry_proxy_url};
-use crate::logfile::log;
 const CHUNK: usize = 64 * 1024;
 
 fn agent(global_timeout: Duration) -> ureq::Agent {

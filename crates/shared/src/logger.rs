@@ -312,6 +312,10 @@ pub fn logs_directory() -> std::path::PathBuf {
     log_dir()
 }
 
+pub fn wine_log_path() -> std::path::PathBuf {
+    log_dir().join("wine-launch.log")
+}
+
 pub fn get_latest_logs() -> Option<String> {
     let last_modified_file = fs::read_dir(logs_directory())
         .ok()?

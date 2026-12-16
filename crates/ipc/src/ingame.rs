@@ -4,6 +4,7 @@ use std::time::Duration;
 pub const PIPE_NAME: &str = "aurora-ingame-v1";
 const VERSION: u8 = 1;
 const KIND_TOAST: u8 = 0;
+#[cfg(windows)]
 const ACK_SHOWN: u8 = 0;
 const MAX_FRAME: usize = 4096;
 const MAX_TITLE_UNITS: usize = 159;
