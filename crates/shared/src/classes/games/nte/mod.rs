@@ -68,6 +68,7 @@ const MARKERS: &[&str] = &[
     "NTETWLauncher.exe",
     "Client/WindowsNoEditor/HT/Content/Paks",
     "fhd/Client/WindowsNoEditor/HT/Content/Paks",
+    "hd/Client/WindowsNoEditor/HT/Content/Paks",
 ];
 
 pub const LEGACY_BIN_SIGNATURE: &[&str] = &["cutils.dll", "Everlight.asi"];
