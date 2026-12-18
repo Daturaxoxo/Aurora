@@ -1,9 +1,10 @@
 use super::{
     EngineKind, Game, GameDescriptor, InstallationFacts,
     capabilities::{
-        CharacterCatalogue, CharacterSupport, GameBananaSupport, LauncherSupport, ModLayout,
-        ModManagerSupport, ModNaming, ModuleSupport, RemoteCharacter, ScreenshotMutation,
-        ScreenshotNesting, ScreenshotSource, ScreenshotSourceKind, ScreenshotSupport,
+        CharacterCatalogue, CharacterSupport, GameBananaSupport, LauncherSupport, LuaDeployment,
+        LuaLayout, LuaSupport, ModLayout, ModManagerSupport, ModNaming, ModuleSupport,
+        RemoteCharacter, ScreenshotMutation, ScreenshotNesting, ScreenshotSource,
+        ScreenshotSourceKind, ScreenshotSupport,
     },
     identity::{GameId, SafeRelativePath},
     launch::{CompatRequirement, LaunchPlan, LaunchPlatform, LaunchRequest, StartMethodDescriptor},
@@ -54,10 +55,17 @@ const GAMEBANANA_ID: u32 = 24145;
 const MARKERS: &[&str] = &[CLIENT_EXE, PAKS];
 const ENGINE_DIR: &str = "Everlight";
 const MODULES_DIR: &str = "Everlight/Modules";
+const LUA_DIR: &str = "Everlight/Lua";
+const LUA_RUNTIME_URL: &str = "https://host.getaurora.moe/files/addons/lua/sp/core.zip";
+const LUA_RUNTIME: &str = "Lua";
+const LUA_LOADER: &str = "ScriptingAPI-x64-86.asi";
+const LUA_LOADER_DEPLOYED: &str = "ScriptingAPI-x64-86.dll";
+const UE4SS: &str = "ue4ss";
 const PAYLOAD_FILES: &[&str] = &[
     "Everlight.asi",
     "Configurations/Everlight.cfg",
     "Plugins/ipc.asi",
+    "Plugins/SPProbe.asi",
     "Wrappers/dbghelp.dll",
     "Wrappers/winhttp.dll",
     "Wrappers/winmm.dll",
@@ -253,6 +261,10 @@ impl Game for SilverPalace {
     }
 
     fn modules(&self) -> Option<&dyn ModuleSupport> {
+        Some(self)
+    }
+
+    fn lua(&self) -> Option<&dyn LuaSupport> {
         Some(self)
     }
 
@@ -566,6 +578,40 @@ impl ModuleSupport for SilverPalace {
     }
 }
 
+impl LuaSupport for SilverPalace {
+    fn layout(&self, payload_root: &Path, game_root: Option<&Path>) -> LuaLayout {
+        let runtime = path(LUA_RUNTIME).resolve_under(payload_root);
+        let ue4ss = runtime.join(UE4SS);
+        let deploy = game_root.map_or_default(|root| {
+            let target = path(LUA_DIR).resolve_under(&path(BINARIES).resolve_under(root));
+            vec![
+                LuaDeployment {
+                    label: "Lua scripting API",
+                    source: runtime.join(LUA_LOADER),
+                    destination: target.join(LUA_LOADER_DEPLOYED),
+                },
+                LuaDeployment {
+                    label: "Lua ue4ss folder",
+                    source: ue4ss.clone(),
+                    destination: target.join(UE4SS),
+                },
+            ]
+        });
+
+        LuaLayout {
+            marker: ue4ss.join("UE4SS.dll"),
+            scripts: ue4ss.join("Mods"),
+            settings: ue4ss.join("UE4SS-settings.ini"),
+            runtime,
+            deploy,
+        }
+    }
+
+    fn runtime_url(&self) -> &str {
+        LUA_RUNTIME_URL
+    }
+}
+
 impl CharacterSupport for SilverPalace {
     fn catalogue(&self) -> &CharacterCatalogue {
         &CHARACTERS
@@ -617,6 +663,21 @@ mod tests {
         fs::write(dir.join(LAUNCHER_EXE), b"").unwrap();
         fs::write(dir.join("1.2.8").join(process), b"").unwrap();
         dir
+    }
+
+    #[test]
+    fn lua_is_deployed_where_everlight_loads_it() {
+        let root = Path::new("game");
+        let target = path(BINARIES).resolve_under(root).join("Everlight").join("Lua");
+        let destinations: Vec<PathBuf> = LuaSupport::layout(&*SP, Path::new("payload"), Some(root))
+            .deploy
+            .into_iter()
+            .map(|deploy| deploy.destination)
+            .collect();
+        assert_eq!(
+            destinations,
+            [target.join("ScriptingAPI-x64-86.dll"), target.join("ue4ss")]
+        );
     }
 
     #[test]
