@@ -39,9 +39,9 @@ impl PakSupport for Nte {
     fn layout(&self, installation: &InstallationFacts) -> PakLayout {
         let root = installation.root();
         let spec = version(installation).spec();
-        let mods = root.join(paths::CLIENT_PAK_DIR);
+        let mods = paths::pak_dir(root);
         PakLayout {
-            binaries: root.join(paths::CLIENT_WIN64),
+            binaries: paths::win64(root),
             paks: mods.parent().unwrap_or(root).to_path_buf(),
             mods,
             launcher_process: spec.launcher_process,

@@ -13,7 +13,7 @@ impl LuaSupport for Nte {
         let runtime = path(RUNTIME).resolve_under(payload_root);
         let ue4ss = runtime.join(UE4SS);
         let deploy = game_root.map_or_default(|root| {
-            let win64 = path(paths::CLIENT_WIN64).resolve_under(root);
+            let win64 = paths::win64(root);
             vec![
                 LuaDeployment {
                     label: "Lua dwmapi.dll",

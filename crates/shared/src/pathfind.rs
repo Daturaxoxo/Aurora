@@ -16,8 +16,8 @@ use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
 
 use crate::classes::games::{Game, InstallationFacts};
 
-const MAX_ANCESTOR_HOPS: usize = 5; // maximum number of ancestor jumps done when searching for the install root
-// ^^ done so if someone selects "C:\Program Files\Neverness To Everness\Client\WindowsNoEditor\HT\Binaries", it'll resolve to "C:\Program Files\Neverness To Everness"
+const MAX_ANCESTOR_HOPS: usize = 6; // maximum number of ancestor jumps done when searching for the install root
+// ^^ done so if someone selects "C:\Program Files\Neverness To Everness\fhd\Client\WindowsNoEditor\HT\Binaries\Win64", it'll resolve to "C:\Program Files\Neverness To Everness"
 const LIBRARY_FOLDERS: &[&str] = &[
     "common",
     "Games",
@@ -123,6 +123,25 @@ pub fn resolve_game_root(game: &dyn Game, path: &Path) -> Option<(PathBuf, Prove
     if path.as_os_str().is_empty() {
         return None;
     }
+    if has_launcher(game, path) {
+        return Some((path.to_path_buf(), Provenance::Configured));
+    }
+
+    // a launcher above the selection beats a nested client tree (e.g. NTE's fhd\Client also looks like a root)
+    if let Some(ancestor) = path
+        .ancestors()
+        .skip(1)
+        .take(MAX_ANCESTOR_HOPS)
+        .find(|ancestor| has_launcher(game, ancestor))
+    {
+        info!(
+            "{} points inside the install; using its root {}",
+            path.display(),
+            ancestor.display()
+        );
+        return Some((ancestor.to_path_buf(), Provenance::Ancestor));
+    }
+
     if validate_game_path(game, path) {
         return Some((path.to_path_buf(), Provenance::Configured));
     }

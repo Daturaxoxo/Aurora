@@ -67,6 +67,7 @@ const MARKERS: &[&str] = &[
     "NTEGlobalLauncher.exe",
     "NTETWLauncher.exe",
     "Client/WindowsNoEditor/HT/Content/Paks",
+    "fhd/Client/WindowsNoEditor/HT/Content/Paks",
 ];
 
 pub const LEGACY_BIN_SIGNATURE: &[&str] = &["cutils.dll", "Everlight.asi"];
@@ -157,7 +158,7 @@ impl Game for Nte {
                     (format!("{loader}:root"), root.join(loader)),
                     (
                         format!("{loader}:bin"),
-                        root.join(paths::CLIENT_WIN64).join(loader),
+                        paths::win64(root).join(loader),
                     ),
                 ]
             }

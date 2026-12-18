@@ -1,4 +1,7 @@
-use super::{Nte, paths::PICTURE_FOLDER};
+use super::{
+    Nte,
+    paths::{self, PICTURE_FOLDER},
+};
 use crate::classes::games::{
     InstallationFacts,
     capabilities::{
@@ -8,7 +11,6 @@ use crate::classes::games::{
     platform::PlatformPaths,
 };
 
-const SELFIE: &[&str] = &["Client", "WindowsNoEditor", "Selfie"];
 const IGNORED_PLAYERS: &[&str] = &["66666"];
 
 impl ScreenshotSupport for Nte {
@@ -19,9 +21,7 @@ impl ScreenshotSupport for Nte {
     ) -> Vec<ScreenshotSource> {
         let selfie = installation.map(|facts| ScreenshotSource {
             kind: ScreenshotSourceKind::Game,
-            dir: SELFIE
-                .iter()
-                .fold(facts.root().to_path_buf(), |dir, part| dir.join(part)),
+            dir: paths::client_dir(facts.root()).join(paths::SELFIE),
             nesting: ScreenshotNesting::PerPlayer {
                 subdir: "ScreenShots",
             },

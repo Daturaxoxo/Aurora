@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::{Nte, path, paths};
+use super::{Nte, paths};
 use crate::classes::games::capabilities::{ModLayout, ModManagerSupport, ModNaming, ModuleSupport};
 
 const MODS: ModNaming = ModNaming {
@@ -22,7 +22,7 @@ const MODULES: ModNaming = ModNaming {
 impl ModManagerSupport for Nte {
     fn layout(&self, game_root: &Path) -> ModLayout {
         ModLayout {
-            roots: vec![path(paths::CLIENT_PAK_DIR).resolve_under(game_root)],
+            roots: vec![paths::pak_dir(game_root)],
             naming: MODS,
         }
     }
