@@ -133,6 +133,9 @@ mod tests {
     #[test]
     fn a_missing_mods_folder_is_fine() {
         let dir = TempDir::new("bypass-missing");
-        assert_eq!(rename_paks(&dir.0.join("nope"), &naming(), true).unwrap(), 0);
+        assert_eq!(
+            rename_paks(&dir.0.join("nope"), &naming(), true).unwrap(),
+            0
+        );
     }
 }

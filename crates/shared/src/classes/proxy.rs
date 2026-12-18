@@ -1,15 +1,14 @@
+#[cfg(windows)]
 pub fn registry_proxy_url() -> Option<String> {
-    #[cfg(windows)]
-    {
-        if win::read_dword("ProxyEnable")? != 1 {
-            return None;
-        }
-        parse_proxy_server(&win::read_string("ProxyServer")?)
+    if win::read_dword("ProxyEnable")? != 1 {
+        return None;
     }
-    #[cfg(not(windows))]
-    {
-        None
-    }
+    parse_proxy_server(&win::read_string("ProxyServer")?)
+}
+
+#[cfg(unix)]
+pub const fn registry_proxy_url() -> Option<String> {
+    None
 }
 
 pub fn parse_proxy_server(raw: &str) -> Option<String> {
@@ -45,7 +44,7 @@ fn with_scheme(addr: &str, scheme: &str) -> String {
 #[cfg(windows)]
 mod win {
     use std::mem::size_of;
-    use std::ptr::{null_mut};
+    use std::ptr::null_mut;
     use windows_sys::Win32::System::Registry::{
         HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
     };

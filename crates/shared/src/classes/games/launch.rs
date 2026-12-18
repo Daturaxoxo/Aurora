@@ -63,6 +63,7 @@ pub struct LaunchRequest<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompatRequirement {
     Proton,
+    EpicLauncher { app: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -563,6 +563,7 @@ mod tests {
                     payload_dir: rel(id),
                     payload_files: vec![rel("core.dll")],
                     steam: None,
+                    proton: shared::classes::games::ProtonPreference::Stable,
                     engine: None,
                 },
                 mod_root,

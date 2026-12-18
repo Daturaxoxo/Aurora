@@ -36,10 +36,7 @@ impl GameRuntime {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some(search) = search {
-            info!(
-                "Stopping the search for {}",
-                search.game.descriptor().id
-            );
+            info!("Stopping the search for {}", search.game.descriptor().id);
             search.cancel.store(true, Ordering::SeqCst);
             self.events.send(RuntimeEvent::SearchStopped).ok();
         }
@@ -80,7 +77,10 @@ impl GameRuntime {
                 self.finish_search(game, &cancel, outcome);
             });
         if let Err(e) = spawned {
-            error!("Could not start the search for {}: {e}", game.descriptor().id);
+            error!(
+                "Could not start the search for {}: {e}",
+                game.descriptor().id
+            );
             self.cancel_search();
         }
     }

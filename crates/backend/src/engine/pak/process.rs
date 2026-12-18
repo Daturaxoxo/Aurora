@@ -1,13 +1,13 @@
+use super::PakEngine;
+use super::locks;
+use anyhow::{Result, anyhow};
+use log::*;
 use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use anyhow::{Result, anyhow};
-use log::*;
 use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-use super::PakEngine;
-use super::locks;
 const KILL_CONFIRM_TIMEOUT: Duration = Duration::from_secs(5);
 const KILL_CONFIRM_POLL: Duration = Duration::from_millis(100);
 const PROBE_ATTEMPTS: u32 = 5;

@@ -60,8 +60,8 @@ impl ModEngine for PakEngine {
         } else {
             self.launch_clean(request, &mut records)
         };
-        let result = launched
-            .map(|()| Box::new(PakSession::start(self, hooks)) as Box<dyn ModSession>);
+        let result =
+            launched.map(|()| Box::new(PakSession::start(self, hooks)) as Box<dyn ModSession>);
         OperationOutcome::from_result(request.tag.clone(), result, records)
     }
 

@@ -133,11 +133,7 @@ impl PakEngine {
         targets.sort_by(|a, b| a.1.cmp(&b.1));
         targets.dedup_by(|a, b| a.1 == b.1);
         let owned = self.owned_dir_paths();
-        targets.retain(|(_, path)| {
-            !owned
-                .iter()
-                .any(|dir| path != dir && path.starts_with(dir))
-        });
+        targets.retain(|(_, path)| !owned.iter().any(|dir| path != dir && path.starts_with(dir)));
 
         let handles: Vec<_> = targets
             .into_iter()

@@ -35,6 +35,13 @@ pub struct LauncherIdentifier {
     pub variant: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProtonPreference {
+    #[default]
+    Stable,
+    Latest,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SteamMetadata {
     pub app_id: &'static str,
@@ -53,6 +60,7 @@ pub struct GameDescriptor {
     pub payload_dir: SafeRelativePath,
     pub payload_files: Vec<SafeRelativePath>,
     pub steam: Option<SteamMetadata>,
+    pub proton: ProtonPreference,
     pub engine: Option<EngineKind>,
 }
 

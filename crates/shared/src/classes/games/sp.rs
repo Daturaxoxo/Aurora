@@ -1,5 +1,5 @@
 use super::{
-    EngineKind, Game, GameDescriptor, InstallationFacts,
+    EngineKind, Game, GameDescriptor, InstallationFacts, ProtonPreference,
     capabilities::{
         CharacterCatalogue, CharacterSupport, GameBananaSupport, LauncherSupport, LuaDeployment,
         LuaLayout, LuaSupport, ModLayout, ModManagerSupport, ModNaming, ModuleSupport,
@@ -48,8 +48,7 @@ const CN: &str = "cn";
 const STANDALONE: &str = "standalone";
 const EPIC: &str = "epic";
 const EPIC_MARKER: &str = "EOSSDK-Win64-Shipping.dll";
-const EPIC_LAUNCH_URI: &str =
-    "com.epicgames.launcher://apps/2a4ea9858dfc4c838604d7539c0f468a?action=launch&silent=true";
+const EPIC_APP: &str = "2a4ea9858dfc4c838604d7539c0f468a";
 const GAMEBANANA_ID: u32 = 24145;
 
 const MARKERS: &[&str] = &[CLIENT_EXE, PAKS];
@@ -213,6 +212,7 @@ impl SilverPalace {
                 payload_dir: path("sp"),
                 payload_files: PAYLOAD_FILES.iter().copied().map(path).collect(),
                 steam: None,
+                proton: ProtonPreference::Latest,
                 engine: Some(EngineKind::Pak),
             },
         }
@@ -225,18 +225,21 @@ impl Game for SilverPalace {
     }
 
     fn inspect_installation(&self, root: &Path) -> Result<InstallationFacts> {
-        let (variant, distribution) =
-            if path(BINARIES).resolve_under(root).join(EPIC_MARKER).is_file() {
-                (GLOBAL, EPIC)
-            } else if path(CLIENT_EXE).resolve_under(root).is_file() {
-                (detect_variant(root, &self.known_launchers()), STANDALONE)
-            } else {
-                return Err(anyhow!(
-                    "{} isn't a {} installation (missing {CLIENT_EXE} and {EPIC_MARKER})",
-                    root.display(),
-                    self.descriptor.display_name
-                ));
-            };
+        let (variant, distribution) = if path(BINARIES)
+            .resolve_under(root)
+            .join(EPIC_MARKER)
+            .is_file()
+        {
+            (GLOBAL, EPIC)
+        } else if path(CLIENT_EXE).resolve_under(root).is_file() {
+            (detect_variant(root, &self.known_launchers()), STANDALONE)
+        } else {
+            return Err(anyhow!(
+                "{} isn't a {} installation (missing {CLIENT_EXE} and {EPIC_MARKER})",
+                root.display(),
+                self.descriptor.display_name
+            ));
+        };
         Ok(InstallationFacts::new(
             root.to_path_buf(),
             variant,
@@ -295,7 +298,7 @@ impl LauncherSupport for SilverPalace {
             return Err(anyhow!("unsupported method: {}", request.start_method));
         }
         if request.installation.distribution() == EPIC {
-            return epic_launch_plan(request);
+            return Ok(epic_launch_plan(request));
         }
         let root = request.installation.root();
         let known = self.known_launchers();
@@ -305,7 +308,10 @@ impl LauncherSupport for SilverPalace {
                 .iter()
                 .map(|dir| dir.join(LAUNCHER_EXE).display().to_string())
                 .collect();
-            anyhow!("{LAUNCHER_EXE} is missing (looked in {})", searched.join(", "))
+            anyhow!(
+                "{LAUNCHER_EXE} is missing (looked in {})",
+                searched.join(", ")
+            )
         })?;
         let executable = launcher_dir.join(LAUNCHER_EXE);
 
@@ -353,6 +359,7 @@ impl LauncherSupport for SilverPalace {
     }
 }
 
+#[cfg(windows)]
 const REGISTRY_KEYS: &[(&str, &str)] = &[
     (GLOBAL, "SilverPalaceLauncherGlobal"),
     (CN, "SilverPalaceLauncherCN"),
@@ -412,7 +419,7 @@ fn registered_launchers() -> Vec<(&'static str, PathBuf)> {
 }
 
 #[cfg(not(windows))]
-fn registered_launchers() -> Vec<(&'static str, PathBuf)> {
+const fn registered_launchers() -> Vec<(&'static str, PathBuf)> {
     Vec::new()
 }
 
@@ -479,24 +486,37 @@ fn detect_variant(root: &Path, registered: &[(&'static str, PathBuf)]) -> &'stat
             .iter()
             .any(|(v, dir)| *v == variant && dir.join(LAUNCHER_EXE).is_file())
     };
-    if !installed(GLOBAL) && installed(CN) { CN } else { GLOBAL }
+    if !installed(GLOBAL) && installed(CN) {
+        CN
+    } else {
+        GLOBAL
+    }
 }
 
-fn epic_launch_plan(request: &LaunchRequest<'_>) -> Result<LaunchPlan> {
-    if request.platform != LaunchPlatform::Windows {
-        return Err(anyhow!(
-            "the Epic version of Silver Palace can only be launched on Windows"
-        ));
-    }
-    Ok(LaunchPlan {
+fn epic_launch_plan(request: &LaunchRequest<'_>) -> LaunchPlan {
+    let (compatibility, dll_overrides) = match request.platform {
+        LaunchPlatform::Windows => (None, Vec::new()),
+        LaunchPlatform::Linux => (
+            Some(CompatRequirement::EpicLauncher {
+                app: EPIC_APP.to_string(),
+            }),
+            PROTON_DLL_OVERRIDES
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        ),
+    };
+    LaunchPlan {
         executable: PathBuf::new(),
-        uri: Some(EPIC_LAUNCH_URI.to_string()),
+        uri: Some(format!(
+            "com.epicgames.launcher://apps/{EPIC_APP}?action=launch&silent=true"
+        )),
         working_directory: request.installation.root().to_path_buf(),
         arguments: Vec::new(),
         environment: Vec::new(),
-        compatibility: None,
-        dll_overrides: Vec::new(),
-    })
+        compatibility,
+        dll_overrides,
+    }
 }
 
 impl PakSupport for SilverPalace {
@@ -542,7 +562,9 @@ impl PakSupport for SilverPalace {
     }
 
     fn content_version(&self, installation: &InstallationFacts) -> Option<String> {
-        let file = path(PAKS).resolve_under(installation.root()).join(VERSION_FILE);
+        let file = path(PAKS)
+            .resolve_under(installation.root())
+            .join(VERSION_FILE);
         match fs::read_to_string(&file) {
             Ok(contents) => {
                 let version = parse_version(&contents);

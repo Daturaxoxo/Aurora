@@ -217,7 +217,7 @@ impl<F: EngineFactory> Worker<F> {
             EngineCommand::Shutdown => unreachable!("handled by run"),
         }
     }
-    
+
     fn configure(&mut self, input: &EngineInput) -> OperationOutcome<Readiness> {
         let tag = input.tag.clone();
         if let Some(active) = &self.session {

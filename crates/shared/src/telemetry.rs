@@ -64,6 +64,8 @@ pub fn context() -> Option<TelemetryContext> {
         .clone()
 }
 
+const WINE_LOG_LINES: usize = 300;
+
 pub fn export_telemetry() -> Result<()> {
     let Some(logs) = get_latest_logs() else {
         error!("Failed to get logs for telemetry");
@@ -185,8 +187,7 @@ pub fn export_telemetry() -> Result<()> {
 
     let mod_roots = game
         .mod_manager()
-        .map(|mods| mods.layout(&game_path).roots)
-        .unwrap_or_default();
+        .map_or_default(|mods| mods.layout(&game_path).roots);
     let mut file_count = 0;
     let mut total_size = 0u64;
     for entry in mod_roots.iter().flat_map(read_dir_recursive) {
@@ -309,6 +310,15 @@ pub fn export_telemetry() -> Result<()> {
 
     writeln!(file, "=== Session Log ===")?;
     file.write_all(logs.as_bytes())?;
+
+    if let Ok(wine) = std::fs::read_to_string(crate::logger::wine_log_path()) {
+        let lines: Vec<&str> = wine.lines().collect();
+        writeln!(file)?;
+        writeln!(file, "=== Wine Output (last launch) ===")?;
+        for line in &lines[lines.len().saturating_sub(WINE_LOG_LINES)..] {
+            writeln!(file, "{line}")?;
+        }
+    }
 
     file.flush()?;
 

@@ -1,11 +1,11 @@
+use ipc::manifest::Manifest;
+use ipc::manifest_urls;
+use log::{debug, info, warn};
+use shared::classes::proxy::registry_proxy_url;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
-use shared::classes::proxy::{registry_proxy_url};
-use ipc::manifest::Manifest;
-use ipc::manifest_urls;
-use log::{debug, info, warn};
 
 fn agent() -> ureq::Agent {
     let mut config = ureq::Agent::config_builder()

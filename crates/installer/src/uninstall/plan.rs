@@ -1,9 +1,9 @@
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use crate::logic::{GameRoot, ModTarget, configured_roots, is_protected_dir, mod_targets};
 use serde_json::Value;
 use shared::classes::games::registry;
 use shared::config::{get_userdata_path, key};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 const DATA_DIR_NAME: &str = "Aurora";
 static APP_DIR_OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
 pub fn set_app_dir_override(dir: PathBuf) {

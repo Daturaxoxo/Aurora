@@ -269,6 +269,7 @@ mod tests {
             payload_dir: SafeRelativePath::parse("synthetic").unwrap(),
             payload_files: Vec::new(),
             steam: None,
+            proton: shared::classes::games::ProtonPreference::Stable,
             engine: None,
         })));
         assert!(game.gamebanana().is_none());

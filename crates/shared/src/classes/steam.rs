@@ -60,17 +60,19 @@ pub fn real_home() -> Option<PathBuf> {
 }
 
 pub fn compat_data_dir(steam: &SteamMetadata) -> Option<PathBuf> {
-    real_home().map(|home| compat_data_under(&home, steam))
+    compat_data_dir_for(steam.app_id)
+}
+
+pub fn compat_data_dir_for(id: &str) -> Option<PathBuf> {
+    real_home().map(|home| compat_data_under(&home, id))
 }
 
 pub fn compat_prefix(steam: &SteamMetadata) -> Option<PathBuf> {
     compat_data_dir(steam).map(|dir| dir.join("pfx"))
 }
 
-fn compat_data_under(home: &Path, steam: &SteamMetadata) -> PathBuf {
-    home.join(".local/share/Aurora")
-        .join("compatdata")
-        .join(steam.app_id)
+fn compat_data_under(home: &Path, id: &str) -> PathBuf {
+    home.join(".local/share/Aurora").join("compatdata").join(id)
 }
 
 pub fn steam_libraries() -> Vec<PathBuf> {

@@ -7,7 +7,10 @@ use log::*;
 use shared::classes::games::{
     Game, InstallationFacts, find_game,
     identity::GameId,
-    locate::{auto_pathfinding_enabled, find_installation_root, mirror_legacy_game_path, stored_installation_root},
+    locate::{
+        auto_pathfinding_enabled, find_installation_root, mirror_legacy_game_path,
+        stored_installation_root,
+    },
 };
 use shared::config::{
     ConfigChange, ConfigUndo, GlobalKey, ProfileKey, ProfilePatch, commit_change, rollback_change,
