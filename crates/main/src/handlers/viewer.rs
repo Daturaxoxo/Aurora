@@ -126,7 +126,7 @@ fn load(dir: &Path) -> Result<PreviewModel> {
             let bin_aes = engine.bin_dir().join("aes.key");
             let bin_usmap = engine.bin_dir().join("mappings.usmap");
 
-            let key = std::fs::read_to_string(&current_dir.join(bin_aes))
+            let key = std::fs::read_to_string(current_dir.join(bin_aes))
                 .context("failed to read the AES key")?;
             info!("mounting game files from {}", content_path.display());
 

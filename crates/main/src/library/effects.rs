@@ -28,7 +28,7 @@ fn frosted(image: &Image, radius: usize) -> Option<Image> {
         return None;
     }
 
-    let scale = (480 as f32 / sw.max(sh) as f32).min(1.0);
+    let scale = (480_f32 / sw.max(sh) as f32).min(1.0);
     let w = ((sw as f32 * scale).round() as usize).max(1);
     let h = ((sh as f32 * scale).round() as usize).max(1);
 

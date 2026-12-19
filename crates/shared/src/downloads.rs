@@ -1,5 +1,5 @@
-use log::*;
 use crate::config::{File, key};
+use log::*;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -45,7 +45,10 @@ impl Control {
             std::thread::sleep(REPORT_EVERY);
         }
         if self.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "the download was cancelled"));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "the download was cancelled",
+            ));
         }
         Ok(())
     }
@@ -55,7 +58,12 @@ pub fn fetch(url: &str, dest: &Path, progress: impl FnMut(u64, Option<u64>)) -> 
     fetch_controlled(url, dest, &Control::default(), progress)
 }
 
-pub fn fetch_controlled(url: &str, dest: &Path, control: &Control, mut progress: impl FnMut(u64, Option<u64>)) -> io::Result<()> {
+pub fn fetch_controlled(
+    url: &str,
+    dest: &Path,
+    control: &Control,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> io::Result<()> {
     let retries: u32 = if crate::config::get_or(&File::Settings, key::RETRY_ON_FAILURE, true) {
         crate::config::get_or::<f64>(&File::Settings, key::RETRY_COUNT, 3.0).max(0.0) as u32
     } else {
@@ -98,7 +106,12 @@ pub fn etag(url: &str) -> io::Result<String> {
         .headers()
         .get("etag")
         .and_then(|value| value.to_str().ok())
-        .map(|value| value.trim_start_matches("W/").trim_matches('"').to_ascii_lowercase())
+        .map(|value| {
+            value
+                .trim_start_matches("W/")
+                .trim_matches('"')
+                .to_ascii_lowercase()
+        })
         .ok_or_else(|| io::Error::other("no etag"))
 }
 
@@ -145,7 +158,9 @@ impl Source {
             return Ok(None);
         };
         if start != 0 {
-            return Err(io::Error::other("the server sent the file from the wrong offset"));
+            return Err(io::Error::other(
+                "the server sent the file from the wrong offset",
+            ));
         }
         let etag = response
             .headers()
@@ -159,7 +174,12 @@ impl Source {
         }))
     }
 
-    fn request(&self, agent: &ureq::Agent, start: u64, end: u64) -> io::Result<Response<ureq::Body>> {
+    fn request(
+        &self,
+        agent: &ureq::Agent,
+        start: u64,
+        end: u64,
+    ) -> io::Result<Response<ureq::Body>> {
         let response = agent
             .get(&self.url)
             .header("Accept-Encoding", "identity")
@@ -168,11 +188,15 @@ impl Source {
             .call()
             .map_err(io::Error::other)?;
         if response.status() != StatusCode::PARTIAL_CONTENT {
-            return Err(io::Error::other("the file changed on the server or it stopped serving ranges"));
+            return Err(io::Error::other(
+                "the file changed on the server or it stopped serving ranges",
+            ));
         }
         match content_range(&response) {
             Some((first, _, total)) if first == start && total == self.total => Ok(response),
-            _ => Err(io::Error::other("the server sent a different range than requested")),
+            _ => Err(io::Error::other(
+                "the server sent a different range than requested",
+            )),
         }
     }
 }
@@ -205,15 +229,34 @@ fn fetch_once(
         && let Some(source) = Source::of(&response)?
         && source.total >= split.trigger
     {
-        info!("downloading {url} in {} chunks ({} bytes)", split.chunks, source.total);
-        return fetch_split(&agent, response, &source, split.chunks, dest, retries, control, progress);
+        info!(
+            "downloading {url} in {} chunks ({} bytes)",
+            split.chunks, source.total
+        );
+        return fetch_split(
+            &agent,
+            response,
+            &source,
+            split.chunks,
+            dest,
+            retries,
+            control,
+            progress,
+        );
     }
     stream(response, dest, control, progress)
 }
 
-fn stream(response: Response<ureq::Body>, dest: &Path, control: &Control, progress: &mut impl FnMut(u64, Option<u64>)) -> io::Result<()> {
+fn stream(
+    response: Response<ureq::Body>,
+    dest: &Path,
+    control: &Control,
+    progress: &mut impl FnMut(u64, Option<u64>),
+) -> io::Result<()> {
     if response.body().mime_type() == Some("text/html") {
-        return Err(io::Error::other("the server sent a web page instead of the file which is a sign of ratelimiting"));
+        return Err(io::Error::other(
+            "the server sent a web page instead of the file which is a sign of ratelimiting",
+        ));
     }
     let total = response.body().content_length();
     let mut reader = response.into_body().into_reader();
@@ -245,7 +288,9 @@ fn stream(response: Response<ureq::Body>, dest: &Path, control: &Control, progre
         return Err(io::Error::other("the server sent an empty file"));
     }
     if total.is_some_and(|total| received != total) {
-        return Err(io::Error::other("the connection closed before the download finished"));
+        return Err(io::Error::other(
+            "the connection closed before the download finished",
+        ));
     }
     Ok(())
 }
@@ -280,7 +325,9 @@ fn fetch_split(
                 let opened = first.take();
                 let (received, failed) = (&received, &failed);
                 scope.spawn(move || {
-                    let result = chunk(agent, source, start, end, opened, dest, retries, control, received, failed);
+                    let result = chunk(
+                        agent, source, start, end, opened, dest, retries, control, received, failed,
+                    );
                     if result.is_err() {
                         failed.store(true, Ordering::Relaxed);
                     }
@@ -293,10 +340,12 @@ fn fetch_split(
             std::thread::sleep(REPORT_EVERY);
             progress(received.load(Ordering::Relaxed), Some(total));
         }
-        workers
-            .into_iter()
-            .map(|worker| worker.join().unwrap_or_else(|_| Err(io::Error::other("a download thread panicked"))))
-            .collect::<io::Result<()>>()
+
+        workers.into_iter().try_for_each(|worker| {
+            worker
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("a download thread panicked")))
+        })
     })?;
     control.hold()?;
 
@@ -359,7 +408,10 @@ fn chunk(
             Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
             Err(e) if attempt < retries => {
                 attempt += 1;
-                warn!("chunk {start}-{end} of {} failed at {position} ({e}) and we will now resume ({attempt}/{retries})", source.url);
+                warn!(
+                    "chunk {start}-{end} of {} failed at {position} ({e}) and we will now resume ({attempt}/{retries})",
+                    source.url
+                );
             }
             Err(e) => return Err(e),
         }
@@ -368,8 +420,14 @@ fn chunk(
 }
 
 fn agent() -> ureq::Agent {
-    let timeout = Duration::from_secs_f64(crate::config::get_or::<f64>(&File::Settings, key::CONNECTION_TIMEOUT, 5.0).max(1.0));
-    ureq::Agent::config_builder().timeout_connect(Some(timeout)).user_agent(user_agent()).build().into()
+    let timeout = Duration::from_secs_f64(
+        crate::config::get_or::<f64>(&File::Settings, key::CONNECTION_TIMEOUT, 5.0).max(1.0),
+    );
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(timeout))
+        .user_agent(user_agent())
+        .build()
+        .into()
 }
 
 pub fn user_agent() -> &'static str {
@@ -377,7 +435,13 @@ pub fn user_agent() -> &'static str {
         let version = include_str!("../../METADATA.toml")
             .parse::<toml::Table>()
             .ok()
-            .and_then(|metadata| metadata.get("app")?.get("version")?.as_str().map(String::from))
+            .and_then(|metadata| {
+                metadata
+                    .get("app")?
+                    .get("version")?
+                    .as_str()
+                    .map(String::from)
+            })
             .unwrap_or_else(|| "unknown".into());
         format!("AuroraLauncher/{version}")
     });

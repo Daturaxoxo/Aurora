@@ -27,10 +27,10 @@ pub fn register(main_window: &MainWindow) {
     });
 
     files.on_open(|path| {
-        if !path.is_empty() {
-            if let Err(e) = open::that_detached(path.as_str()) {
-                warn!("failed to open {path}: {e}");
-            }
+        if !path.is_empty()
+            && let Err(e) = open::that_detached(path.as_str())
+        {
+            warn!("failed to open {path}: {e}");
         }
     });
 
@@ -49,7 +49,11 @@ pub fn register(main_window: &MainWindow) {
 fn pick(start: &str, kind: PathKind) -> Option<std::path::PathBuf> {
     let mut dialog = rfd::FileDialog::new();
     let start = Path::new(start);
-    let folder = if start.is_dir() { Some(start) } else { start.parent().filter(|p| p.is_dir()) };
+    let folder = if start.is_dir() {
+        Some(start)
+    } else {
+        start.parent().filter(|p| p.is_dir())
+    };
     if let Some(folder) = folder {
         dialog = dialog.set_directory(folder);
     }
@@ -68,11 +72,11 @@ fn shorten(path: &str, max: usize) -> String {
     let mut head = keep * 2 / 5;
     let mut tail = keep - head;
     let tail_slice = &chars[chars.len() - tail..];
-    if let Some(i) = tail_slice.iter().position(|c| *c == '\\' || *c == '/') {
-        if i < tail / 2 {
-            tail -= i;
-            head += i;
-        }
+    if let Some(i) = tail_slice.iter().position(|c| *c == '\\' || *c == '/')
+        && i < tail / 2
+    {
+        tail -= i;
+        head += i;
     }
     let head: String = chars[..head].iter().collect();
     let tail: String = chars[chars.len() - tail..].iter().collect();

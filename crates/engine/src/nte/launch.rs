@@ -60,10 +60,9 @@ impl Launcher for Nte {
     }
 
     fn get_inject_destinations(&self) -> Option<Vec<PathBuf>> {
-        let install_dir = self.install_dir()?;
         Some(vec![
-            install_dir.clone(),
-            install_dir.join(super::WIN64_PATH),
+            self.install_dir()?,
+            self.client_dir()?.join(super::WIN64_PATH),
         ])
     }
 

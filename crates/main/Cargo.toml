@@ -36,4 +36,4 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [build-dependencies]
-toml = "1.2.3"
+toml = { workspace = true }

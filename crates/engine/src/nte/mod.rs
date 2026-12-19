@@ -1,4 +1,5 @@
 pub mod launch;
+pub mod mods;
 
 use std::path::{Path, PathBuf};
 
@@ -7,9 +8,14 @@ use crate::*;
 use anyhow::Result;
 use shared::config;
 
-pub(crate) const WIN64_PATH: &str = "Client/WindowsNoEditor/HT/Binaries/Win64/";
-pub(crate) const PAKS_PATH: &str = "Client/WindowsNoEditor/HT/Content/Paks/";
-pub(crate) const CONTENT_PATH: &str = "Client/WindowsNoEditor/HT/Content/";
+const CLIENT_DIR: &str = "Client";
+const QUALITY_DIRS: &[&str] = &["fhd", "hd"];
+const GAME_EXE: &str = "HTGame.exe";
+
+// Relative to Nte::client_dir
+pub(crate) const WIN64_PATH: &str = "WindowsNoEditor/HT/Binaries/Win64/";
+pub(crate) const PAKS_PATH: &str = "WindowsNoEditor/HT/Content/Paks/";
+pub(crate) const CONTENT_PATH: &str = "WindowsNoEditor/HT/Content/";
 
 pub const LAUNCHER_MAP: &[(&str, Region)] = &[
     ("NTEGlobalLauncher.exe", Region::Global),
@@ -19,9 +25,38 @@ pub const LAUNCHER_MAP: &[(&str, Region)] = &[
 
 pub struct Nte {}
 
+impl Default for Nte {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Nte {
     pub const fn new() -> Self {
-        Self {}
+        Nte {}
+    }
+
+    pub(crate) fn client_dir(&self) -> Option<PathBuf> {
+        let root = self.install_dir()?;
+        let standard = root.join(CLIENT_DIR);
+
+        std::fs::read_dir(&root)
+            .ok()?
+            .flatten()
+            .filter(|entry| {
+                QUALITY_DIRS
+                    .iter()
+                    .any(|dir| entry.file_name().eq_ignore_ascii_case(dir))
+            })
+            .map(|entry| entry.path().join(CLIENT_DIR))
+            .chain([standard.clone()])
+            .filter_map(|client| {
+                let exe = client.join(WIN64_PATH).join(GAME_EXE);
+                Some((exe.metadata().ok()?.modified().ok()?, client))
+            })
+            .max_by_key(|(modified, _)| *modified)
+            .map(|(_, client)| client)
+            .or(Some(standard))
     }
 
     pub const fn region_to_processes<'a>(&self, region: Region) -> RegionInfo<'a> {
@@ -71,12 +106,12 @@ impl Engine for Nte {
         let key = key::GAME_DIRECTORY;
         let config_dir: Option<PathBuf> = config::get(&file, key);
         if config_dir.is_some() {
-            return config_dir;
+            config_dir
         } else {
             if config::get(&File::Settings, key::PATH_FINDING).unwrap_or(true) {
                 if let Ok(root) = pathfind::find_game_root(self) {
-                    if root.is_some() {
-                        let path_root = root.unwrap().root;
+                    if let Some(r) = root {
+                        let path_root = r.root;
                         config::set(&file, key, &path_root);
                         return Some(path_root);
                     }
@@ -87,12 +122,12 @@ impl Engine for Nte {
                 return None;
             }
 
-            return None;
+            None
         }
     }
 
     fn package_install_dir(&self) -> Option<PathBuf> {
-        Some(self.install_dir()?.join(WIN64_PATH))
+        Some(self.client_dir()?.join(WIN64_PATH))
     }
 
     fn detect_distribution(&self, root: &Path) -> Distribution {
@@ -163,7 +198,9 @@ impl Engine for Nte {
             "NTELauncher.exe",
             "NTEGlobalLauncher.exe",
             "NTETWLauncher.exe",
-            PAKS_PATH,
+            "Client/WindowsNoEditor/HT/Content/Paks",
+            "fhd/Client/WindowsNoEditor/HT/Content/Paks",
+            "hd/Client/WindowsNoEditor/HT/Content/Paks",
         ]
     }
 
@@ -194,10 +231,27 @@ impl Engine for Nte {
     // fn gamebanana(&self) -> Option<&dyn GameBanana> {
     //     Some(self)
     // }
+    fn lua(&self) -> Option<&dyn LuaScripting> {
+        Some(self)
+    }
+}
+
+impl LuaScripting for Nte {
+    fn runtime_url(&self) -> &'static str {
+        "https://host.getaurora.moe/files/addons/lua/core.zip"
+    }
+
+    fn marker(&self) -> &'static str {
+        "ue4ss/UE4SS.dll"
+    }
+
+    fn deploy_dir(&self) -> Option<PathBuf> {
+        Some(self.client_dir()?.join(WIN64_PATH))
+    }
 }
 
 impl ModelViewer for Nte {
     fn content_path(&self) -> Option<PathBuf> {
-        Some(self.install_dir()?.join(CONTENT_PATH))
+        Some(self.client_dir()?.join(CONTENT_PATH))
     }
 }

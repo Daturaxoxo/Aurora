@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 jwalk = "0.8"
+fastrand = "2.5"
 md-5 = "0.10"
 dirs = "7.0"
 sysinfo = { version = "0.40.5", default-features = false, features = [
@@ -16,8 +17,9 @@ log = { workspace = true }
 rayon = { workspace = true }
 windows-sys = { workspace = true }
 serde = { workspace = true }
+toml = { workspace = true }
 
 shared = { path = "../shared/" }
 
 [build-dependencies]
-toml = "1.2.3"
+toml = { workspace = true }

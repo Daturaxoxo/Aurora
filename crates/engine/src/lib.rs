@@ -7,7 +7,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
+pub mod cfg;
 pub mod launcher;
+pub mod lua;
+pub mod mods;
+pub mod modules;
 pub mod monitor;
 pub mod nte;
 pub mod package;
@@ -131,6 +135,21 @@ pub struct LaunchInfo {
     pub compat: CompatInfo,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModNaming {
+    /// Allowed extensions for mods
+    pub extensions: &'static [&'static str],
+
+    /// Extensions that need to change for a mod to be disabled
+    pub toggle_extensions: &'static [&'static str],
+
+    /// The suffix that is appended when a mod is disabled
+    pub disabled_suffix: &'static str,
+
+    /// Suffixes that are ignored when displaying a mod
+    pub ignored_suffixes: &'static [&'static str],
+}
+
 pub trait Engine: Send + Sync + 'static {
     // Basic functionality that every Game should implement
     fn id(&self) -> &'static str;
@@ -181,6 +200,9 @@ pub trait Engine: Send + Sync + 'static {
         None
     }
     fn gamebanana(&self) -> Option<&dyn GameBanana> {
+        None
+    }
+    fn lua(&self) -> Option<&dyn LuaScripting> {
         None
     }
 }
@@ -251,8 +273,13 @@ pub trait Launcher: Engine {
         ))
     }
 }
+
 pub trait ModManager {
-    fn mods_dir(&self) -> PathBuf; /* install, toggle, list… */
+    fn mod_dirs(&self) -> Option<Vec<PathBuf>>;
+    fn layout_backup(&self) -> Option<PathBuf>;
+    fn naming(&self) -> ModNaming;
+
+    /* install, toggle, list… */
 }
 pub trait ModelViewer {
     fn content_path(&self) -> Option<PathBuf>;
@@ -262,4 +289,10 @@ pub trait Addons {
 }
 pub trait GameBanana {
     fn game_id(&self) -> u32;
+}
+pub trait LuaScripting {
+    fn runtime_url(&self) -> &'static str;
+    /// File that exists in the runtime once it's installed
+    fn marker(&self) -> &'static str;
+    fn deploy_dir(&self) -> Option<PathBuf>;
 }

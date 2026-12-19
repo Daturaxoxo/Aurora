@@ -10,7 +10,7 @@ use std::{
 
 use crate::{Engine, InstallInfo};
 
-const MAX_ANCESTOR_HOPS: usize = 5; // maximum number of ancestor jumps done when searching for the install root
+const MAX_ANCESTOR_HOPS: usize = 6; // maximum number of ancestor jumps done when searching for the install root
 const LIBRARY_FOLDERS: &[&str] = &[
     "common",
     "Games",
@@ -71,26 +71,24 @@ pub fn validate_game_path(engine: &dyn Engine, path: &Path) -> bool {
             return true;
         }
     }
-    for entry in path.read_dir().unwrap() {
-        if let Ok(entry) = entry {
-            if launchers
-                .iter()
-                .find(|l| l.eq_ignore_ascii_case(&entry.file_name().to_string_lossy()))
-                .is_some()
-            {
-                trace!("Validated {} ", path.display(),);
-                return true;
-            }
+    for entry in path.read_dir().unwrap().flatten() {
+        if launchers
+            .iter()
+            .find(|l| l.eq_ignore_ascii_case(&entry.file_name().to_string_lossy()))
+            .is_some()
+        {
+            trace!("Validated {} ", path.display(),);
+            return true;
+        }
 
-            if executables
-                .iter()
-                .find(|e| e.eq_ignore_ascii_case(&entry.file_name().to_string_lossy()))
-                .is_some()
-            {
-                trace!("Validated {} via client tree", path.display());
+        if executables
+            .iter()
+            .find(|e| e.eq_ignore_ascii_case(&entry.file_name().to_string_lossy()))
+            .is_some()
+        {
+            trace!("Validated {} via client tree", path.display());
 
-                return true;
-            }
+            return true;
         }
     }
 
@@ -119,19 +117,23 @@ pub fn resolve_game_root(engine: &dyn Engine, path: &Path) -> Option<(PathBuf, P
     if path.as_os_str().is_empty() {
         return None;
     }
-    if validate_game_path(engine, path) {
-        return Some((path.to_path_buf(), Provenance::Configured));
-    }
 
-    for ancestor in path.ancestors().skip(1).take(MAX_ANCESTOR_HOPS) {
-        if validate_game_path(engine, ancestor) {
-            info!(
-                "{} points inside the install; using its root {}",
-                path.display(),
-                ancestor.display()
-            );
-            return Some((ancestor.to_path_buf(), Provenance::Ancestor));
+    let mut ancestors = path.ancestors().take(MAX_ANCESTOR_HOPS + 1);
+    let root = ancestors
+        .clone()
+        .find(|dir| has_launcher(engine, dir))
+        .or_else(|| ancestors.find(|dir| validate_game_path(engine, dir)));
+
+    if let Some(root) = root {
+        if root == path {
+            return Some((root.to_path_buf(), Provenance::Configured));
         }
+        info!(
+            "{} points inside the install; using its root {}",
+            path.display(),
+            root.display()
+        );
+        return Some((root.to_path_buf(), Provenance::Ancestor));
     }
 
     let mut children: Vec<PathBuf> = fs::read_dir(path)

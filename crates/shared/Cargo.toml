@@ -12,7 +12,7 @@ env_filter = { version = "2.1", default-features = false, features = ["std"] }
 termcolor = "1.4"
 log = { workspace = true }
 jiff = { workspace = true }
-toml = { version = "1.2.3", features = ["preserve_order"] }
+toml = { workspace = true, features = ["preserve_order"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ureq = "3.5"

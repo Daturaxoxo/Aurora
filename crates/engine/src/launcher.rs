@@ -1,4 +1,4 @@
-use crate::{Engine, Injected, Launcher, StartMethod, monitor, package};
+use crate::{Engine, Injected, Launcher, StartMethod, lua, modules, monitor, package};
 
 use anyhow::{Context, Result, anyhow};
 use log::*;
@@ -20,14 +20,20 @@ pub fn launch(engine: &dyn Engine) -> Result<()> {
 }
 
 fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
+    // Leftovers from a session that never got cleaned up
+    if let Err(e) = launcher.cleanup() {
+        warn!("{e:#}");
+    }
     package::download(engine)?;
     let installed = package::install(engine)?;
-    launcher.add_injected_folder(installed);
+    launcher.add_injected_folder(installed.clone());
+    modules::deploy(engine, &installed)?;
 
     let wrapper = package::get_wrapper(engine)?;
     let wrapper_name = wrapper
         .file_name()
         .with_context(|| format!("{} has no file name", wrapper.display()))?;
+    lua::deploy(engine, wrapper_name)?;
     for dest in launcher
         .get_inject_destinations()
         .with_context(|| format!("{engine} could not get inject destinations"))?
@@ -46,11 +52,6 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     };
     let launch_info = launcher.launch(install.distribution, install.region, start_method)?;
 
-    //TODO(IMPORTANT): missing from v2:
-    //         proton_args: text(&profile, game, ProfileKey::ProtonArgs),
-    //         proton_version: text(&profile, game, ProfileKey::ProtonVersion),
-    //         proton_custom_path: text(&profile, game, ProfileKey::ProtonCustomPath),
-
     info!(
         "Launching {}: {}",
         engine.name(),
@@ -61,6 +62,10 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         // launch via proton
+        // TODO(IMPORTANT): missing from v2:
+        //         proton_args: text(&profile, game, ProfileKey::ProtonArgs),
+        //         proton_version: text(&profile, game, ProfileKey::ProtonVersion),
+        //         proton_custom_path: text(&profile, game, ProfileKey::ProtonCustomPath),
         todo!();
         Ok(())
     }

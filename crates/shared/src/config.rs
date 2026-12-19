@@ -106,6 +106,7 @@ pub mod key {
 
     pub const GAME_DIRECTORY: &str = "path";
     pub const LUA_ENABLED: &str = "lua.enabled";
+    pub const MODS_LAYOUT: &str = "mods.layout";
     pub const MODULES_ENABLED: &str = "modules.enabled";
     pub const MODULES_FILES: &str = "modules.files";
     pub const ADDONS_INSTALLED: &str = "addons.installed";

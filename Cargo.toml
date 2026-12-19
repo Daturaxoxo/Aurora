@@ -33,6 +33,7 @@ anyhow = "1.0"
 rayon = "1.12"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
+toml = "1.2.3"
 
 retoc = { path = "thirdparty/retoc" }
 repak = { path = "thirdparty/repak/repak", features = ["oodle"] }

@@ -1,4 +1,5 @@
 use crate::handlers::toasts;
+use engine::modules::modules_dir;
 use crate::{MainWindow, ModuleDetail, ModuleImport, ModuleRow, ModuleWarning, Modules, Strings, ToastKind, ToastStyle};
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -180,10 +181,6 @@ pub fn refresh(main_window: &MainWindow) {
     main_window.global::<Modules>().set_renaming(-1);
     show(main_window);
     inspect_all(main_window, game);
-}
-
-pub fn modules_dir(game: &str) -> PathBuf {
-    File::game(game).path().with_file_name("modules")
 }
 
 // [PRIVATE]

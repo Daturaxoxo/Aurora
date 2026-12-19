@@ -13,6 +13,12 @@ impl Sp {
     }
 }
 
+impl Default for Sp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Engine for Sp {
     fn id(&self) -> &'static str {
         "sp"
@@ -30,11 +36,11 @@ impl Engine for Sp {
         let file = config::File::Game(self.id().to_string());
         let config_dir: Option<PathBuf> = config::get(&file, config::key::GAME_DIRECTORY);
         if config_dir.is_some() {
-            return config_dir;
+            config_dir
         } else {
             if let Ok(root) = pathfind::find_game_root(self) {
-                if root.is_some() {
-                    return Some(root.unwrap().root);
+                if let Some(r) = root {
+                    return Some(r.root);
                 }
                 error!("Could not find game root");
                 return None;
