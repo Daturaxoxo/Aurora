@@ -29,6 +29,7 @@ export global SettingsSearch {
         { id: "settings-window-resizing", title: Strings.settings-window-resizing, description: Strings.settings-window-resizing-hint, tab: 0, section: Strings.settings-window, keywords: "resize" },
         { id: "settings-save-window-size", title: Strings.settings-save-window-size, description: Strings.settings-save-window-size-hint, tab: 0, section: Strings.settings-window, keywords: "remember dimensions" },
         { id: "settings-reset-window-size", title: Strings.settings-reset-window-size, description: Strings.settings-reset-window-size-hint, tab: 0, section: Strings.settings-window, keywords: "centre center default" },
+        { id: "settings-software-rendering", title: Strings.settings-software-rendering, description: Strings.settings-software-rendering-hint, tab: 0, section: Strings.settings-window, keywords: "gpu cpu renderer graphics black screen" },
         { id: "settings-tray", title: Strings.settings-tray, description: Strings.settings-tray-hint, tab: 0, section: Strings.settings-behaviour, keywords: "minimise minimize background hide" },
         { id: "settings-exit-after-game", title: Strings.settings-exit-after-game, description: Strings.settings-exit-after-game-hint, tab: 0, section: Strings.settings-behaviour, keywords: "quit close" },
         { id: "settings-confirm-close", title: Strings.settings-confirm-close, description: Strings.settings-confirm-close-hint, tab: 0, section: Strings.settings-behaviour, keywords: "prompt ask" },
@@ -604,6 +605,13 @@ export component SettingsPage inherits Rectangle {
                             text: Strings.settings-reset;
                             clicked => { AppWindow.reset-size(); }
                         }
+                    }
+                    ToggleRow {
+                        search-id: "settings-software-rendering";
+                        title: Strings.settings-software-rendering;
+                        description: Strings.settings-software-rendering-hint;
+                        value <=> Preferences.software-rendering;
+                        default-value: false;
                     }
                 }
 

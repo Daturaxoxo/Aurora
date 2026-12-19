@@ -3,6 +3,7 @@ language = "en"
 always_on_top = false
 window_resizing = true
 save_window_size = true
+software_rendering = false
 tray_on_close = true
 exit_after_game = false
 confirm_close_playing = true

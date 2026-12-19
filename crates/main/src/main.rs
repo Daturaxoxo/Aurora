@@ -7,6 +7,7 @@ use handlers::{
 };
 use library::effects;
 use log::*;
+use shared::config::{File, key};
 use shared::logging::Logger;
 pub use ui::*;
 
@@ -21,6 +22,9 @@ fn main() -> Result<(), slint::PlatformError> {
 
     info!("Aurora build: {}", env!("AURORA_BUILD_ID"));
     shared::migrate::from_v2();
+    if shared::config::get_or(&File::Settings, key::SOFTWARE_RENDERING, false) {
+        use_software_renderer();
+    }
     fonts::register_bundled();
     fonts::register_cjk_fallbacks();
     let main_window = MainWindow::new()?;
@@ -60,4 +64,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let result = main_window.run();
     config::close(&main_window);
     result
+}
+
+fn use_software_renderer() {
+    let selected = slint::BackendSelector::new()
+        .renderer_name("software".into())
+        .select();
+    match selected {
+        Ok(()) => info!("using the software renderer"),
+        Err(e) => warn!("could not select the software renderer: {e}"),
+    }
 }

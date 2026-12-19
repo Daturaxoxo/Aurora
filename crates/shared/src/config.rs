@@ -17,6 +17,7 @@ pub mod key {
     pub const ALWAYS_ON_TOP: &str = "application.always_on_top";
     pub const WINDOW_RESIZING: &str = "application.window_resizing";
     pub const SAVE_WINDOW_SIZE: &str = "application.save_window_size";
+    pub const SOFTWARE_RENDERING: &str = "application.software_rendering";
     pub const TRAY_ON_CLOSE: &str = "application.tray_on_close";
     pub const EXIT_AFTER_GAME: &str = "application.exit_after_game";
     pub const CONFIRM_CLOSE_PLAYING: &str = "application.confirm_close_playing";

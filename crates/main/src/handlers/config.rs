@@ -147,6 +147,7 @@ fn fields() -> Vec<Field> {
             ALWAYS_ON_TOP => always_on_top,
             WINDOW_RESIZING => window_resizing,
             SAVE_WINDOW_SIZE => save_window_size,
+            SOFTWARE_RENDERING => software_rendering,
             TRAY_ON_CLOSE => tray_on_close,
             EXIT_AFTER_GAME => exit_after_game,
             CONFIRM_CLOSE_PLAYING => confirm_close_playing,

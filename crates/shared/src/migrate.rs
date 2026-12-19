@@ -66,6 +66,10 @@ fn migrate(userdata: &Path, root: &Path) -> io::Result<()> {
     }
     config::replace(&File::mods(GAME), mods);
 
+    if v2.get("software_rendering").and_then(Json::as_bool) == Some(true) {
+        config::set(&File::Settings, key::SOFTWARE_RENDERING, true);
+    }
+
     let game = File::game(GAME);
     if let Some(Json::String(path)) = field("game_path")
         && !path.is_empty()
