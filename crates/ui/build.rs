@@ -47,7 +47,12 @@ fn languages() -> Vec<Language> {
                 .and_then(Value::as_str)
                 .unwrap_or_else(|| panic!("{code}.toml needs a name under [{META}]"))
                 .to_string();
-            Some(Language { code, name, path, table })
+            Some(Language {
+                code,
+                name,
+                path,
+                table,
+            })
         })
         .collect();
     languages.sort_by(|a, b| (a.code != "en", &a.code).cmp(&(b.code != "en", &b.code)));
@@ -61,17 +66,37 @@ fn check(languages: &[Language]) {
     let reference = flatten(&english.table);
     for language in languages.iter().filter(|language| language.code != "en") {
         let entries = flatten(&language.table);
-        let missing: Vec<&str> = reference.keys().filter(|key| !entries.contains_key(*key)).map(String::as_str).collect();
-        let unknown: Vec<&str> = entries.keys().filter(|key| !reference.contains_key(*key)).map(String::as_str).collect();
+        let missing: Vec<&str> = reference
+            .keys()
+            .filter(|key| !entries.contains_key(*key))
+            .map(String::as_str)
+            .collect();
+        let unknown: Vec<&str> = entries
+            .keys()
+            .filter(|key| !reference.contains_key(*key))
+            .map(String::as_str)
+            .collect();
         let wrong: Vec<&str> = entries
             .iter()
-            .filter(|(key, value)| reference.get(*key).is_some_and(|expected| kind(value) != kind(expected)))
+            .filter(|(key, value)| {
+                reference
+                    .get(*key)
+                    .is_some_and(|expected| kind(value) != kind(expected))
+            })
             .map(|(key, _)| key.as_str())
             .collect();
 
         report(&language.code, &missing, "missing, these show in English");
-        report(&language.code, &unknown, "not in en.toml, these are ignored");
-        report(&language.code, &wrong, "with the wrong kind of value, these show in English");
+        report(
+            &language.code,
+            &unknown,
+            "not in en.toml, these are ignored",
+        );
+        report(
+            &language.code,
+            &wrong,
+            "with the wrong kind of value, these show in English",
+        );
     }
 }
 
@@ -79,7 +104,10 @@ fn flatten(table: &Table) -> BTreeMap<String, &Value> {
     let mut entries = BTreeMap::new();
     for (section, keys) in table.iter().filter(|(section, _)| *section != META) {
         match keys {
-            Value::Table(keys) => entries.extend(keys.iter().map(|(key, value)| (format!("{section}-{key}"), value))),
+            Value::Table(keys) => entries.extend(
+                keys.iter()
+                    .map(|(key, value)| (format!("{section}-{key}"), value)),
+            ),
             value => {
                 entries.insert(section.clone(), value);
             }
@@ -97,12 +125,20 @@ fn report(code: &str, keys: &[&str], problem: &str) {
     if keys.is_empty() {
         return;
     }
-    let mut list = keys.iter().take(SHOWN).copied().collect::<Vec<_>>().join(", ");
+    let mut list = keys
+        .iter()
+        .take(SHOWN)
+        .copied()
+        .collect::<Vec<_>>()
+        .join(", ");
     if keys.len() > SHOWN {
         write!(list, " (+{} more)", keys.len() - SHOWN).unwrap();
     }
     let plural = if keys.len() == 1 { "key" } else { "keys" };
-    println!("cargo:warning={code}.toml: {} {plural} {problem}: {list}", keys.len());
+    println!(
+        "cargo:warning={code}.toml: {} {plural} {problem}: {list}",
+        keys.len()
+    );
 }
 
 fn generate_strings(languages: &[Language]) {
@@ -113,7 +149,11 @@ fn generate_strings(languages: &[Language]) {
         "export struct Greeting {\n    before: string,\n    after: string,\n    named: bool,\n}\n\nexport global Strings {\n",
     );
     let mut setters = String::new();
-    for (index, (section, keys)) in table.iter().filter(|(section, _)| *section != META).enumerate() {
+    for (index, (section, keys)) in table
+        .iter()
+        .filter(|(section, _)| *section != META)
+        .enumerate()
+    {
         let Value::Table(keys) = keys else {
             panic!("en.toml: `{section}` must be a [section]");
         };
@@ -123,7 +163,11 @@ fn generate_strings(languages: &[Language]) {
         for (key, value) in keys {
             let (kind, literal) = slint_value(value)
                 .unwrap_or_else(|| panic!("en.toml: unsupported value for {section}.{key}"));
-            writeln!(out, "    in-out property <{kind}> {section}-{key}: {literal};").unwrap();
+            writeln!(
+                out,
+                "    in-out property <{kind}> {section}-{key}: {literal};"
+            )
+            .unwrap();
 
             let lookup = match kind {
                 "string" => "text",
@@ -142,7 +186,14 @@ fn generate_strings(languages: &[Language]) {
 
     let mut rust = String::from("pub const LANGUAGES: &[(&str, &str, &str)] = &[\n");
     for language in languages {
-        writeln!(rust, "    ({:?}, {:?}, include_str!({:?})),", language.code, language.name, language.path.display().to_string()).unwrap();
+        writeln!(
+            rust,
+            "    ({:?}, {:?}, include_str!({:?})),",
+            language.code,
+            language.name,
+            language.path.display().to_string()
+        )
+        .unwrap();
     }
     rust.push_str(
         "];\n\npub fn apply_strings<C>(\n    window: &C,\n    text: impl Fn(&str) -> Option<slint::SharedString>,\n    flag: impl Fn(&str) -> Option<bool>,\n    greetings: impl Fn(&str) -> Option<slint::ModelRc<Greeting>>,\n) where\n    C: slint::ComponentHandle,\n    for<'a> Strings<'a>: slint::Global<'a, C>,\n{\n    let strings = window.global::<Strings>();\n",

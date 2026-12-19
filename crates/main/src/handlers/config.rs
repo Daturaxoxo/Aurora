@@ -1,5 +1,8 @@
 use crate::handlers::{colors, shortcuts};
-use crate::{ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Modules, Preferences, Shortcuts, Typography};
+use crate::{
+    ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Modules, Preferences,
+    Shortcuts, Typography,
+};
 use shared::config::{self, File, Value, key};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -57,7 +60,14 @@ pub fn register(main_window: &MainWindow) {
         }
     });
 
-    STATE.with_borrow_mut(|state| *state = Some(State { fields: fields(), baseline: Vec::new(), last: Vec::new(), _timer: timer }));
+    STATE.with_borrow_mut(|state| {
+        *state = Some(State {
+            fields: fields(),
+            baseline: Vec::new(),
+            last: Vec::new(),
+            _timer: timer,
+        })
+    });
     reload(main_window);
 }
 
@@ -69,10 +79,13 @@ pub fn reload(main_window: &MainWindow) {
         for field in &state.fields {
             let file = place(field);
             let fallback = config::default::<Value>(&File::Settings, field.key);
-            if let Some(value) = config::get::<Value>(&file, field.key).or_else(|| fallback.clone()) {
+            if let Some(value) = config::get::<Value>(&file, field.key).or_else(|| fallback.clone())
+            {
                 (field.write)(main_window, value);
             }
-            let baseline = config::default(&file, field.key).or(fallback).or_else(|| (field.read)(main_window));
+            let baseline = config::default(&file, field.key)
+                .or(fallback)
+                .or_else(|| (field.read)(main_window));
             state.baseline.push(baseline);
             state.last.push((field.read)(main_window));
         }
@@ -89,7 +102,9 @@ pub fn save(main_window: &MainWindow) {
             }
             let file = place(field);
             match &current {
-                Some(value) if Some(value) != state.baseline[i].as_ref() => config::set(&file, field.key, value),
+                Some(value) if Some(value) != state.baseline[i].as_ref() => {
+                    config::set(&file, field.key, value)
+                }
                 _ => config::remove(&file, field.key),
             }
             state.last[i] = current;
@@ -231,10 +246,19 @@ fn names(w: &MainWindow, k: &str) -> Option<Vec<SharedString>> {
             Value::Table(actions) => return Some(actions.keys().map(SharedString::from).collect()),
             _ => return None,
         },
-        key::LANGUAGE => return Some(LANGUAGES.iter().map(|(code, _, _)| SharedString::from(*code)).collect()),
+        key::LANGUAGE => {
+            return Some(
+                LANGUAGES
+                    .iter()
+                    .map(|(code, _, _)| SharedString::from(*code))
+                    .collect(),
+            );
+        }
         key::LOADER_PROXY => {
             let providers = config::options(&File::Settings, key::LOADER_PROVIDER, None)?;
-            let provider = usize::try_from(w.global::<Config>().get_loader_provider()).ok().and_then(|index| providers.get(index).cloned());
+            let provider = usize::try_from(w.global::<Config>().get_loader_provider())
+                .ok()
+                .and_then(|index| providers.get(index).cloned());
             config::options(&File::Settings, k, provider.as_deref())?
         }
         _ => config::options(&File::Settings, k, None)?,
@@ -259,24 +283,40 @@ impl Stored for bool {
 impl Stored for i32 {
     fn encode(self, w: &MainWindow, k: &str) -> Option<Value> {
         match names(w, k) {
-            Some(names) => usize::try_from(self).ok().and_then(|index| names.get(index)).map(|name| Value::String(name.to_string())),
+            Some(names) => usize::try_from(self)
+                .ok()
+                .and_then(|index| names.get(index))
+                .map(|name| Value::String(name.to_string())),
             None => Some(Value::Integer(self.into())),
         }
     }
     fn decode(value: Value, w: &MainWindow, k: &str) -> Option<Self> {
         match names(w, k) {
-            Some(names) => names.iter().position(|name| Some(name.as_str()) == value.as_str()).and_then(|index| i32::try_from(index).ok()),
-            None => value.as_integer().and_then(|value| i32::try_from(value).ok()),
+            Some(names) => names
+                .iter()
+                .position(|name| Some(name.as_str()) == value.as_str())
+                .and_then(|index| i32::try_from(index).ok()),
+            None => value
+                .as_integer()
+                .and_then(|value| i32::try_from(value).ok()),
         }
     }
 }
 
 impl Stored for f32 {
     fn encode(self, _: &MainWindow, _: &str) -> Option<Value> {
-        Some(if self.fract() == 0.0 && self.abs() < 1e9 { Value::Integer(self as i64) } else { Value::Float(f64::from(self)) })
+        Some(if self.fract() == 0.0 && self.abs() < 1e9 {
+            Value::Integer(self as i64)
+        } else {
+            Value::Float(f64::from(self))
+        })
     }
     fn decode(value: Value, _: &MainWindow, _: &str) -> Option<Self> {
-        value.as_float().or_else(|| value.as_integer().map(|value| value as f64)).map(|value| value as f32).filter(|value| value.is_finite())
+        value
+            .as_float()
+            .or_else(|| value.as_integer().map(|value| value as f64))
+            .map(|value| value as f32)
+            .filter(|value| value.is_finite())
     }
 }
 
@@ -300,7 +340,14 @@ impl Stored for Color {
 
 impl Stored for HomeLayout {
     fn encode(self, _: &MainWindow, _: &str) -> Option<Value> {
-        Some(Value::String(if self == HomeLayout::Compact { "compact" } else { "spacious" }.into()))
+        Some(Value::String(
+            if self == HomeLayout::Compact {
+                "compact"
+            } else {
+                "spacious"
+            }
+            .into(),
+        ))
     }
     fn decode(value: Value, _: &MainWindow, _: &str) -> Option<Self> {
         match value.as_str()? {
@@ -313,9 +360,18 @@ impl Stored for HomeLayout {
 
 impl<T: Stored + Clone + 'static> Stored for ModelRc<T> {
     fn encode(self, w: &MainWindow, k: &str) -> Option<Value> {
-        let items = self.iter().map(|item| item.encode(w, k)).collect::<Option<Vec<_>>>()?;
+        let items = self
+            .iter()
+            .map(|item| item.encode(w, k))
+            .collect::<Option<Vec<_>>>()?;
         match names(w, k) {
-            Some(slots) => Some(Value::Table(slots.iter().map(|slot| slot.to_string()).zip(items).collect())),
+            Some(slots) => Some(Value::Table(
+                slots
+                    .iter()
+                    .map(|slot| slot.to_string())
+                    .zip(items)
+                    .collect(),
+            )),
             None => Some(Value::Array(items)),
         }
     }
@@ -323,10 +379,17 @@ impl<T: Stored + Clone + 'static> Stored for ModelRc<T> {
         let items = match (value, names(w, k)) {
             (Value::Table(mut table), Some(slots)) => slots
                 .iter()
-                .map(|slot| table.remove(slot.as_str()).or_else(|| config::default(&File::Settings, &format!("{k}.{slot}"))))
+                .map(|slot| {
+                    table
+                        .remove(slot.as_str())
+                        .or_else(|| config::default(&File::Settings, &format!("{k}.{slot}")))
+                })
                 .map(|item| item.and_then(|item| T::decode(item, w, k)))
                 .collect::<Option<Vec<_>>>()?,
-            (Value::Array(items), None) => items.into_iter().map(|item| T::decode(item, w, k)).collect::<Option<Vec<_>>>()?,
+            (Value::Array(items), None) => items
+                .into_iter()
+                .map(|item| T::decode(item, w, k))
+                .collect::<Option<Vec<_>>>()?,
             _ => return None,
         };
         Some(ModelRc::new(VecModel::from(items)))

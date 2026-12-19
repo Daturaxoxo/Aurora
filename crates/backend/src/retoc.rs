@@ -379,7 +379,7 @@ pub fn open_layer(dir: &Path, aes_key: Option<&str>) -> Result<SharedStore> {
             AesKey::from_str(key).context("invalid AES key")?,
         );
     }
-    
+
     iostore::open(dir, Arc::new(config))
         .map(Arc::from)
         .with_context(|| format!("failed to open IoStore containers in {}", dir.display()))
@@ -395,7 +395,7 @@ pub fn package_path(store: &dyn IoStoreTrait, package_id: u64) -> Option<String>
     if !store.has_chunk_id(chunk) {
         return None;
     }
-    
+
     mount_path_to_game_path(&store.chunk_path(chunk)?)
 }
 

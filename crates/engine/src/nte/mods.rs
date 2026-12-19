@@ -18,7 +18,11 @@ impl ModManager for Nte {
     }
 
     fn layout_backup(&self) -> Option<PathBuf> {
-        Some(self.client_dir()?.join(super::PAKS_PATH).join("AuroraLayout.toml"))
+        Some(
+            self.client_dir()?
+                .join(super::PAKS_PATH)
+                .join("AuroraLayout.toml"),
+        )
     }
 
     fn naming(&self) -> ModNaming {

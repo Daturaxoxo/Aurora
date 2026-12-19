@@ -144,8 +144,9 @@ impl Vfs {
             .find(|t| t.name.eq_ignore_ascii_case(BASE_COLOR_PARAM))
             .and_then(|t| t.texture.clone());
         let texture = texture_path.and_then(|path| {
-            *by_path.entry(path.clone()).or_insert_with(|| {
-                match self.load_preview_texture(&path) {
+            *by_path
+                .entry(path.clone())
+                .or_insert_with(|| match self.load_preview_texture(&path) {
                     Ok(t) => {
                         textures.push(t);
                         Some(textures.len() - 1)
@@ -154,8 +155,7 @@ impl Vfs {
                         warn!("preview: {e:#}");
                         None
                     }
-                }
-            })
+                })
         });
         SlotLook {
             texture,
@@ -170,12 +170,17 @@ impl Vfs {
             .iter()
             .position(|m| m.width.max(m.height) <= MAX_TEXTURE_SIZE)
             .unwrap_or(tex.mips.len().saturating_sub(1));
-        let m = tex.mips.get(mip).with_context(|| format!("{path}: no mips"))?;
+        let m = tex
+            .mips
+            .get(mip)
+            .with_context(|| format!("{path}: no mips"))?;
         Ok(PreviewTexture {
             width: m.width,
             height: m.height,
             srgb: tex.srgb,
-            rgba: tex.decode_rgba8(mip).with_context(|| format!("{path}: decode"))?,
+            rgba: tex
+                .decode_rgba8(mip)
+                .with_context(|| format!("{path}: decode"))?,
         })
     }
 }

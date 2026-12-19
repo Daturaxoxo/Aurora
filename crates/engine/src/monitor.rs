@@ -43,13 +43,19 @@ pub fn start(listener: impl Fn(&'static str, GameStatus) + Send + 'static) {
     *slot = Some(Box::new(listener));
     drop(slot);
 
-    if let Err(e) = thread::Builder::new().name("game-monitor".into()).spawn(watch) {
+    if let Err(e) = thread::Builder::new()
+        .name("game-monitor".into())
+        .spawn(watch)
+    {
         error!("Failed to start the game monitor: {e}");
     }
 }
 
 pub fn status(engine: &dyn Engine) -> GameStatus {
-    tracked().get(engine.id()).map(|t| t.status).unwrap_or_default()
+    tracked()
+        .get(engine.id())
+        .map(|t| t.status)
+        .unwrap_or_default()
 }
 
 pub fn stop(engine: &dyn Engine) -> Result<()> {
@@ -206,7 +212,11 @@ fn update(id: &'static str, change: impl FnOnce(&mut Tracked) -> Option<GameStat
         return false;
     };
     debug!("{id} is now {status:?}");
-    if let Some(listener) = LISTENER.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+    if let Some(listener) = LISTENER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+    {
         listener(id, status);
     }
     true

@@ -14,12 +14,21 @@ fn name_hash(name: &str) -> u64 {
     if lower.is_ascii() {
         cityhasher::hash(lower.as_bytes())
     } else {
-        cityhasher::hash(lower.encode_utf16().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>())
+        cityhasher::hash(
+            lower
+                .encode_utf16()
+                .flat_map(|s| s.to_le_bytes())
+                .collect::<Vec<u8>>(),
+        )
     }
 }
 
 fn name_header(name: &str) -> [u8; 2] {
-    let len = if name.is_ascii() { name.len() as i16 } else { name.encode_utf16().count() as i16 + i16::MIN };
+    let len = if name.is_ascii() {
+        name.len() as i16
+    } else {
+        name.encode_utf16().count() as i16 + i16::MIN
+    };
     len.to_be_bytes()
 }
 
@@ -67,7 +76,11 @@ pub fn read_name_batch<S: Read>(s: &mut S) -> Result<Vec<String>> {
 
 pub fn write_name_batch<S: Write, T: AsRef<str>>(s: &mut S, names: &[T]) -> Result<()> {
     fn name_byte_size(name: &str) -> u32 {
-        if name.is_ascii() { name.len() as u32 } else { name.encode_utf16().count() as u32 * 2 }
+        if name.is_ascii() {
+            name.len() as u32
+        } else {
+            name.encode_utf16().count() as u32 * 2
+        }
     }
 
     s.ser(&(names.len() as u32))?;
@@ -75,7 +88,12 @@ pub fn write_name_batch<S: Write, T: AsRef<str>>(s: &mut S, names: &[T]) -> Resu
         return Ok(());
     }
 
-    s.ser(&names.iter().map(|s| name_byte_size(s.as_ref())).sum::<u32>())?;
+    s.ser(
+        &names
+            .iter()
+            .map(|s| name_byte_size(s.as_ref()))
+            .sum::<u32>(),
+    )?;
     s.ser(&FNAME_HASH_ALGORITHM_ID)?;
 
     for name in names {
@@ -157,19 +175,37 @@ impl FNameMap {
 
 impl FNameMap {
     pub fn create(kind: EMappedNameType) -> Self {
-        Self { kind, names: Vec::new(), name_lookup: HashMap::new() }
+        Self {
+            kind,
+            names: Vec::new(),
+            name_lookup: HashMap::new(),
+        }
     }
     pub fn create_from_names(kind: EMappedNameType, names: Vec<String>) -> Self {
         let mut name_lookup: HashMap<String, usize> = HashMap::with_capacity(names.len());
         for (name_index, name) in names.iter().cloned().enumerate() {
             name_lookup.insert(name, name_index);
         }
-        Self { kind, names, name_lookup }
+        Self {
+            kind,
+            names,
+            name_lookup,
+        }
     }
     pub fn get(&self, name: FMappedName) -> Cow<'_, str> {
-        assert_eq!(name.kind(), self.kind, "Attempt to map name of the different kind in this name map Name Kind is {}, but name map kind is {}", name.kind(), self.kind);
+        assert_eq!(
+            name.kind(),
+            self.kind,
+            "Attempt to map name of the different kind in this name map Name Kind is {}, but name map kind is {}",
+            name.kind(),
+            self.kind
+        );
         let n = &self.names[name.index() as usize];
-        if name.number != 0 { format!("{n}_{}", name.number - 1).into() } else { n.into() }
+        if name.number != 0 {
+            format!("{n}_{}", name.number - 1).into()
+        } else {
+            n.into()
+        }
     }
 
     pub fn store(&mut self, name: &str) -> FMappedName {
@@ -182,7 +218,8 @@ impl FNameMap {
 
         // Create a new name and add it to the names list and to the name lookup
         let new_name_index = self.names.len();
-        self.name_lookup.insert(name_without_number.to_string(), new_name_index);
+        self.name_lookup
+            .insert(name_without_number.to_string(), new_name_index);
         self.names.push(name_without_number.to_string());
         FMappedName::create(new_name_index as u32, self.kind, name_number as u32)
     }
@@ -213,7 +250,10 @@ impl FMappedName {
     pub fn create(index: u32, kind: EMappedNameType, number: u32) -> Self {
         let shifted_type: u32 = (kind as u32) << Self::TYPE_SHIFT;
         let index_and_type: u32 = (index & Self::INDEX_MASK) | (shifted_type & Self::TYPE_MASK);
-        FMappedName { index_and_type, number }
+        FMappedName {
+            index_and_type,
+            number,
+        }
     }
     pub fn index(self) -> u32 {
         self.index_and_type & Self::INDEX_MASK
@@ -225,7 +265,10 @@ impl FMappedName {
 }
 impl Readable for FMappedName {
     fn de<S: Read>(s: &mut S) -> Result<Self> {
-        let name = Self { index_and_type: s.de()?, number: s.de()? };
+        let name = Self {
+            index_and_type: s.de()?,
+            number: s.de()?,
+        };
         let kind = (name.index_and_type & Self::TYPE_MASK) >> Self::TYPE_SHIFT;
         if EMappedNameType::from_repr(kind).is_none() {
             anyhow::bail!("invalid mapped name type {kind}");

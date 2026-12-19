@@ -35,18 +35,32 @@ pub fn from_v2() {
 // [PRIVATE]
 fn migrate(userdata: &Path, root: &Path) -> io::Result<()> {
     let text = fs::read_to_string(userdata.join("config.json"))?;
-    let v2: Map<String, Json> = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(io::Error::other)?;
-    let profile = v2.get("games").and_then(|games| games.get(GAME)).and_then(Json::as_object).cloned().unwrap_or_default();
+    let v2: Map<String, Json> =
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(io::Error::other)?;
+    let profile = v2
+        .get("games")
+        .and_then(|games| games.get(GAME))
+        .and_then(Json::as_object)
+        .cloned()
+        .unwrap_or_default();
     let field = |name: &str| profile.get(name).or_else(|| v2.get(name)).cloned();
 
     let mut mods = config::snapshot(&File::mods(GAME));
     for (source, slot) in [("mod_display_names", "name"), ("mod_notes", "note")] {
-        let Some(Json::Object(entries)) = field(source) else { continue };
+        let Some(Json::Object(entries)) = field(source) else {
+            continue;
+        };
         for (path, text) in entries {
-            let (Some(folder), Some(text)) = (folder_name(&path), text.as_str()) else { continue };
-            let entry = mods.entry(folder).or_insert_with(|| Value::Table(Table::new()));
+            let (Some(folder), Some(text)) = (folder_name(&path), text.as_str()) else {
+                continue;
+            };
+            let entry = mods
+                .entry(folder)
+                .or_insert_with(|| Value::Table(Table::new()));
             if let Value::Table(entry) = entry {
-                entry.entry(slot.to_string()).or_insert_with(|| Value::String(text.to_string()));
+                entry
+                    .entry(slot.to_string())
+                    .or_insert_with(|| Value::String(text.to_string()));
             }
         }
     }
@@ -55,12 +69,19 @@ fn migrate(userdata: &Path, root: &Path) -> io::Result<()> {
     let game = File::game(GAME);
     if let Some(Json::String(path)) = field("game_path")
         && !path.is_empty()
-        && config::get::<String>(&game, key::GAME_DIRECTORY).is_none_or(|current| current.is_empty())
+        && config::get::<String>(&game, key::GAME_DIRECTORY)
+            .is_none_or(|current| current.is_empty())
     {
         config::set(&game, key::GAME_DIRECTORY, path);
     }
-    for (source, target) in [("addon_variants", "addons.variants"), ("screenshot_favorites", "screenshots.favorites")] {
-        let value = field(source).filter(|value| value.as_object().is_some_and(|map| !map.is_empty()) || value.as_array().is_some_and(|list| !list.is_empty()));
+    for (source, target) in [
+        ("addon_variants", "addons.variants"),
+        ("screenshot_favorites", "screenshots.favorites"),
+    ] {
+        let value = field(source).filter(|value| {
+            value.as_object().is_some_and(|map| !map.is_empty())
+                || value.as_array().is_some_and(|list| !list.is_empty())
+        });
         match value.map(Value::try_from) {
             Some(Ok(value)) => config::set(&game, target, value),
             Some(Err(e)) => warn!("skipped the V2 {source}, it could not be converted: {e}"),
@@ -71,7 +92,10 @@ fn migrate(userdata: &Path, root: &Path) -> io::Result<()> {
     copy_folder(&userdata.join("themes"), &root.join("themes"))?;
     copy_folder(&userdata.join("icons"), &root.join("icons"))?;
     let modules = root.join("games").join(GAME).join("modules");
-    for legacy in [userdata.join("ThirdParty").join("Modules"), userdata.join("ThirdParty").join(GAME).join("Modules")] {
+    for legacy in [
+        userdata.join("ThirdParty").join("Modules"),
+        userdata.join("ThirdParty").join(GAME).join("Modules"),
+    ] {
         copy_folder(&legacy, &modules)?;
     }
     config::flush();
@@ -79,7 +103,11 @@ fn migrate(userdata: &Path, root: &Path) -> io::Result<()> {
 }
 
 fn folder_name(path: &str) -> Option<String> {
-    path.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().filter(|name| !name.is_empty()).map(str::to_string)
+    path.trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
 }
 
 fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
@@ -115,7 +143,10 @@ fn copy_verified(source: &Path, folder: &Path, name: &str) -> io::Result<()> {
     fs::write(&target, &bytes)?;
     if fs::read(&target)? != bytes {
         let _ = fs::remove_file(&target);
-        return Err(io::Error::other(format!("the copy of {} does not match", source.display())));
+        return Err(io::Error::other(format!(
+            "the copy of {} does not match",
+            source.display()
+        )));
     }
     info!("moved {} to {}", source.display(), target.display());
     Ok(())
@@ -140,10 +171,17 @@ fn remove_leftovers(root: &Path) {
             debug!("debug build, will not delete V2 file {}", path.display());
             continue;
         }
-        let removed = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
+        let removed = if path.is_dir() {
+            fs::remove_dir_all(&path)
+        } else {
+            fs::remove_file(&path)
+        };
         match removed {
             Ok(()) => info!("removed Aurora V2 leftover {}", path.display()),
-            Err(e) => warn!("couldn't delete V2 file {}, will try again next launch: {e}", path.display()),
+            Err(e) => warn!(
+                "couldn't delete V2 file {}, will try again next launch: {e}",
+                path.display()
+            ),
         }
     }
 }

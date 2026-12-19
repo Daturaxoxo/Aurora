@@ -47,10 +47,11 @@ impl FIoContainerHeader {
     ) -> Result<Self> {
         let signature: u32 = s.de()?;
         let version: EIoContainerHeaderVersion;
-        
+
         // if first 4 bytes are not MAGIC then header version must be Initial or earlier
         // if version override >= Initial, then first 4 bytes must be MAGIC, and version must be known
-        let container_id = if version_override.is_some_and(|v| v <= EIoContainerHeaderVersion::Initial)
+        let container_id = if version_override
+            .is_some_and(|v| v <= EIoContainerHeaderVersion::Initial)
             || signature != Self::MAGIC
         {
             version = version_override.unwrap_or(EIoContainerHeaderVersion::Initial);
@@ -511,14 +512,18 @@ impl RawStoreEntries {
         };
         let num = entry.imported_packages.array_num as usize;
         if num != 0 {
-            let at = offset + member_offset + entry.imported_packages.offset_to_data_from_this as usize;
+            let at =
+                offset + member_offset + entry.imported_packages.offset_to_data_from_this as usize;
             cur.seek(SeekFrom::Start(at as u64))?;
             new.imported_packages = cur.de_ctx(num)?;
         }
         if self.version > EIoContainerHeaderVersion::Initial {
             let num = entry.shader_map_hashes.array_num as usize;
             if num != 0 {
-                let at = offset + member_offset + entry.shader_map_hashes.offset_to_data_from_this as usize + 8;
+                let at = offset
+                    + member_offset
+                    + entry.shader_map_hashes.offset_to_data_from_this as usize
+                    + 8;
                 cur.seek(SeekFrom::Start(at as u64))?;
                 new.shader_map_hashes = cur.de_ctx(num)?;
             }
@@ -544,12 +549,17 @@ impl PartialEq for StoreEntries {
     }
 }
 impl Serialize for StoreEntries {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
         self.all().serialize(serializer)
     }
 }
 impl<'de> Deserialize<'de> for StoreEntries {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
         Ok(Self {
             decoded: BTreeMap::deserialize(deserializer)?,
             raw: None,

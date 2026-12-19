@@ -265,7 +265,9 @@ where
 
 pub fn read_string_data<S: Read>(len: i32, stream: &mut S) -> Result<String> {
     if len < 0 {
-        let chars = read_array(len.unsigned_abs() as usize, stream, |r| Ok(r.read_u16::<LE>()?))?;
+        let chars = read_array(len.unsigned_abs() as usize, stream, |r| {
+            Ok(r.read_u16::<LE>()?)
+        })?;
         let length = chars.iter().position(|&c| c == 0).unwrap_or(chars.len());
         Ok(String::from_utf16(&chars[..length])?)
     } else {

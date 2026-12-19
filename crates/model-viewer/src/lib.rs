@@ -15,11 +15,11 @@ mod usmap;
 mod version;
 mod vfs;
 
+pub use material::{MaterialData, ScalarParam, TextureParam, VectorParam};
 pub use mesh::{
     Aabb, Bone, LodData, MAX_INFLUENCES, MaterialSlot, MeshData, Morph, MorphDelta, Section,
     Skeleton, SkinData, Transform,
 };
-pub use material::{MaterialData, ScalarParam, TextureParam, VectorParam};
 pub use texture::{Mip, TexFormat, TextureData};
 
 pub use gl_preview::{GlPreview, OrbitCamera};

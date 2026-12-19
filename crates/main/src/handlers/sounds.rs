@@ -15,7 +15,9 @@ const KEY: &[u8] = include_bytes!("../../../frontend/assets/sounds/key.wav");
 
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) {
-    main_window.global::<Sounds>().on_play(player_for(main_window.as_weak()));
+    main_window
+        .global::<Sounds>()
+        .on_play(player_for(main_window.as_weak()));
 }
 
 pub fn player_for(weak: Weak<MainWindow>) -> impl Fn() + 'static {
@@ -50,23 +52,25 @@ fn player() -> &'static Sender<(&'static [u8], f32)> {
     static PLAYER: OnceLock<Sender<(&'static [u8], f32)>> = OnceLock::new();
     PLAYER.get_or_init(|| {
         let (sender, receiver) = mpsc::channel::<(&'static [u8], f32)>();
-        let spawned = std::thread::Builder::new().name("sounds".into()).spawn(move || {
-            let mut sink = match DeviceSinkBuilder::open_default_sink() {
-                Ok(sink) => sink,
-                Err(e) => {
-                    warn!("button sounds are off, no audio device: {e}");
-                    while receiver.recv().is_ok() {}
-                    return;
+        let spawned = std::thread::Builder::new()
+            .name("sounds".into())
+            .spawn(move || {
+                let mut sink = match DeviceSinkBuilder::open_default_sink() {
+                    Ok(sink) => sink,
+                    Err(e) => {
+                        warn!("button sounds are off, no audio device: {e}");
+                        while receiver.recv().is_ok() {}
+                        return;
+                    }
+                };
+                sink.log_on_drop(false);
+                while let Ok((sound, volume)) = receiver.recv() {
+                    match Decoder::new(Cursor::new(sound)) {
+                        Ok(source) => sink.mixer().add(source.amplify(volume)),
+                        Err(e) => warn!("could not play button sound: {e}"),
+                    }
                 }
-            };
-            sink.log_on_drop(false);
-            while let Ok((sound, volume)) = receiver.recv() {
-                match Decoder::new(Cursor::new(sound)) {
-                    Ok(source) => sink.mixer().add(source.amplify(volume)),
-                    Err(e) => warn!("could not play button sound: {e}"),
-                }
-            }
-        });
+            });
         if let Err(e) = spawned {
             warn!("could not start the sound thread: {e}");
         }

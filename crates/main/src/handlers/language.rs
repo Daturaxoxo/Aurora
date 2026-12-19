@@ -1,4 +1,7 @@
-use crate::{Greeting, LANGUAGES, Languages, MainWindow, MenuOption, Preferences, Session, Strings, apply_strings};
+use crate::{
+    Greeting, LANGUAGES, Languages, MainWindow, MenuOption, Preferences, Session, Strings,
+    apply_strings,
+};
 use log::*;
 use shared::config::{Table, Value};
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -16,7 +19,10 @@ struct Loaded {
 
 impl Loaded {
     fn find<T>(&self, key: &str, convert: impl Fn(&Value) -> Option<T>) -> Option<T> {
-        self.chosen.get(key).and_then(&convert).or_else(|| self.english.get(key).and_then(&convert))
+        self.chosen
+            .get(key)
+            .and_then(&convert)
+            .or_else(|| self.english.get(key).and_then(&convert))
     }
 }
 
@@ -26,8 +32,16 @@ thread_local! {
 
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) -> Timer {
-    let options: Vec<MenuOption> = LANGUAGES.iter().map(|(_, name, _)| MenuOption { text: (*name).into(), ..Default::default() }).collect();
-    main_window.global::<Languages>().set_options(ModelRc::new(VecModel::from(options)));
+    let options: Vec<MenuOption> = LANGUAGES
+        .iter()
+        .map(|(_, name, _)| MenuOption {
+            text: (*name).into(),
+            ..Default::default()
+        })
+        .collect();
+    main_window
+        .global::<Languages>()
+        .set_options(ModelRc::new(VecModel::from(options)));
     switch(main_window);
 
     let weak = main_window.as_weak();
@@ -65,14 +79,21 @@ pub fn loaded() -> i32 {
 // [PRIVATE]
 fn switch(main_window: &MainWindow) {
     let index = main_window.global::<Preferences>().get_language();
-    let code = usize::try_from(index).ok().and_then(|index| LANGUAGES.get(index)).map_or(FALLBACK, |(code, _, _)| code);
+    let code = usize::try_from(index)
+        .ok()
+        .and_then(|index| LANGUAGES.get(index))
+        .map_or(FALLBACK, |(code, _, _)| code);
     let chosen = parse(code).unwrap_or_else(|| {
         warn!("Language \"{code}\" isn't bundled, using English");
         HashMap::new()
     });
     let english = parse(FALLBACK).unwrap_or_default();
 
-    LOADED.set(Some(Loaded { index, chosen, english }));
+    LOADED.set(Some(Loaded {
+        index,
+        chosen,
+        english,
+    }));
     apply(main_window);
     main_window.global::<Session>().invoke_pick_greeting();
     info!("Language set to {code}");
@@ -80,7 +101,10 @@ fn switch(main_window: &MainWindow) {
 
 fn parse(code: &str) -> Option<HashMap<String, Value>> {
     let (_, _, source) = LANGUAGES.iter().find(|(name, _, _)| *name == code)?;
-    let table: Table = source.parse().inspect_err(|e| error!("Failed to read the {code} language file: {e}")).ok()?;
+    let table: Table = source
+        .parse()
+        .inspect_err(|e| error!("Failed to read the {code} language file: {e}"))
+        .ok()?;
     Some(
         table
             .into_iter()
@@ -88,7 +112,10 @@ fn parse(code: &str) -> Option<HashMap<String, Value>> {
                 Value::Table(keys) => Some((section, keys)),
                 _ => None,
             })
-            .flat_map(|(section, keys)| keys.into_iter().map(move |(key, value)| (format!("{section}-{key}"), value)))
+            .flat_map(|(section, keys)| {
+                keys.into_iter()
+                    .map(move |(key, value)| (format!("{section}-{key}"), value))
+            })
             .collect(),
     )
 }

@@ -965,16 +965,17 @@ impl FZenPackageHeader {
 
         // This is enough information to determine the package file version for unversioned zen packages
         let is_unversioned: bool = optional_versioning_info.is_none();
-        let versioning_info: FZenPackageVersioningInfo = if let Some(info) = optional_versioning_info {
-            info
-        } else {
-            heuristic_zen_package_version(
-                optional_package_version,
-                container_version,
-                header_version,
-                has_bulk_data,
-            )?
-        };
+        let versioning_info: FZenPackageVersioningInfo =
+            if let Some(info) = optional_versioning_info {
+                info
+            } else {
+                heuristic_zen_package_version(
+                    optional_package_version,
+                    container_version,
+                    header_version,
+                    has_bulk_data,
+                )?
+            };
 
         let bulk_data: Vec<FBulkDataMapEntry> = if has_bulk_data {
             // In 5.4+, there is padding before the bulk data map size

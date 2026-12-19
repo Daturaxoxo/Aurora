@@ -25,7 +25,13 @@ pub fn register(main_window: &MainWindow) {
     let items = Rc::new(VecModel::<ToastItem>::default());
     let toast = main_window.global::<Toast>();
     toast.set_items(ModelRc::from(items.clone()));
-    STATE.with_borrow_mut(|state| *state = Some(State { items, next: 1, actions: HashMap::new() }));
+    STATE.with_borrow_mut(|state| {
+        *state = Some(State {
+            items,
+            next: 1,
+            actions: HashMap::new(),
+        })
+    });
 
     let weak = main_window.as_weak();
     toast.on_show(move |owner, kind, style, title, message, action| {
@@ -75,8 +81,23 @@ pub fn register(main_window: &MainWindow) {
     });
 }
 
-pub fn show(main_window: &MainWindow, kind: ToastKind, style: ToastStyle, title: &str, message: &str) -> i32 {
-    push(main_window, 0, kind, style, title.into(), message.into(), SharedString::new(), None)
+pub fn show(
+    main_window: &MainWindow,
+    kind: ToastKind,
+    style: ToastStyle,
+    title: &str,
+    message: &str,
+) -> i32 {
+    push(
+        main_window,
+        0,
+        kind,
+        style,
+        title.into(),
+        message.into(),
+        SharedString::new(),
+        None,
+    )
 }
 
 pub fn show_action(
@@ -88,7 +109,16 @@ pub fn show_action(
     action: &str,
     run: impl Fn(&MainWindow) + 'static,
 ) -> i32 {
-    push(main_window, 0, kind, style, title.into(), message.into(), action.into(), Some(Box::new(run)))
+    push(
+        main_window,
+        0,
+        kind,
+        style,
+        title.into(),
+        message.into(),
+        action.into(),
+        Some(Box::new(run)),
+    )
 }
 
 // [PRIVATE]
@@ -110,9 +140,29 @@ fn push(
         if let Some(run) = run {
             state.actions.insert(id, run);
         }
-        state.items.insert(0, ToastItem { id, owner, kind, style, title, message, action, ..Default::default() });
-        let live: Vec<i32> = state.items.iter().filter(|item| !item.leaving).map(|item| item.id).collect();
-        Some((id, live.get(LIMIT..).map(<[i32]>::to_vec).unwrap_or_default()))
+        state.items.insert(
+            0,
+            ToastItem {
+                id,
+                owner,
+                kind,
+                style,
+                title,
+                message,
+                action,
+                ..Default::default()
+            },
+        );
+        let live: Vec<i32> = state
+            .items
+            .iter()
+            .filter(|item| !item.leaving)
+            .map(|item| item.id)
+            .collect();
+        Some((
+            id,
+            live.get(LIMIT..).map(<[i32]>::to_vec).unwrap_or_default(),
+        ))
     });
     let Some((id, extra)) = id else { return 0 };
     for old in extra {
@@ -133,8 +183,12 @@ fn leave(main_window: &MainWindow, id: i32) {
 fn update(id: i32, change: impl FnOnce(&mut ToastItem)) {
     STATE.with_borrow(|state| {
         let Some(state) = state else { return };
-        let Some(index) = state.items.iter().position(|item| item.id == id) else { return };
-        let Some(mut item) = state.items.row_data(index) else { return };
+        let Some(index) = state.items.iter().position(|item| item.id == id) else {
+            return;
+        };
+        let Some(mut item) = state.items.row_data(index) else {
+            return;
+        };
         change(&mut item);
         state.items.set_row_data(index, item);
     });
@@ -147,7 +201,9 @@ fn arrange(main_window: &MainWindow) {
         let mut depth = 0;
         let mut offset = 0.0;
         for index in 0..state.items.row_count() {
-            let Some(mut item) = state.items.row_data(index) else { continue };
+            let Some(mut item) = state.items.row_data(index) else {
+                continue;
+            };
             if item.leaving {
                 continue;
             }

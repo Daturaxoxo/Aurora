@@ -1,12 +1,22 @@
 use crate::EIoStoreTocVersion;
 use crate::container_header::EIoContainerHeaderVersion;
-use crate::legacy_asset::{EPackageFlags, FLegacyPackageFileSummary, FLegacyPackageVersioningInfo, FObjectExport, FObjectImport};
-use crate::zen::{EUnrealEngineObjectUE4Version, EUnrealEngineObjectUE5Version, EZenPackageVersion, FPackageFileVersion, FZenPackageSummary, FZenPackageVersioningInfo};
+use crate::legacy_asset::{
+    EPackageFlags, FLegacyPackageFileSummary, FLegacyPackageVersioningInfo, FObjectExport,
+    FObjectImport,
+};
+use crate::zen::{
+    EUnrealEngineObjectUE4Version, EUnrealEngineObjectUE5Version, EZenPackageVersion,
+    FPackageFileVersion, FZenPackageSummary, FZenPackageVersioningInfo,
+};
 use anyhow::{anyhow, bail};
 use std::io::{Cursor, Read, Seek, SeekFrom};
 
 // Returns true if given zen package should deserialize bulk data
-pub(crate) fn heuristic_zen_has_bulk_data(summary: &FZenPackageSummary, container_header_version: EIoContainerHeaderVersion, current_reader_pos: i32) -> bool {
+pub(crate) fn heuristic_zen_has_bulk_data(
+    summary: &FZenPackageSummary,
+    container_header_version: EIoContainerHeaderVersion,
+    current_reader_pos: i32,
+) -> bool {
     // Otherwise, we can check if we have bulk data by the following intrinsics
     // Bulk data is always present if container header version is EIoContainerHeaderVersion::NoExportInfo or above (UE 5.3+)
     // Bulk data is never present if container header version is below EIoContainerHeaderVersion::OptionalSegmentPackages (UE 5.1)
@@ -23,12 +33,19 @@ pub(crate) fn heuristic_zen_has_bulk_data(summary: &FZenPackageSummary, containe
 }
 
 // Derives zen package file version from package file version and container header version
-pub(crate) fn heuristic_zen_version_from_package_file_version(package_file_version: FPackageFileVersion, container_header_version: EIoContainerHeaderVersion) -> EZenPackageVersion {
+pub(crate) fn heuristic_zen_version_from_package_file_version(
+    package_file_version: FPackageFileVersion,
+    container_header_version: EIoContainerHeaderVersion,
+) -> EZenPackageVersion {
     // UE 4.27, 5.0 and 5.1: initial
-    if package_file_version.file_version_ue5 <= EUnrealEngineObjectUE5Version::AddSoftObjectPathList as i32 {
+    if package_file_version.file_version_ue5
+        <= EUnrealEngineObjectUE5Version::AddSoftObjectPathList as i32
+    {
         EZenPackageVersion::Initial
     // Can be either 5.2 or 5.3, cannot tell apart from just package file version. Need to look at container header as well
-    } else if package_file_version.file_version_ue5 <= EUnrealEngineObjectUE5Version::DataResources as i32 {
+    } else if package_file_version.file_version_ue5
+        <= EUnrealEngineObjectUE5Version::DataResources as i32
+    {
         // UE 5.2: data resource table
         if container_header_version < EIoContainerHeaderVersion::NoExportInfo {
             EZenPackageVersion::DataResourceTable
@@ -43,7 +60,12 @@ pub(crate) fn heuristic_zen_version_from_package_file_version(package_file_versi
 }
 
 // Establishes a zen package version from the provided package version hint and information from the container
-pub(crate) fn heuristic_zen_package_version(optional_package_version: Option<FPackageFileVersion>, container_version: EIoStoreTocVersion, container_header_version: EIoContainerHeaderVersion, has_bulk_data: bool) -> anyhow::Result<FZenPackageVersioningInfo> {
+pub(crate) fn heuristic_zen_package_version(
+    optional_package_version: Option<FPackageFileVersion>,
+    container_version: EIoStoreTocVersion,
+    container_header_version: EIoContainerHeaderVersion,
+    has_bulk_data: bool,
+) -> anyhow::Result<FZenPackageVersioningInfo> {
     // Establish a package file version from the hint or from the provided metadata
     let package_file_version: FPackageFileVersion = optional_package_version
         .or_else(|| {
@@ -83,7 +105,10 @@ pub(crate) fn heuristic_zen_package_version(optional_package_version: Option<FPa
         .ok_or_else(|| anyhow!("Failed to derive the UE package version from container version and header version. Please provide the engine version manually"))?;
 
     // Derive zen package version from engine version
-    let zen_version: EZenPackageVersion = heuristic_zen_version_from_package_file_version(package_file_version, container_header_version);
+    let zen_version: EZenPackageVersion = heuristic_zen_version_from_package_file_version(
+        package_file_version,
+        container_header_version,
+    );
 
     // Assume 0 for licensee version and no custom versions, they are not relevant for the package header serialization
     Ok(FZenPackageVersioningInfo {
@@ -95,11 +120,15 @@ pub(crate) fn heuristic_zen_package_version(optional_package_version: Option<FPa
 }
 
 // Attempts to derive a package file version suitable for reading the provided package
-pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &mut S, package_version_fallback: Option<FPackageFileVersion>) -> anyhow::Result<FPackageFileVersion> {
+pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(
+    s: &mut S,
+    package_version_fallback: Option<FPackageFileVersion>,
+) -> anyhow::Result<FPackageFileVersion> {
     let stream_start_position = s.stream_position()?;
 
     // Read the members that are independent on the package version
-    let (versioning_info, names, _, package_flags) = FLegacyPackageFileSummary::deserialize_summary_minimal_version_independent(s)?;
+    let (versioning_info, names, _, package_flags) =
+        FLegacyPackageFileSummary::deserialize_summary_minimal_version_independent(s)?;
     s.seek(SeekFrom::Start(stream_start_position))?;
 
     // If package is versioned, deserialize the header directly using the package version
@@ -111,9 +140,12 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
         return Ok(package_version_fallback);
     }
     // Otherwise, we need to make sure that the package is cooked and has no editor properties, for our intrinsics to work
-    let package_flags_cooked_versioned = EPackageFlags::Cooked as u32 | EPackageFlags::FilterEditorOnly as u32;
+    let package_flags_cooked_versioned =
+        EPackageFlags::Cooked as u32 | EPackageFlags::FilterEditorOnly as u32;
     if package_flags & package_flags_cooked_versioned != package_flags_cooked_versioned {
-        bail!("Cannot deserialize unversioned package that is not cooked and has editor data filtered out without fallback package version");
+        bail!(
+            "Cannot deserialize unversioned package that is not cooked and has editor data filtered out without fallback package version"
+        );
     }
 
     // Unreal Engine serializes name map directly following the package summary. Although it is not safe to assume that it follows the header immediately,
@@ -124,21 +156,30 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
     s.read_exact(&mut header_read_payload)?;
 
     // Try these package versions for the supported engine versions. First version to read the full header size and not overflow is the presumed package version
-    
 
     // Determine set of possible package file versions for the given legacy file version
-    let package_versions_to_try: Vec<FPackageFileVersion> = if versioning_info.legacy_file_version <= FLegacyPackageVersioningInfo::LEGACY_FILE_VERSION_UE5_7 {
+    let package_versions_to_try: Vec<FPackageFileVersion> = if versioning_info.legacy_file_version
+        <= FLegacyPackageVersioningInfo::LEGACY_FILE_VERSION_UE5_7
+    {
         vec![
-            FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::OsSubObjectShadowSerialization), // UE 5.6 & 5.7
+            FPackageFileVersion::create_ue5(
+                EUnrealEngineObjectUE5Version::OsSubObjectShadowSerialization,
+            ), // UE 5.6 & 5.7
         ]
-    } else if versioning_info.legacy_file_version <= FLegacyPackageVersioningInfo::LEGACY_FILE_VERSION_UE5 {
+    } else if versioning_info.legacy_file_version
+        <= FLegacyPackageVersioningInfo::LEGACY_FILE_VERSION_UE5
+    {
         vec![
             // Note that AssetRegistryPackageBuildDependencies and PropertyTagCompleteTypeName cannot be told apart, so package will always assume 5.5 instead of 5.4
-            FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::AssetRegistryPackageBuildDependencies), // UE 5.5
-            FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::PropertyTagCompleteTypeName),           // UE 5.4
-            FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::DataResources),                         // UE 5.3 and 5.2
-            FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::AddSoftObjectPathList),                 // UE 5.1
-            FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::LargeWorldCoordinates),                 // UE 5.0
+            FPackageFileVersion::create_ue5(
+                EUnrealEngineObjectUE5Version::AssetRegistryPackageBuildDependencies,
+            ), // UE 5.5
+            FPackageFileVersion::create_ue5(
+                EUnrealEngineObjectUE5Version::PropertyTagCompleteTypeName,
+            ), // UE 5.4
+            FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::DataResources), // UE 5.3 and 5.2
+            FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::AddSoftObjectPathList), // UE 5.1
+            FPackageFileVersion::create_ue5(EUnrealEngineObjectUE5Version::LargeWorldCoordinates), // UE 5.0
         ]
     } else {
         vec![
@@ -150,7 +191,8 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
     // That should be enough to tell the relevant versions apart
     for package_version in package_versions_to_try {
         let mut read_cursor = Cursor::new(header_read_payload.clone());
-        let package_summary_or_error: anyhow::Result<FLegacyPackageFileSummary> = FLegacyPackageFileSummary::deserialize(&mut read_cursor, Some(package_version));
+        let package_summary_or_error: anyhow::Result<FLegacyPackageFileSummary> =
+            FLegacyPackageFileSummary::deserialize(&mut read_cursor, Some(package_version));
         let current_cursor_position = read_cursor.position() as usize;
 
         // If we failed to read the package summary, try again with another version
@@ -162,7 +204,10 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
 
         // Standard serialization order is the order of data in packages serialized by UE (standard is name map -> imports -> exports -> depends_on)
         // We rely on that order to make estimation of the size of individual serialized entries. For packages that do not follow the standard order, we cannot derive package version from their summary
-        let is_standard_serialization_order = package_summary.names.offset < package_summary.imports.offset && package_summary.imports.offset < package_summary.exports.offset && package_summary.exports.offset < package_summary.depends_offset;
+        let is_standard_serialization_order = package_summary.names.offset
+            < package_summary.imports.offset
+            && package_summary.imports.offset < package_summary.exports.offset
+            && package_summary.exports.offset < package_summary.depends_offset;
         if !is_standard_serialization_order {
             continue;
         }
@@ -171,8 +216,10 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
         if package_summary.imports.count > 0 {
             // Attempt to read first import with this version to make sure imports can be parsed
             // We make an assumption here that exports directly follow imports, which is a correct assumption for UE
-            let imports_start_offset = stream_start_position + package_summary.imports.offset as u64;
-            let combined_imports_length = (package_summary.exports.offset - package_summary.imports.offset) as u64;
+            let imports_start_offset =
+                stream_start_position + package_summary.imports.offset as u64;
+            let combined_imports_length =
+                (package_summary.exports.offset - package_summary.imports.offset) as u64;
             let single_import_size = combined_imports_length / package_summary.imports.count as u64;
 
             // If we failed to seek to the import map, this version does not work
@@ -185,7 +232,8 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
             }
             // If we failed to deserialize the import, or did not read all the data, this is not the right version
             let mut first_import_cursor = Cursor::new(first_import_data);
-            let first_import: anyhow::Result<FObjectImport> = FObjectImport::deserialize(&mut first_import_cursor, &package_summary);
+            let first_import: anyhow::Result<FObjectImport> =
+                FObjectImport::deserialize(&mut first_import_cursor, &package_summary);
             if first_import.is_err() || first_import_cursor.position() != single_import_size {
                 continue;
             }
@@ -195,8 +243,10 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
         if package_summary.exports.count > 0 {
             // Attempt to read the first export with this version to make sure exports can be parsed
             // We make an assumption here that exports directly follow imports, which is a correct assumption for UE
-            let exports_start_offset = stream_start_position + package_summary.exports.offset as u64;
-            let combined_exports_length = (package_summary.depends_offset - package_summary.exports.offset) as u64;
+            let exports_start_offset =
+                stream_start_position + package_summary.exports.offset as u64;
+            let combined_exports_length =
+                (package_summary.depends_offset - package_summary.exports.offset) as u64;
             let single_export_size = combined_exports_length / package_summary.exports.count as u64;
 
             // If we failed to seek to the export map, this version does not work
@@ -209,7 +259,8 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
             }
             // If we failed to deserialize the export, or did not read all the data, this is not the right version
             let mut first_export_cursor = Cursor::new(first_export_data);
-            let first_export: anyhow::Result<FObjectExport> = FObjectExport::deserialize(&mut first_export_cursor, &package_summary);
+            let first_export: anyhow::Result<FObjectExport> =
+                FObjectExport::deserialize(&mut first_export_cursor, &package_summary);
             if first_export.is_err() || first_export_cursor.position() != single_export_size {
                 continue;
             }
@@ -224,5 +275,7 @@ pub(crate) fn heuristic_package_version_from_legacy_package<S: Read + Seek>(s: &
     // Jump back to the start of the stream
     s.seek(SeekFrom::Start(stream_start_position))?;
     // We failed to derive the package version from the summary, return Err
-    Err(anyhow!("Failed to derive package file version from the package. Please provide an explicit package version to deserialize this unversioned package"))
+    Err(anyhow!(
+        "Failed to derive package file version from the package. Please provide an explicit package version to deserialize this unversioned package"
+    ))
 }

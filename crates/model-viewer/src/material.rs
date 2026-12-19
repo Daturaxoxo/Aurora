@@ -139,7 +139,10 @@ pub fn read(vfs: &Vfs, material_path: &str) -> Result<MaterialData> {
     let mut base = Base::default();
     let mut next = Some(data.path.clone());
     while let Some(path) = next.take() {
-        ensure!(data.chain.len() < MAX_CHAIN, "material parent chain too long");
+        ensure!(
+            data.chain.len() < MAX_CHAIN,
+            "material parent chain too long"
+        );
         ensure!(
             !data.chain.iter().any(|c| c.eq_ignore_ascii_case(&path)),
             "material parent cycle at {path}"
@@ -159,7 +162,9 @@ pub fn read(vfs: &Vfs, material_path: &str) -> Result<MaterialData> {
             .with_context(|| format!("{path}: {class} properties"))?;
         if class.eq_ignore_ascii_case("Material") {
             base.fill(material_base(&props));
-            if r.bool32().with_context(|| format!("{path}: bSavedCachedExpressionData"))? {
+            if r.bool32()
+                .with_context(|| format!("{path}: bSavedCachedExpressionData"))?
+            {
                 let cached = ctx
                     .read_struct_props(&mut r, "MaterialCachedExpressionData")
                     .with_context(|| format!("{path}: CachedExpressionData"))?;
@@ -345,7 +350,9 @@ fn cached_entries<'a>(
         .iter()
         .zip(values)
         .map(|(info, value)| {
-            let info = info.as_struct().context("ParameterInfoSet entry is not a struct")?;
+            let info = info
+                .as_struct()
+                .context("ParameterInfoSet entry is not a struct")?;
             Ok((param_info(info)?, value))
         })
         .collect()

@@ -1,11 +1,11 @@
-use std::cell::Cell;
-use std::rc::Rc;
 use crate::{Console, Hotkey, MainWindow, Menu, Preferences, Shortcuts};
+use shared::config::{self, File, Value, key};
 use slint::winit_030::winit::event::{ElementState, KeyEvent, WindowEvent};
 use slint::winit_030::winit::keyboard::{Key, ModifiersState, NamedKey};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use shared::config::{self, File, Value, key};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::cell::Cell;
+use std::rc::Rc;
 
 fn key_name(key: &Key) -> Option<String> {
     let name = match key {
@@ -51,7 +51,11 @@ fn key_name(key: &Key) -> Option<String> {
 }
 
 fn pressed(main_window: &MainWindow, index: usize, name: &str, modifiers: ModifiersState) -> bool {
-    let Some(hotkey): Option<Hotkey> = main_window.global::<Shortcuts>().get_bindings().row_data(index) else {
+    let Some(hotkey): Option<Hotkey> = main_window
+        .global::<Shortcuts>()
+        .get_bindings()
+        .row_data(index)
+    else {
         return false;
     };
 
@@ -63,7 +67,12 @@ fn pressed(main_window: &MainWindow, index: usize, name: &str, modifiers: Modifi
         && hotkey.meta == modifiers.super_key()
 }
 
-fn handle(main_window: &MainWindow, event: &KeyEvent, modifiers: ModifiersState, escape_closes: bool) -> EventResult {
+fn handle(
+    main_window: &MainWindow,
+    event: &KeyEvent,
+    modifiers: ModifiersState,
+    escape_closes: bool,
+) -> EventResult {
     if event.state != ElementState::Pressed || main_window.global::<Shortcuts>().get_recording() {
         return EventResult::Propagate;
     }
@@ -94,24 +103,35 @@ fn handle(main_window: &MainWindow, event: &KeyEvent, modifiers: ModifiersState,
     EventResult::Propagate
 }
 
-pub fn listen(window: &slint::Window, main: slint::Weak<MainWindow>, escape_closes: impl Fn(&MainWindow) -> bool + 'static) {
+pub fn listen(
+    window: &slint::Window,
+    main: slint::Weak<MainWindow>,
+    escape_closes: impl Fn(&MainWindow) -> bool + 'static,
+) {
     let modifiers = Rc::new(Cell::new(ModifiersState::empty()));
     window.on_winit_window_event(move |_, event| match event {
         WindowEvent::ModifiersChanged(state) => {
             modifiers.set(state.state());
             EventResult::Propagate
         }
-        WindowEvent::KeyboardInput { event, .. } => main
-            .upgrade()
-            .map_or(EventResult::Propagate, |w| handle(&w, event, modifiers.get(), escape_closes(&w))),
+        WindowEvent::KeyboardInput { event, .. } => {
+            main.upgrade().map_or(EventResult::Propagate, |w| {
+                handle(&w, event, modifiers.get(), escape_closes(&w))
+            })
+        }
         _ => EventResult::Propagate,
     });
 }
 
 pub fn register(main_window: &MainWindow) {
     if let Some(Value::Table(defaults)) = config::default::<Value>(&File::Settings, key::HOTKEYS) {
-        let defaults: Vec<Hotkey> = defaults.values().map(|value| parse(value.as_str().unwrap_or_default())).collect();
-        main_window.global::<Shortcuts>().set_defaults(ModelRc::new(VecModel::from(defaults)));
+        let defaults: Vec<Hotkey> = defaults
+            .values()
+            .map(|value| parse(value.as_str().unwrap_or_default()))
+            .collect();
+        main_window
+            .global::<Shortcuts>()
+            .set_defaults(ModelRc::new(VecModel::from(defaults)));
     }
 
     listen(main_window.window(), main_window.as_weak(), |w| {
@@ -125,7 +145,12 @@ pub fn format(hotkey: &Hotkey) -> String {
         return String::new();
     }
     let mut text = String::new();
-    for (held, name) in [(hotkey.ctrl, "Ctrl+"), (hotkey.shift, "Shift+"), (hotkey.alt, "Alt+"), (hotkey.meta, "Meta+")] {
+    for (held, name) in [
+        (hotkey.ctrl, "Ctrl+"),
+        (hotkey.shift, "Shift+"),
+        (hotkey.alt, "Alt+"),
+        (hotkey.meta, "Meta+"),
+    ] {
         if held {
             text.push_str(name);
         }

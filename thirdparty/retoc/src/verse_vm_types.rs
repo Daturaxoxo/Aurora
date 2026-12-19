@@ -124,7 +124,10 @@ impl Writeable for VNameValueMapEntry {
 }
 impl Readable for VNameValueMapEntry {
     fn de<S: Read>(stream: &mut S) -> anyhow::Result<Self> {
-        Ok(Self { name: stream.de()?, value: stream.de()? })
+        Ok(Self {
+            name: stream.de()?,
+            value: stream.de()?,
+        })
     }
 }
 

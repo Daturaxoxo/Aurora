@@ -229,7 +229,8 @@ impl Vfs {
     }
 
     fn rebuild_overlays(&mut self) {
-        let mut overlays: Vec<&mut Layer> = self.overlays.iter_mut().rev().map(|(_, l)| l).collect();
+        let mut overlays: Vec<&mut Layer> =
+            self.overlays.iter_mut().rev().map(|(_, l)| l).collect();
         self.overlay_index = Index::build(&mut overlays, Group::Overlay, true);
         let stores: Vec<SharedStore> = self
             .overlays

@@ -25,9 +25,20 @@ pub fn register(main_window: &MainWindow) {
 // [PRIVATE]
 pub fn hex(color: Color, alpha: bool) -> String {
     if alpha && color.alpha() != 255 {
-        format!("#{:02X}{:02X}{:02X}{:02X}", color.red(), color.green(), color.blue(), color.alpha())
+        format!(
+            "#{:02X}{:02X}{:02X}{:02X}",
+            color.red(),
+            color.green(),
+            color.blue(),
+            color.alpha()
+        )
     } else {
-        format!("#{:02X}{:02X}{:02X}", color.red(), color.green(), color.blue())
+        format!(
+            "#{:02X}{:02X}{:02X}",
+            color.red(),
+            color.green(),
+            color.blue()
+        )
     }
 }
 

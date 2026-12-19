@@ -352,7 +352,8 @@ fn skip_chunk_block_signatures<R: Read>(stream: &mut R, header: &FIoStoreTocHead
         return Ok(());
     }
     let size = stream.de::<u32>()? as u64;
-    let total = size * 2 + header.toc_compressed_block_entry_count as u64 * std::mem::size_of::<FSHAHash>() as u64;
+    let total = size * 2
+        + header.toc_compressed_block_entry_count as u64 * std::mem::size_of::<FSHAHash>() as u64;
     let skipped = std::io::copy(&mut stream.by_ref().take(total), &mut std::io::sink())?;
     if skipped != total {
         bail!("TOC ended inside its chunk block signatures");
@@ -1478,10 +1479,14 @@ mod directory_index {
             }
             let mut stack = vec![0u32];
             while let Some(dir_index) = stack.pop() {
-                let Some(dir) = self.directory_entries.get(dir_index as usize) else { continue };
+                let Some(dir) = self.directory_entries.get(dir_index as usize) else {
+                    continue;
+                };
                 let mut file_index = dir.first_file_entry;
                 while let Some(i) = file_index {
-                    let Some(file) = self.file_entries.get(i.get()) else { break };
+                    let Some(file) = self.file_entries.get(i.get()) else {
+                        break;
+                    };
                     if let Some(slot) = index.files.get_mut(file.user_data as usize) {
                         *slot = (dir_index, file.name.get() as u32);
                     }
@@ -1489,7 +1494,9 @@ mod directory_index {
                 }
                 let mut child = dir.first_child_entry;
                 while let Some(i) = child {
-                    let Some(slot) = index.dir_parents.get_mut(i.get()) else { break };
+                    let Some(slot) = index.dir_parents.get_mut(i.get()) else {
+                        break;
+                    };
                     *slot = dir_index;
                     stack.push(i.get() as u32);
                     child = self.directory_entries[i.get()].next_sibling_entry;
