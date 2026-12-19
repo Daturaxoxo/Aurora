@@ -23,7 +23,7 @@ mod run;
 #[cfg(windows)]
 use log::{error, info, warn};
 #[cfg(windows)]
-use shared::display::{center_window, log_renderer, on_drag};
+use shared::display::{center_window, log_renderer, on_drag, use_software_renderer};
 
 #[cfg(windows)]
 use slint::{ComponentHandle, LogicalPosition, ModelRc, SharedString, VecModel, WindowPosition};
@@ -131,6 +131,10 @@ fn run() -> Result<(), slint::PlatformError> {
         run::run_cleanup(&dir);
         logfile::finish();
         return Ok(());
+    }
+
+    if ipc::software_rendering_arg().is_some() {
+        use_software_renderer();
     }
 
     let ui = UninstallerWindow::new()?;

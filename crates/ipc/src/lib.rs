@@ -32,6 +32,12 @@ const MAIN_PIPE_BASE: &str = "aurora-updater";
 const INIT_PIPE_BASE: &str = "aurora-updater-init";
 const ONECLICK_PIPE_BASE: &str = "aurora-oneclick";
 
+pub fn software_rendering_arg() -> Option<&'static str> {
+    std::env::args()
+        .any(|arg| arg == SOFTWARE_RENDERING_ARG)
+        .then_some(SOFTWARE_RENDERING_ARG)
+}
+
 pub fn manifest_urls() -> impl Iterator<Item = &'static str> {
     [MANIFEST_URL_PRIMARY, MANIFEST_URL_FALLBACK]
         .into_iter()
@@ -90,6 +96,7 @@ pub const POST_UPDATE_ARG: &str = "--post-update";
 pub const SKIP_UPDATE_CHECK_ARG: &str = "--skip-update-check";
 pub const RELAUNCH_ARG: &str = "--relaunch";
 pub const QUICK_START_ARG: &str = "--quick-start";
+pub const SOFTWARE_RENDERING_ARG: &str = "--software";
 pub const ONECLICK_ACK_TIMEOUT: Duration = Duration::from_secs(5);
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 pub const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(5);

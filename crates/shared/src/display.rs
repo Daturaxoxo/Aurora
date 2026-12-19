@@ -156,6 +156,15 @@ pub fn on_drag(
     (new_x, new_y)
 }
 
+pub fn use_software_renderer() {
+    let selected = slint::BackendSelector::new()
+        .renderer_name("software".into())
+        .select();
+    if let Err(e) = selected {
+        warn!("Could not select the software renderer: {e}");
+    }
+}
+
 pub fn log_renderer(window: &slint::Window) {
     let result = window.set_rendering_notifier(|state, api| {
         if matches!(state, slint::RenderingState::RenderingSetup) {

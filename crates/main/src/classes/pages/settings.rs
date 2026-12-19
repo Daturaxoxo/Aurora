@@ -95,6 +95,11 @@ impl SettingsHandler {
         debug!("remember_window_size: raw={raw_remember:?} → {remember_window_size}");
         w.set_remember_window_size(remember_window_size);
 
+        let raw_software = config::get(key::SOFTWARE_RENDERING);
+        let software_rendering = raw_software.as_bool().unwrap_or(false);
+        debug!("software_rendering: raw={raw_software:?} → {software_rendering}");
+        w.set_software_rendering(software_rendering);
+
         let raw_rpc = config::get(key::DISCORD_RPC);
         let discord_rpc = raw_rpc.as_bool().unwrap_or(true);
         debug!("discord_rpc: raw={raw_rpc:?} → {discord_rpc}");
@@ -561,6 +566,12 @@ impl SettingsHandler {
             info!("remember_window_size changed → {enabled}");
             config::set(key::REMEMBER_WINDOW_SIZE, enabled);
             debug!("remember_window_size saved to config");
+        });
+
+        w.on_software_rendering_changed(move |enabled| {
+            info!("software_rendering changed → {enabled}");
+            config::set(key::SOFTWARE_RENDERING, enabled);
+            debug!("software_rendering saved to config");
         });
 
         let ww = window.clone();

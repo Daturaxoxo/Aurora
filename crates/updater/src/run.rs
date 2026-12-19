@@ -400,6 +400,7 @@ fn apply_update(
     log("relaunching Aurora");
     let child = match Command::new(&exe)
         .arg(ipc::POST_UPDATE_ARG)
+        .args(ipc::software_rendering_arg())
         .current_dir(root)
         .spawn()
     {
@@ -530,6 +531,7 @@ fn relaunch_previous(root: &Path, exe: &Path) {
     log("relaunching the previous Aurora");
     if let Err(e) = Command::new(exe)
         .arg(ipc::SKIP_UPDATE_CHECK_ARG)
+        .args(ipc::software_rendering_arg())
         .current_dir(root)
         .spawn()
     {

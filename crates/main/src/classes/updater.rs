@@ -601,6 +601,7 @@ impl UpdateHandler {
             Command::new(&updater_path)
                 .arg(ipc::PIPE_ARG)
                 .arg(&pipe)
+                .args(ipc::software_rendering_arg())
                 .current_dir(&root)
                 .spawn()
                 .with_context(|| format!("failed to launch {}", updater_path.display()))?,
@@ -944,7 +945,11 @@ impl UpdateHandler {
         appimage: &std::path::Path,
         backup: Option<&std::path::Path>,
     ) {
-        if let Err(e) = Command::new(appimage).arg(ipc::RELAUNCH_ARG).spawn() {
+        if let Err(e) = Command::new(appimage)
+            .arg(ipc::RELAUNCH_ARG)
+            .args(ipc::software_rendering_arg())
+            .spawn()
+        {
             error!("failed to relaunch the updated AppImage: {e}");
             if let Some(backup) = backup {
                 match std::fs::rename(backup, appimage) {
@@ -1249,6 +1254,7 @@ impl UpdateHandler {
 
         if let Err(e) = Command::new(exe)
             .arg(ipc::RELAUNCH_ARG)
+            .args(ipc::software_rendering_arg())
             .current_dir(ipc::install_root())
             .spawn()
         {

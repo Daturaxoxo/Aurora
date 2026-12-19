@@ -139,6 +139,10 @@ pub fn relaunch(plan: &Plan, options: Options) -> Result<(), String> {
         params.push(' ');
         params.push_str(PRESERVE_MODS_ARG);
     }
+    if let Some(arg) = ipc::software_rendering_arg() {
+        params.push(' ');
+        params.push_str(arg);
+    }
     push_path(&mut params, DATA_DIR_ARG, Some(&plan.data_dir));
     push_path(&mut params, APP_DIR_ARG, plan.app_dir.as_deref());
     for root in &plan.game_roots {
