@@ -20,7 +20,6 @@ pub fn launch(engine: &dyn Engine) -> Result<()> {
 }
 
 fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
-    // Leftovers from a session that never got cleaned up
     if let Err(e) = launcher.cleanup() {
         warn!("{e:#}");
     }
