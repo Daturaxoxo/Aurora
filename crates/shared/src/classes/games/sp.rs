@@ -64,7 +64,6 @@ const PAYLOAD_FILES: &[&str] = &[
     "Everlight.asi",
     "Configurations/Everlight.cfg",
     "Plugins/ipc.asi",
-    "Plugins/SPProbe.asi",
     "Wrappers/dbghelp.dll",
     "Wrappers/winhttp.dll",
     "Wrappers/winmm.dll",
