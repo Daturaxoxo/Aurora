@@ -14,6 +14,11 @@ use crate::utils::get_local_version;
 use crate::{config, telemetry, utils};
 
 const PATH: &str = "/app/ccu";
+const SERVERS: &[&str] = &[
+    "https://ccus-1.ccus-1.workers.dev/v2",
+    "https://ccus2.moonzydev2.workers.dev/v2",
+    "https://ccus3.zephyra-business.workers.dev/v2",
+];
 const TELEMETRY_KEY: &str = "telemetry";
 const HEARTBEAT: Duration = Duration::from_mins(15);
 const JITTER: f64 = 0.05;
@@ -21,10 +26,10 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 const REGION_UNKNOWN: &str = "unknown";
 
 static SESSION: OnceLock<String> = OnceLock::new();
+static SERVER: OnceLock<String> = OnceLock::new();
 static STOP_CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
 static HEARTBEAT_THREAD: Mutex<Option<Heartbeat>> = Mutex::new(None);
 static STOPPED: AtomicBool = AtomicBool::new(false);
-static OS_VERSION: OnceLock<String> = OnceLock::new();
 
 #[cfg(any(debug_assertions, feature = "beta"))]
 const CHANNEL: &str = "beta";
@@ -43,7 +48,6 @@ struct Beat<'a> {
     event: &'a str,
     version: &'a str,
     os: &'a str,
-    os_version: &'a str,
     arch: &'a str,
     channel: &'a str,
     region: &'a str,
@@ -122,19 +126,20 @@ fn new_session_id() -> String {
     )
 }
 
+fn server() -> &'static str {
+    SERVER.get_or_init(|| {
+        let roll = entropy(3) % SERVERS.len() as u64;
+        let base = SERVERS[usize::try_from(roll).unwrap_or(0)];
+        debug!("ccu: using {base}");
+        format!("{base}{PATH}")
+    })
+}
+
 fn interval() -> Duration {
     let byte = u8::try_from(entropy(2) & 0xff).unwrap_or(128);
     let factor = (f64::from(byte) / 255.0 - 0.5).mul_add(2.0 * JITTER, 1.0);
 
     HEARTBEAT.mul_f64(factor)
-}
-
-fn os_version() -> &'static str {
-    OS_VERSION.get_or_init(|| {
-        sysinfo::System::long_os_version()
-            .or_else(sysinfo::System::os_version)
-            .unwrap_or_else(|| "unknown".to_string())
-    })
 }
 
 fn with_beat<R>(session: &str, event: &str, version: &str, f: impl FnOnce(&Beat<'_>) -> R) -> R {
@@ -144,7 +149,6 @@ fn with_beat<R>(session: &str, event: &str, version: &str, f: impl FnOnce(&Beat<
         event,
         version,
         os: std::env::consts::OS,
-        os_version: os_version(),
         arch: std::env::consts::ARCH,
         channel: CHANNEL,
         region: context.as_ref().map_or(REGION_UNKNOWN, |c| c.region),
@@ -156,7 +160,7 @@ fn with_beat<R>(session: &str, event: &str, version: &str, f: impl FnOnce(&Beat<
 
 fn send(event: &str, version: &str) -> Result<()> {
     with_beat(session_id(), event, version, |beat| {
-        super::post_json(PATH, beat)
+        super::post_json_to(server(), beat)
     })
 }
 
@@ -247,7 +251,7 @@ pub fn stop() {
 
     let version = get_local_version().trim().to_string();
     let sent = with_beat(session, "stop", &version, |beat| {
-        client.post(super::url(PATH)).json(beat).send()
+        client.post(server()).json(beat).send()
     });
 
     if let Err(e) = sent {

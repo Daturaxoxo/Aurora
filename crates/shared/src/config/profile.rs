@@ -75,6 +75,8 @@ config_keys! {
         UtilityModPack => UTILITY_MOD_PACK,
         InteractiveMap => INTERACTIVE_MAP,
         TrafficOverhaul => TRAFFIC_OVERHAUL,
+        HudControl => HUD_CONTROL,
+        ReadableDialogue => READABLE_DIALOGUE,
         Reshade => RESHADE,
         Optiscaler => OPTISCALER,
         AddonAutoUpdates => ADDON_AUTO_UPDATES,

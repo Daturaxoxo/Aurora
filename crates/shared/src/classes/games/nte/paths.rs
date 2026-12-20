@@ -37,7 +37,12 @@ fn child_dir(root: &Path, name: &str) -> PathBuf {
         .into_iter()
         .flatten()
         .flatten()
-        .find(|entry| entry.file_name().to_string_lossy().eq_ignore_ascii_case(name))
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(name)
+        })
         .map_or_else(|| root.join(name), |entry| entry.path())
 }
 

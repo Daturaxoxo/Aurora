@@ -1049,8 +1049,9 @@ impl ModManagerHandler {
             });
     }
 
-    fn note_toggle(id: &str) {
-        if !engine::session_active() {
+    fn note_toggle(game: &dyn Game, id: &str) {
+        // Silver Palace hot reloads toggled mods, so nothing waits on a restart
+        if game.descriptor().id.as_str() == "sp" || !engine::session_active() {
             return;
         }
         let mut state = STATE.lock().unwrap();
@@ -2630,7 +2631,7 @@ impl ModManagerHandler {
                 let _guard = guard;
                 if let Some(m) = Self::mod_by_id(&id) {
                     match ModManager::toggle_mod(&m, &scope.naming) {
-                        Ok(()) => Self::note_toggle(&id),
+                        Ok(()) => Self::note_toggle(scope.game, &id),
                         Err(e) => {
                             if m.path.exists() {
                                 error!("could not toggle '{}': {e}", m.folder_name);
@@ -2681,7 +2682,7 @@ impl ModManagerHandler {
                 let mods = STATE.lock().unwrap().displayed.clone();
                 for m in &mods {
                     match ModManager::toggle_mod(m, &scope.naming) {
-                        Ok(()) => Self::note_toggle(&mod_id(m)),
+                        Ok(()) => Self::note_toggle(scope.game, &mod_id(m)),
                         Err(e) => {
                             if m.path.exists() {
                                 error!("could not toggle '{}': {e}", m.folder_name);
@@ -2863,7 +2864,7 @@ impl ModManagerHandler {
                 };
                 for m in &mods {
                     match ModManager::toggle_mod(m, &scope.naming) {
-                        Ok(()) => Self::note_toggle(&mod_id(m)),
+                        Ok(()) => Self::note_toggle(scope.game, &mod_id(m)),
                         Err(e) => {
                             if m.path.exists() {
                                 error!("could not toggle '{}': {e}", m.folder_name);
@@ -3093,7 +3094,7 @@ impl ModManagerHandler {
                 for m in &mods {
                     if m.is_enabled == all_enabled {
                         match ModManager::toggle_mod(m, &scope.naming) {
-                            Ok(()) => Self::note_toggle(&mod_id(m)),
+                            Ok(()) => Self::note_toggle(scope.game, &mod_id(m)),
                             Err(e) => {
                                 if m.path.exists() {
                                     error!("could not toggle '{}': {e}", m.folder_name);

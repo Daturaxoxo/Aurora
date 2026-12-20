@@ -55,6 +55,8 @@ pub mod key {
     pub const UTILITY_MOD_PACK: &str = "util_pack";
     pub const INTERACTIVE_MAP: &str = "interactive_map";
     pub const TRAFFIC_OVERHAUL: &str = "traffic_overhaul";
+    pub const HUD_CONTROL: &str = "hud_control";
+    pub const READABLE_DIALOGUE: &str = "readable_dialogue";
     pub const DISCORD_RPC: &str = "discord_rpc";
     pub const EXPORT_CONSOLE: &str = "export_console";
     pub const UI_SCALING: &str = "ui_scaling";
@@ -116,6 +118,8 @@ pub fn default_value(k: &str) -> Value {
         | key::OPTISCALER
         | key::INTERACTIVE_MAP
         | key::TRAFFIC_OVERHAUL
+        | key::HUD_CONTROL
+        | key::READABLE_DIALOGUE
         | key::GB_NSFW
         | key::QUICK_START_CREATED
         | key::DESKTOP_ENTRY

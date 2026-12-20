@@ -11,6 +11,7 @@ use once_cell::sync::Lazy;
 use serde_json::{Map, Value};
 use shared::archive::{ARCHIVE_EXTENSIONS, extract_archive};
 use shared::classes::gamebanana::api::GameBananaApi;
+use shared::classes::gamebanana::types::GbModFile;
 use shared::classes::games::{Game, InstallationFacts, find_game, identity::GameId};
 use shared::config::{self, ProfileKey, ProfilePatch};
 use shared::utils;
@@ -196,6 +197,7 @@ struct Addon {
     variants: Vec<AddonVariant>,
     install_data: Vec<AddonData>,
     link: String,
+    file_matches: Vec<String>,
     version_from_link: Option<bool>,
     image_url: String,
     installed: bool,
@@ -1010,6 +1012,9 @@ impl AddonsHandler {
                         ),
                     },
                     "FILE" => file_urls.push(value.trim().to_string()),
+                    "FILE_MATCH" => addon
+                        .file_matches
+                        .push(value.trim().to_ascii_lowercase()),
                     "VARIANT" => match value.split_once('|') {
                         Some((label, url)) => {
                             Self::add_variant_url(&mut addon.variants, label.trim(), url.trim());
@@ -1158,6 +1163,11 @@ impl AddonsHandler {
                 (Vec::new(), None)
             },
             |(files, version)| {
+                let files = if addon.file_matches.is_empty() {
+                    files
+                } else {
+                    Self::newest_matches(addon, files)
+                };
                 let data = files
                     .into_iter()
                     .map(|f| AddonData::new(f.name, f.url, f.md5))
@@ -1165,6 +1175,25 @@ impl AddonsHandler {
                 (data, version)
             },
         )
+    }
+
+    fn newest_matches(addon: &Addon, files: Vec<GbModFile>) -> Vec<GbModFile> {
+        let mut picked: Vec<GbModFile> = Vec::new();
+        for pattern in &addon.file_matches {
+            let newest = files
+                .iter()
+                .filter(|f| !f.is_archived && f.name.to_ascii_lowercase().contains(pattern))
+                .max_by_key(|f| f.id);
+            match newest {
+                Some(file) if !picked.iter().any(|p| p.id == file.id) => picked.push(file.clone()),
+                Some(_) => {}
+                None => warn!(
+                    "Addons scan: no file on the GameBanana page of '{}' matches '{pattern}'",
+                    addon.name
+                ),
+            }
+        }
+        picked
     }
 
     fn fetch_link_version(addon: &Addon) -> Option<String> {

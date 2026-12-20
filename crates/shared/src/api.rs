@@ -162,10 +162,15 @@ pub fn post_json<T>(path: &str, body: &T) -> Result<()>
 where
     T: Serialize + ?Sized,
 {
-    let url = url(path);
+    post_json_to(&url(path), body)
+}
 
+pub fn post_json_to<T>(url: &str, body: &T) -> Result<()>
+where
+    T: Serialize + ?Sized,
+{
     let response = client()
-        .post(&url)
+        .post(url)
         .json(body)
         .send()
         .with_context(|| format!("POST {url}"))?;

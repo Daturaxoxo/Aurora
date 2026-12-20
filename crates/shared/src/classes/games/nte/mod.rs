@@ -157,10 +157,7 @@ impl Game for Nte {
                 let root = installation.root();
                 vec![
                     (format!("{loader}:root"), root.join(loader)),
-                    (
-                        format!("{loader}:bin"),
-                        paths::win64(root).join(loader),
-                    ),
+                    (format!("{loader}:bin"), paths::win64(root).join(loader)),
                 ]
             }
             Err(e) => {

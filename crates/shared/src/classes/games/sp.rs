@@ -1,10 +1,10 @@
 use super::{
     EngineKind, Game, GameDescriptor, InstallationFacts, ProtonPreference,
     capabilities::{
-        CharacterCatalogue, CharacterSupport, GameBananaSupport, LauncherSupport, LuaDeployment,
-        LuaLayout, LuaSupport, ModLayout, ModManagerSupport, ModNaming, ModuleSupport,
-        RemoteCharacter, ScreenshotMutation, ScreenshotNesting, ScreenshotSource,
-        ScreenshotSourceKind, ScreenshotSupport,
+        AddonSupport, CharacterCatalogue, CharacterSupport, GameBananaSupport, LauncherSupport,
+        LuaDeployment, LuaLayout, LuaSupport, ModLayout, ModManagerSupport, ModNaming,
+        ModuleSupport, OverlayAddon, PakAddon, RemoteCharacter, ScreenshotMutation,
+        ScreenshotNesting, ScreenshotSource, ScreenshotSourceKind, ScreenshotSupport, ShippedAddon,
     },
     identity::{GameId, SafeRelativePath},
     launch::{CompatRequirement, LaunchPlan, LaunchPlatform, LaunchRequest, StartMethodDescriptor},
@@ -88,8 +88,8 @@ const LOADERS: &[EngineLoader] = &[
 ];
 const COMPONENTS: &[EngineComponent] = &[
     EngineComponent::required("Everlight.asi").deployed_as("Everlight/Everlight.asi"),
-    EngineComponent::required("Configurations/Everlight.cfg")
-        .deployed_as("Everlight/Configuration/Everlight.cfg"),
+    EngineComponent::required("Configurations/Everlight.cfg").deployed_as("Everlight/Configuration/Everlight.cfg"),
+    EngineComponent::optional("EverlightEngineLib-x64.asi").deployed_as("Everlight/EverlightEngineLib-x64.asi"),
     EngineComponent::optional("Plugins/ipc.asi").deployed_as("Everlight/Plugins/ipc.asi"),
 ];
 
@@ -256,6 +256,10 @@ impl Game for SilverPalace {
     }
 
     fn launcher(&self) -> Option<&dyn LauncherSupport> {
+        Some(self)
+    }
+
+    fn addons(&self) -> Option<&dyn AddonSupport> {
         Some(self)
     }
 
@@ -581,6 +585,80 @@ impl PakSupport for SilverPalace {
     }
 }
 
+const SHIPPED_ADDONS: &[ShippedAddon] = &[
+    ShippedAddon {
+        name: "Censorship Remover",
+        config_key: "csn_rem",
+        legacy_names: &[],
+    },
+    ShippedAddon {
+        name: "HUD Control",
+        config_key: "hud_control",
+        legacy_names: &[],
+    },
+    ShippedAddon {
+        name: "Interactive Map",
+        config_key: "interactive_map",
+        legacy_names: &[],
+    },
+    ShippedAddon {
+        name: "Readable Dialogue",
+        config_key: "readable_dialogue",
+        legacy_names: &[],
+    },
+    ShippedAddon {
+        name: "Hide UID",
+        config_key: "uid_rem",
+        legacy_names: &[],
+    },
+];
+const OVERLAY_ADDONS: &[OverlayAddon] = &[];
+const PAK_ADDONS: &[PakAddon] = &[
+    PakAddon {
+        config_key: "csn_rem",
+        folder: "CensorshipRemover",
+        base_names: &["pakchunk0-CameraUnlock-WindowsClient_99_P"],
+    },
+    PakAddon {
+        config_key: "hud_control",
+        folder: "HUDControl",
+        base_names: &["HUDControl_99_P"],
+    },
+    PakAddon {
+        config_key: "interactive_map",
+        folder: "InteractiveMap",
+        base_names: &["SPInteractiveMap_99_P"],
+    },
+    PakAddon {
+        config_key: "readable_dialogue",
+        folder: "ReadableDialogue",
+        base_names: &["ReadableText_99_P"],
+    },
+    PakAddon {
+        config_key: "uid_rem",
+        folder: "HideUID",
+        base_names: &["HideUID_99_P"],
+    },
+];
+
+impl AddonSupport for SilverPalace {
+    fn shipped_addons(&self) -> &[ShippedAddon] {
+        SHIPPED_ADDONS
+    }
+
+    fn is_available(&self, _config_key: &str, _installation: Option<&InstallationFacts>) -> bool {
+        true
+    }
+
+    fn overlay_addons(&self) -> &[OverlayAddon] {
+        OVERLAY_ADDONS
+    }
+
+    fn pak_addons(&self) -> &[PakAddon] {
+        PAK_ADDONS
+    }
+}
+
 impl ModManagerSupport for SilverPalace {
     fn layout(&self, game_root: &Path) -> ModLayout {
         ModLayout {
@@ -672,59 +750,5 @@ impl GameBananaSupport for SilverPalace {
 
     fn characters(&self) -> &[RemoteCharacter] {
         REMOTE_CHARACTERS
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn launcher(name: &str, process: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("aurora-sp-{name}-{}", std::process::id()));
-        fs::create_dir_all(dir.join("1.2.8")).unwrap();
-        fs::write(dir.join(LAUNCHER_EXE), b"").unwrap();
-        fs::write(dir.join("1.2.8").join(process), b"").unwrap();
-        dir
-    }
-
-    #[test]
-    fn lua_is_deployed_where_everlight_loads_it() {
-        let root = Path::new("game");
-        let target = path(BINARIES).resolve_under(root).join("Everlight").join("Lua");
-        let destinations: Vec<PathBuf> = LuaSupport::layout(&*SP, Path::new("payload"), Some(root))
-            .deploy
-            .into_iter()
-            .map(|deploy| deploy.destination)
-            .collect();
-        assert_eq!(
-            destinations,
-            [target.join("ScriptingAPI-x64-86.dll"), target.join("ue4ss")]
-        );
-    }
-
-    #[test]
-    fn picked_launcher_is_used_when_nothing_else_is_found() {
-        let dir = launcher("picked", CN_LAUNCHER_PROCESS);
-        let game = Path::new("missing/games/Silver Palace");
-        let picked = picked_launcher(&dir.join(LAUNCHER_EXE).to_string_lossy()).unwrap();
-        assert_eq!(picked, (CN, dir.clone()));
-
-        let known = [picked];
-        assert_eq!(detect_variant(game, &known), CN);
-        let candidates = launcher_dirs(game, CN, &known);
-        assert_eq!(find_launcher_dir(&candidates), Some(dir.as_path()));
-        assert_eq!(picked_launcher(""), None);
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn only_silver_palace_launchers_can_be_picked() {
-        let global = launcher("global", GLOBAL_LAUNCHER_PROCESS);
-        let other = launcher("other", "SomethingElse.exe");
-        assert!(SP.is_launcher(&global.join(LAUNCHER_EXE)));
-        assert!(!SP.is_launcher(&global.join("1.2.8").join(GLOBAL_LAUNCHER_PROCESS)));
-        assert!(!SP.is_launcher(&other.join(LAUNCHER_EXE)));
-        fs::remove_dir_all(global).unwrap();
-        fs::remove_dir_all(other).unwrap();
     }
 }

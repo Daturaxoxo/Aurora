@@ -8,6 +8,7 @@ use log::*;
 
 use shared::classes::games::pak::Activation;
 use std::fs;
+use std::path::Path;
 
 impl PakEngine {
     pub fn inject(&mut self, request: &LaunchInput, records: &mut RecordChanges) -> Result<()> {
@@ -157,8 +158,16 @@ impl PakEngine {
                 .filter(|f| !f.source.exists())
                 .map(|f| f.label.as_str())
                 .collect();
+            let is_io_store = |label: &str| {
+                Path::new(label).extension().is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("ucas") || ext.eq_ignore_ascii_case("utoc")
+                })
+            };
+            let pak_only = missing.len() == 2
+                && entries.len() == 3
+                && missing.iter().all(|label| is_io_store(label));
 
-            if !missing.is_empty() {
+            if !missing.is_empty() && !pak_only {
                 let source = entries
                     .first()
                     .with_context(|| "Failed to get first pak addon")?
@@ -179,7 +188,7 @@ impl PakEngine {
                 continue;
             }
 
-            for f in &entries {
+            for f in entries.iter().filter(|f| f.source.exists()) {
                 fs::copy(&f.source, &f.destination)?;
             }
             info!("PAK Addon '{addon}': copied successfully");
