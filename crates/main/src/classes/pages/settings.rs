@@ -1,4 +1,6 @@
 use crate::bridge::engine;
+#[cfg(target_os = "linux")]
+use crate::classes::heroicpick;
 use crate::classes::logwindow;
 use crate::classes::pages::modmanager::ModManagerHandler;
 use crate::classes::toast::ToastHandler;
@@ -153,6 +155,22 @@ impl SettingsHandler {
             context.game(),
             context.installation().map(InstallationFacts::root),
         );
+        #[cfg(target_os = "linux")]
+        Self::load_epic_frontend(w, context);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn load_epic_frontend(w: &MainWindow, context: &GameContext) {
+        let available = engine::heroic_available_for(context);
+        w.set_epic_frontend_choice(available);
+        if !available {
+            return;
+        }
+        use shared::classes::games::launch::EpicFrontend;
+        let raw = Self::profile_value(context.game(), ProfileKey::LinuxEpicLauncher);
+        let frontend = raw.as_str().and_then(EpicFrontend::parse);
+        debug!("linux_epic_launcher: raw={raw:?} → {frontend:?}");
+        w.set_epic_frontend_index(heroicpick::index_of(frontend));
     }
 
     fn load_game(w: &MainWindow, game: &'static dyn Game, root: Option<&std::path::Path>) {
@@ -378,7 +396,7 @@ impl SettingsHandler {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn select_proton_version(window: &slint::Weak<MainWindow>, index: i32) {
+    const fn select_proton_version(window: &slint::Weak<MainWindow>, index: i32) {
         let _ = (window, index);
     }
 
@@ -424,7 +442,7 @@ impl SettingsHandler {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn browse_proton_directory(window: &slint::Weak<MainWindow>) {
+    const fn browse_proton_directory(window: &slint::Weak<MainWindow>) {
         let _ = window;
     }
 
@@ -471,7 +489,7 @@ impl SettingsHandler {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn remove_proton_version(window: &slint::Weak<MainWindow>, index: i32) {
+    const fn remove_proton_version(window: &slint::Weak<MainWindow>, index: i32) {
         let _ = (window, index);
     }
 
@@ -814,6 +832,18 @@ impl SettingsHandler {
         w.on_proton_launch_args_changed(move |args| {
             info!("proton_launch_args changed → {args:?}");
             Self::save_profile(&ProfilePatch::new().set(ProfileKey::ProtonArgs, args.as_str()));
+        });
+
+        #[cfg(target_os = "linux")]
+        w.on_epic_frontend_index_changed(move |index| {
+            use shared::classes::games::launch::EpicFrontend;
+            let value = match index {
+                1 => EpicFrontend::Epic.as_str(),
+                2 => EpicFrontend::Heroic.as_str(),
+                _ => EpicFrontend::ASK,
+            };
+            info!("linux_epic_launcher changed -> {value}");
+            Self::save_profile(&ProfilePatch::new().set(ProfileKey::LinuxEpicLauncher, value));
         });
 
         let ww = window.clone();

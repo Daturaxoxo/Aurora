@@ -20,6 +20,11 @@ pub trait LauncherSupport: Send + Sync {
         let _ = file;
         false
     }
+    #[cfg(target_os = "linux")]
+    fn heroic_uri(&self, installation: &InstallationFacts) -> Option<String> {
+        let _ = installation;
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

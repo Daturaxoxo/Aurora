@@ -8,7 +8,7 @@ use crate::classes::pages::settings::SettingsHandler;
 use crate::classes::theme::ThemeHandler;
 use crate::runtime::{self, GameContext, RuntimeEvent, SearchOutcome, TransitionKind, startup};
 use crate::translations::tr;
-use crate::{LaunchState, MainWindow, PopupDetail, classes::updater};
+use crate::{CheckboxItem, LaunchState, MainWindow, PopupDetail, classes::updater};
 use anyhow::{Result, anyhow};
 use backend::engine::contract::{NotificationKind, Readiness};
 use backend::handler::EngineEvent;
@@ -63,6 +63,8 @@ pub struct PopupSpec {
     pub details: Vec<(String, String)>,
     pub notice: String,
     pub confirm_label: String,
+    pub alt_label: String,
+    pub checkboxes: Vec<CheckboxItem>,
     pub escape_locked: bool,
 }
 
@@ -91,10 +93,11 @@ impl PopupSpec {
         w.set_popup_details(slint::ModelRc::new(slint::VecModel::from(details)));
         w.set_popup_notice(self.notice.into());
         w.set_popup_confirm_label(self.confirm_label.into());
+        w.set_popup_alt_label(self.alt_label.into());
         w.set_popup_escape_locked(self.escape_locked);
         w.set_popup_confirm_delay(0);
         w.set_popup_required_count(0);
-        w.set_popup_checkboxes(slint::ModelRc::default());
+        w.set_popup_checkboxes(slint::ModelRc::new(slint::VecModel::from(self.checkboxes)));
         w.set_popup_active(true);
     }
 }
@@ -246,7 +249,16 @@ impl Bridge {
     }
 
     fn launch_clicked(window: &slint::Weak<MainWindow>, with_mods: bool) {
-        if let Err(e) = engine::launch(with_mods) {
+        #[cfg(target_os = "linux")]
+        if engine::epic_frontend().is_none() {
+            crate::classes::heroicpick::prompt(window, with_mods);
+            return;
+        }
+        Self::finish_launch(window, engine::launch(with_mods));
+    }
+
+    pub fn finish_launch(window: &slint::Weak<MainWindow>, result: Result<()>) {
+        if let Err(e) = result {
             if let Some((game, file)) = engine::missing_launcher() {
                 warn!("Launch failed: {e}");
                 crate::classes::launcherpick::prompt(window, game, file);

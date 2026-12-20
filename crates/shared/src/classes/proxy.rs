@@ -58,7 +58,7 @@ mod win {
     pub fn read_dword(name: &str) -> Option<u32> {
         let (sub, val) = (wide(SUBKEY), wide(name));
         let mut data: u32 = 0;
-        let mut size = size_of::<u32>() as u32;
+        let mut size = u32::try_from(size_of::<u32>()).ok()?;
         let rc = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -66,8 +66,8 @@ mod win {
                 val.as_ptr(),
                 RRF_RT_REG_DWORD,
                 null_mut(),
-                &mut data as *mut u32 as *mut _,
-                &mut size,
+                ((&raw mut data).cast::<u32>()).cast(),
+                &raw mut size,
             )
         };
         (rc == 0).then_some(data)
@@ -84,7 +84,7 @@ mod win {
                 RRF_RT_REG_SZ,
                 null_mut(),
                 null_mut(),
-                &mut size,
+                &raw mut size,
             )
         };
         if rc != 0 || size == 0 {
@@ -99,8 +99,8 @@ mod win {
                 val.as_ptr(),
                 RRF_RT_REG_SZ,
                 null_mut(),
-                buf.as_mut_ptr() as *mut _,
-                &mut size,
+                buf.as_mut_ptr().cast(),
+                &raw mut size,
             )
         };
         if rc != 0 {

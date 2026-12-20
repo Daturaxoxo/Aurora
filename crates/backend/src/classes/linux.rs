@@ -348,6 +348,36 @@ pub fn prepare_epic_prefix(app: &str, overrides: &[String]) {
     }
 }
 
+pub fn prepare_heroic_prefix(app: &str, overrides: &[String]) {
+    if overrides.is_empty() {
+        return;
+    }
+    match apply_heroic_overrides(app, overrides) {
+        Ok(prefix) => info!(
+            "Applied Wine DLL overrides {overrides:?} to Heroic prefix {}",
+            prefix.display()
+        ),
+        Err(e) => warn!(
+            "Could not configure Wine DLL overrides in the Heroic prefix ({e:#}); \
+             mods will not load until the game has been started once from Heroic"
+        ),
+    }
+}
+
+fn apply_heroic_overrides(app: &str, overrides: &[String]) -> Result<PathBuf> {
+    let found = heroic::prefix_for_app(app)
+        .ok_or_else(|| anyhow!("no Heroic settings with a usable Wine runner for {app}"))?;
+    if !found.prefix.join("system.reg").is_file() {
+        return Err(anyhow!("prefix {} does not exist", found.prefix.display()));
+    }
+    debug!("Using Heroic runner wine at {}", found.wine.display());
+    for dll in overrides {
+        set_override(&found.wine, &found.prefix, dll)
+            .with_context(|| format!("failed to set override for {dll}.dll"))?;
+    }
+    Ok(found.prefix)
+}
+
 fn apply_epic_overrides(app: &str, overrides: &[String]) -> Result<PathBuf> {
     let compat = epic_data_root()
         .ok_or_else(|| anyhow!("could not determine the user's home directory"))?

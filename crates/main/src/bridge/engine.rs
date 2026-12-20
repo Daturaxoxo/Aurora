@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use crate::runtime::GameContext;
 use crate::runtime::{self, Operation};
 use anyhow::{Result, anyhow};
 use backend::engine::contract::{
@@ -8,6 +10,8 @@ use backend::engine::contract::{
 use backend::handler::EngineCommand;
 use log::*;
 use serde_json::Value;
+#[cfg(target_os = "linux")]
+use shared::classes::games::launch::{CompatRequirement, EpicFrontend};
 use shared::classes::games::{
     Game, InstallationFacts,
     capabilities::AddonSupport,
@@ -21,7 +25,22 @@ pub fn session_active() -> bool {
     runtime::get().is_ok_and(runtime::GameRuntime::session_active)
 }
 
+#[cfg(not(target_os = "linux"))]
 pub fn launch(with_mods: bool) -> Result<()> {
+    start(with_mods)
+}
+
+#[cfg(target_os = "linux")]
+pub fn launch(with_mods: bool) -> Result<()> {
+    start(with_mods, epic_frontend().unwrap_or(EpicFrontend::Epic))
+}
+
+#[cfg(target_os = "linux")]
+pub fn launch_via(with_mods: bool, frontend: EpicFrontend) -> Result<()> {
+    start(with_mods, frontend)
+}
+
+fn start(with_mods: bool, #[cfg(target_os = "linux")] frontend: EpicFrontend) -> Result<()> {
     let runtime = runtime::get()?;
     let guard = runtime.try_begin_session()?;
     let context = guard.context();
@@ -47,6 +66,23 @@ pub fn launch(with_mods: bool) -> Result<()> {
             platform: LaunchPlatform::host(),
         })
         .map_err(|e| anyhow!("Cannot launch {name}: {e}"))?;
+    #[cfg(target_os = "linux")]
+    let plan = {
+        let mut plan = plan;
+        if frontend == EpicFrontend::Heroic
+            && let Some(uri) = launcher.heroic_uri(installation)
+        {
+            info!("Launching {name} through the Heroic Games Launcher");
+            plan.uri = Some(uri);
+            plan.compatibility = match plan.compatibility.take() {
+                Some(CompatRequirement::EpicLauncher { app }) => {
+                    Some(CompatRequirement::HeroicLauncher { app })
+                }
+                other => other,
+            };
+        }
+        plan
+    };
 
     let input = LaunchInput {
         tag: context.tag(),
@@ -59,6 +95,35 @@ pub fn launch(with_mods: bool) -> Result<()> {
         proton_custom_path: text(&profile, game, ProfileKey::ProtonCustomPath),
     };
     runtime.submit(Operation::Launch, guard, EngineCommand::Launch(input))
+}
+
+#[cfg(target_os = "linux")]
+fn heroic_available() -> bool {
+    runtime::get()
+        .ok()
+        .and_then(|r| r.snapshot().context)
+        .is_some_and(|context| heroic_available_for(&context))
+}
+
+#[cfg(target_os = "linux")]
+pub fn heroic_available_for(context: &GameContext) -> bool {
+    let supported = context
+        .installation()
+        .zip(context.game().launcher())
+        .is_some_and(|(installation, launcher)| launcher.heroic_uri(installation).is_some());
+    supported && backend::classes::heroic::is_installed()
+}
+
+#[cfg(target_os = "linux")]
+pub fn epic_frontend() -> Option<EpicFrontend> {
+    if !heroic_available() {
+        return Some(EpicFrontend::Epic);
+    }
+    let context = runtime::get().ok()?.snapshot().context?;
+    let saved = config::read_profile(context.id())
+        .map(|profile| profile.value(ProfileKey::LinuxEpicLauncher, context.game()))
+        .unwrap_or_default();
+    saved.as_str().and_then(EpicFrontend::parse)
 }
 
 pub fn missing_launcher() -> Option<(&'static dyn Game, &'static str)> {

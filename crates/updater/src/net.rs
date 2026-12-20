@@ -113,8 +113,7 @@ pub fn download_from_any(
 fn attempt_path(dest: &Path, attempt: usize) -> PathBuf {
     let name = dest
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     dest.with_file_name(format!("{name}.{attempt}.part"))
 }
 

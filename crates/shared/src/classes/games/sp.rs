@@ -87,8 +87,10 @@ const LOADERS: &[EngineLoader] = &[
 ];
 const COMPONENTS: &[EngineComponent] = &[
     EngineComponent::required("Everlight.asi").deployed_as("Everlight/Everlight.asi"),
-    EngineComponent::required("Configurations/Everlight.cfg").deployed_as("Everlight/Configuration/Everlight.cfg"),
-    EngineComponent::optional("EverlightEngineLib-x64.asi").deployed_as("Everlight/EverlightEngineLib-x64.asi"),
+    EngineComponent::required("Configurations/Everlight.cfg")
+        .deployed_as("Everlight/Configuration/Everlight.cfg"),
+    EngineComponent::optional("EverlightEngineLib-x64.asi")
+        .deployed_as("Everlight/EverlightEngineLib-x64.asi"),
     EngineComponent::optional("Plugins/ipc.asi").deployed_as("Everlight/Plugins/ipc.asi"),
 ];
 
@@ -294,6 +296,12 @@ impl Game for SilverPalace {
 impl LauncherSupport for SilverPalace {
     fn start_methods(&self) -> &[StartMethodDescriptor] {
         START_METHODS
+    }
+
+    #[cfg(target_os = "linux")]
+    fn heroic_uri(&self, installation: &InstallationFacts) -> Option<String> {
+        (installation.distribution() == EPIC)
+            .then(|| format!("heroic://launch?appName={EPIC_APP}&runner=legendary"))
     }
 
     fn launch_plan(&self, request: &LaunchRequest<'_>) -> Result<LaunchPlan> {

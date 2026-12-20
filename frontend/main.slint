@@ -185,6 +185,8 @@ export component MainWindow inherits Window {
     in-out property <int> proton-version-index: 0;
     in property <bool> proton-version-not-recommended: false;
     in property <int> proton-builtin-count: 1;
+    in property <bool> epic-frontend-choice: false;
+    in-out property <int> epic-frontend-index: 0;
     in-out property <bool> telemetry-opt-out: false;
 
     // Theme Properties
@@ -223,6 +225,7 @@ export component MainWindow inherits Window {
     callback proton-version-index-changed(int);
     callback browse-proton-directory();
     callback remove-proton-version(int);
+    callback epic-frontend-index-changed(int);
     callback desktop-entry-changed(bool);
     callback telemetry-opt-out-changed(bool);
 
@@ -249,9 +252,11 @@ export component MainWindow inherits Window {
     in-out property <[PopupDetail]> popup-details: [];
     in-out property <string> popup-notice: "";
     in-out property <string> popup-confirm-label: "";
+    in-out property <string> popup-alt-label: "";
     in-out property <bool> popup-escape-locked: false;
     callback popup-confirm-callback(string);
     callback popup-cancel-callback(string);
+    callback popup-alt-callback(string);
 
     // Addons Page Properties
     in-out property <[AddonItem]> addons: [];
@@ -416,6 +421,7 @@ export component MainWindow inherits Window {
         root.popup-details = [];
         root.popup-notice = "";
         root.popup-confirm-label = "";
+        root.popup-alt-label = "";
         root.popup-escape-locked = false;
     }
 
@@ -1600,6 +1606,8 @@ export component MainWindow inherits Window {
             proton-version-index <=> root.proton-version-index;
             proton-version-not-recommended: root.proton-version-not-recommended;
             proton-builtin-count: root.proton-builtin-count;
+            epic-frontend-choice: root.epic-frontend-choice;
+            epic-frontend-index <=> root.epic-frontend-index;
             telemetry-opt-out <=> root.telemetry-opt-out;
             app-version: root.app-version;
             build-timestamp: root.build-timestamp;
@@ -1641,6 +1649,7 @@ export component MainWindow inherits Window {
             proton-version-index-changed(i) => { root.proton-version-index-changed(i); }
             browse-proton-directory => { root.browse-proton-directory(); }
             remove-proton-version(i) => { root.remove-proton-version(i); }
+            epic-frontend-index-changed(i) => { root.epic-frontend-index-changed(i); }
             desktop-entry-changed(v) => { root.desktop-entry-changed(v); }
             telemetry-opt-out-changed(v) => { root.telemetry-opt-out-changed(v); }
         }
@@ -1670,9 +1679,11 @@ export component MainWindow inherits Window {
             details: root.popup-details;
             notice: root.popup-notice;
             confirm-label: root.popup-confirm-label;
+            alt-label: root.popup-alt-label;
             escape-locked: root.popup-escape-locked;
             confirm => { root.popup-confirm-callback(root.popup-id); reset-popup() }
             cancel => { root.popup-cancel-callback(root.popup-id); reset-popup() }
+            alt => { root.popup-alt-callback(root.popup-id); reset-popup() }
         }
 
         // Points at the controller icon while the "Game Profiles Note" popup is open

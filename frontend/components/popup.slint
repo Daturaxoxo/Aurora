@@ -109,10 +109,12 @@ export component PopupDialog inherits Rectangle {
     in property <[PopupDetail]> details: [];
     in property <string> notice;
     in property <string> confirm-label;
+    in property <string> alt-label;
     in property <bool> escape-locked: false;
 
     callback confirm();
     callback cancel();
+    callback alt();
 
     private property <int> countdown: 0;
     private property <float> countdown-frac: 0.0;
@@ -501,6 +503,12 @@ export component PopupDialog inherits Rectangle {
                             keycap: "Esc";
                             accent: root.accent;
                             clicked => { root.cancel(); }
+                        }
+
+                        if root.alt-label != "": DialogButton {
+                            label: root.alt-label;
+                            accent: root.accent;
+                            clicked => { root.alt(); }
                         }
 
                         DialogButton {

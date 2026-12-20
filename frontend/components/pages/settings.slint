@@ -914,6 +914,9 @@ export component SettingsPage inherits Rectangle {
     in-out property <int> proton-version-index: 0;     // 0=Automatic
     in property <bool> proton-version-not-recommended: false;
     in property <int> proton-builtin-count: 1;         // Automatic + installed builds
+    in property <bool> epic-frontend-choice: false;
+    in-out property <int> epic-frontend-index: 0;      // 0=Ask 1=Epic 2=Heroic
+    callback epic-frontend-index-changed(int);
     callback browse-proton-directory();
     callback remove-proton-version(int);
 
@@ -978,6 +981,7 @@ export component SettingsPage inherits Rectangle {
         { title: Tr.values[TrKey.settings-engine-scale-title], subtitle: Tr.values[TrKey.settings-engine-scale-subtitle], tab: 1, enabled: root.engine-settings && root.show-engine-scale },
         { title: Tr.values[TrKey.settings-linux-args-title], subtitle: Tr.values[TrKey.settings-linux-args-subtitle], tab: 3, enabled: root.is-linux },
         { title: Tr.values[TrKey.settings-proton-version-title], subtitle: Tr.values[TrKey.settings-proton-version-subtitle], tab: 3, enabled: root.is-linux },
+        { title: Tr.values[TrKey.settings-epic-frontend-title], subtitle: Tr.values[TrKey.settings-epic-frontend-subtitle], tab: 3, enabled: root.is-linux && root.epic-frontend-choice },
         { title: Tr.values[TrKey.settings-desktop-entry-title], subtitle: Tr.values[TrKey.settings-desktop-entry-subtitle], tab: 3, enabled: root.is-linux },
         { title: Tr.values[TrKey.settings-developer-mode-title], subtitle: Tr.values[TrKey.settings-developer-mode-subtitle], tab: 2, enabled: true },
         { title: Tr.values[TrKey.settings-export-telemetry-title], subtitle: Tr.values[TrKey.settings-export-telemetry-subtitle], tab: 2, enabled: true },
@@ -1687,6 +1691,23 @@ export component SettingsPage inherits Rectangle {
                                                 font-size: 12px;
                                                 horizontal-alignment: right;
                                             }
+                                        }
+                                    }
+
+                                    if root.epic-frontend-choice: RowDivider { }
+
+                                    if root.epic-frontend-choice: SettingRow {
+                                        title: Tr.values[TrKey.settings-epic-frontend-title];
+                                        subtitle: Tr.values[TrKey.settings-epic-frontend-subtitle];
+
+                                        Dropdown {
+                                            options: [
+                                                Tr.values[TrKey.settings-epic-frontend-ask],
+                                                Tr.values[TrKey.popup-epic-frontend-epic],
+                                                Tr.values[TrKey.popup-epic-frontend-heroic],
+                                            ];
+                                            selected-index <=> root.epic-frontend-index;
+                                            selection-changed(idx) => { root.epic-frontend-index-changed(idx); }
                                         }
                                     }
                                 }
