@@ -2,12 +2,12 @@
 // https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Assets/Exports/Texture/
 
 use anyhow::{Context, Result, bail, ensure};
+use rayon::prelude::*;
 
 use crate::archive::Reader;
 use crate::package::Package;
 use crate::properties::{self, Property};
 use crate::render::{StripFlags, half_to_f32};
-use crate::version::ue5;
 use crate::{Unsupported, bulk};
 
 const PLACEHOLDER_DERIVED_DATA_SIZE: usize = 16;
@@ -92,14 +92,13 @@ impl TextureData {
     }
 }
 
-pub fn read<'a>(pkg: &'a Package, props: &[Property], r: &mut Reader<'a>) -> Result<TextureData> {
-    ensure!(
-        pkg.versions.ue5 >= ue5::UE5_6,
-        Unsupported(format!(
-            "Texture2D from UE5 file version {} (only 5.6 is supported)",
-            pkg.versions.ue5
-        ))
-    );
+pub fn read<'a>(
+    pkg: &'a Package,
+    props: &[Property],
+    r: &mut Reader<'a>,
+    max_size: Option<u32>,
+) -> Result<TextureData> {
+    pkg.versions.ensure_supported("Texture2D")?;
     let texture_strip = StripFlags::read(r)?;
     ensure!(
         texture_strip.editor_stripped(),
@@ -127,7 +126,7 @@ pub fn read<'a>(pkg: &'a Package, props: &[Property], r: &mut Reader<'a>) -> Res
             .and_then(|e| usize::try_from(e).ok())
             .with_context(|| format!("invalid platform data skip offset {skip} at {before}"))?;
         if first.is_none() {
-            let data = platform_data(pkg, r, serialize_mip_data)
+            let data = platform_data(pkg, r, serialize_mip_data, max_size)
                 .with_context(|| format!("{pixel_format} platform data"))?;
             ensure!(
                 r.pos() == skip_to,
@@ -156,6 +155,7 @@ fn platform_data<'a>(
     pkg: &'a Package,
     r: &mut Reader<'a>,
     serialize_mip_data: bool,
+    max_size: Option<u32>,
 ) -> Result<(TexFormat, Vec<Mip>)> {
     let using_derived_data = r.bool8()?;
     ensure!(
@@ -207,7 +207,7 @@ fn platform_data<'a>(
         serialize_mip_data,
         Unsupported("texture without serialized mip data".into())
     );
-    let mut out = Vec::with_capacity(mips.len());
+    let mut stored = Vec::with_capacity(mips.len());
     for (i, (w, h, data)) in mips.into_iter().enumerate() {
         if data.is_empty() {
             continue;
@@ -218,13 +218,24 @@ fn platform_data<'a>(
             "mip {i} ({w}x{h} {format:?}) holds {} bytes, expected {expected}",
             data.len()
         );
-        out.push(Mip {
-            width: w,
-            height: h,
-            data: data.to_vec(),
-        });
+        stored.push((w, h, data));
     }
-    ensure!(!out.is_empty(), "texture has no mip data");
+    ensure!(!stored.is_empty(), "texture has no mip data");
+    if let Some(max_size) = max_size {
+        let keep = stored
+            .iter()
+            .position(|(w, h, _)| *w.max(h) <= max_size)
+            .unwrap_or(stored.len() - 1);
+        stored = vec![stored[keep]];
+    }
+    let out = stored
+        .into_iter()
+        .map(|(width, height, data)| Mip {
+            width,
+            height,
+            data: data.to_vec(),
+        })
+        .collect();
     Ok((format, out))
 }
 
@@ -237,35 +248,58 @@ fn dim(v: i32, what: &str) -> Result<u32> {
 
 type BlockDecoder = fn(&[u8], usize, usize, &mut [u32]) -> Result<(), &'static str>;
 
-fn decode_rgba8(format: TexFormat, m: &Mip) -> Result<Vec<u8>> {
+fn decode_blocks(format: TexFormat, m: &Mip, decode: BlockDecoder) -> Result<Vec<u8>> {
     let (w, h) = (m.width as usize, m.height as usize);
+    if w == 0 || h == 0 {
+        return Ok(Vec::new());
+    }
+    let (dim, block_bytes) = format.block();
+    let mut out = vec![0u8; w * h * 4];
+    out.par_chunks_mut(w * dim * 4)
+        .zip(m.data.par_chunks(w.div_ceil(dim) * block_bytes))
+        .try_for_each_init(
+            || vec![0u32; w * dim],
+            |pixels, (rows, blocks)| {
+                decode(blocks, w, rows.len() / (w * 4), pixels)?;
+                for (rgba, pixel) in rows.as_chunks_mut::<4>().0.iter_mut().zip(pixels.iter()) {
+                    let [b, g, r, a] = pixel.to_le_bytes();
+                    *rgba = [r, g, b, a];
+                }
+                Ok::<(), &'static str>(())
+            },
+        )
+        .map_err(|e| anyhow::anyhow!("{format:?} decode failed: {e}"))?;
+    Ok(out)
+}
+
+fn decode_rgba8(format: TexFormat, m: &Mip) -> Result<Vec<u8>> {
     let expected = format.mip_size(m.width, m.height);
     ensure!(
         m.data.len() >= expected,
         "mip holds {} bytes, expected {expected}",
         m.data.len()
     );
-    let px = w * h;
-    let mut out = Vec::with_capacity(px * 4);
-    let block = |f: BlockDecoder| {
-        let mut buf = vec![0u32; px];
-        f(&m.data, w, h, &mut buf).map_err(|e| anyhow::anyhow!("{format:?} decode failed: {e}"))?;
-        Ok::<_, anyhow::Error>(buf)
+    let block_decoder: Option<BlockDecoder> = match format {
+        TexFormat::Bc1 => Some(texture2ddecoder::decode_bc1),
+        TexFormat::Bc3 => Some(texture2ddecoder::decode_bc3),
+        TexFormat::Bc4 => Some(texture2ddecoder::decode_bc4),
+        TexFormat::Bc5 => Some(texture2ddecoder::decode_bc5),
+        TexFormat::Bc6hUf16 => Some(texture2ddecoder::decode_bc6_unsigned),
+        TexFormat::Bc7 => Some(texture2ddecoder::decode_bc7),
+        _ => None,
     };
-    let bgra = |buf: Vec<u32>, out: &mut Vec<u8>| {
-        for p in buf {
-            let [b, g, r, a] = p.to_le_bytes();
-            out.extend_from_slice(&[r, g, b, a]);
-        }
-    };
+    if let Some(decode) = block_decoder {
+        return decode_blocks(format, m, decode);
+    }
+    let mut out = Vec::with_capacity(m.width as usize * m.height as usize * 4);
     let unorm = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     match format {
-        TexFormat::Bc1 => bgra(block(texture2ddecoder::decode_bc1)?, &mut out),
-        TexFormat::Bc3 => bgra(block(texture2ddecoder::decode_bc3)?, &mut out),
-        TexFormat::Bc4 => bgra(block(texture2ddecoder::decode_bc4)?, &mut out),
-        TexFormat::Bc5 => bgra(block(texture2ddecoder::decode_bc5)?, &mut out),
-        TexFormat::Bc6hUf16 => bgra(block(texture2ddecoder::decode_bc6_unsigned)?, &mut out),
-        TexFormat::Bc7 => bgra(block(texture2ddecoder::decode_bc7)?, &mut out),
+        TexFormat::Bc1
+        | TexFormat::Bc3
+        | TexFormat::Bc4
+        | TexFormat::Bc5
+        | TexFormat::Bc6hUf16
+        | TexFormat::Bc7 => {}
         TexFormat::Bgra8 => {
             for c in m.data[..expected].as_chunks::<4>().0 {
                 out.extend_from_slice(&[c[2], c[1], c[0], c[3]]);

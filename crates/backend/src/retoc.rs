@@ -29,12 +29,13 @@ use retoc::{
     iostore::{self, ChunkInfo, IoStoreTrait, PackageInfo},
     legacy_asset::FLegacyPackageHeader,
     pak_path_to_game_path,
-    ser::WriteExt as _,
+    ser::{ReadExt as _, WriteExt as _},
     shader_library::{
         get_shader_asset_info_filename_from_library_filename, rebuild_shader_library_from_io_store,
     },
-    version::EngineVersion,
 };
+
+pub use retoc::version::EngineVersion;
 
 #[derive(Copy, Clone)]
 pub struct PakSettings {
@@ -371,18 +372,86 @@ impl IoStoreTrait for LayeredStore {
     }
 }
 
-pub fn open_layer(dir: &Path, aes_key: Option<&str>) -> Result<SharedStore> {
-    let mut config = Config::default();
-    if let Some(key) = aes_key {
-        config.aes_keys.insert(
-            FGuid::default(),
-            AesKey::from_str(key).context("invalid AES key")?,
-        );
+pub struct AesKeys {
+    main: String,
+    keys: HashMap<FGuid, AesKey>,
+}
+
+impl AesKeys {
+    pub fn parse(text: &str) -> Result<Self> {
+        let text = text.trim();
+        if !text.starts_with('{') {
+            return Self::new(text);
+        }
+        let json: serde_json::Value = serde_json::from_str(text).context("invalid AES key list")?;
+        let main = json["mainKey"]
+            .as_str()
+            .context("the AES key list has no mainKey")?;
+        let mut keys = Self::new(main)?;
+        for entry in json["dynamicKeys"].as_array().into_iter().flatten() {
+            let (Some(guid), Some(key)) = (entry["guid"].as_str(), entry["key"].as_str()) else {
+                continue;
+            };
+            let key =
+                AesKey::from_str(key).with_context(|| format!("invalid AES key for {guid}"))?;
+            keys.keys.insert(parse_guid(guid)?, key);
+        }
+        Ok(keys)
     }
 
-    iostore::open(dir, Arc::new(config))
+    fn new(main: &str) -> Result<Self> {
+        let key = AesKey::from_str(main).context("invalid AES key")?;
+        Ok(Self {
+            main: main.to_string(),
+            keys: HashMap::from([(FGuid::default(), key)]),
+        })
+    }
+
+    pub fn main(&self) -> &str {
+        &self.main
+    }
+}
+
+fn parse_guid(text: &str) -> Result<FGuid> {
+    let value = u128::from_str_radix(&text.replace('-', ""), 16)
+        .with_context(|| format!("invalid key guid {text}"))?;
+    let mut bytes = Vec::with_capacity(16);
+    for shift in [96, 64, 32, 0] {
+        bytes.extend_from_slice(&((value >> shift) as u32).to_le_bytes());
+    }
+    Cursor::new(bytes).de()
+}
+
+fn key_config(keys: Option<&AesKeys>) -> Arc<Config> {
+    Arc::new(Config {
+        aes_keys: keys.map(|k| k.keys.clone()).unwrap_or_default(),
+        ..Default::default()
+    })
+}
+
+pub fn open_layer(dir: &Path, keys: Option<&AesKeys>) -> Result<SharedStore> {
+    iostore::open(dir, key_config(keys))
         .map(Arc::from)
         .with_context(|| format!("failed to open IoStore containers in {}", dir.display()))
+}
+
+pub fn open_containers(paths: &[PathBuf], keys: Option<&AesKeys>) -> Vec<SharedStore> {
+    let config = key_config(keys);
+    let mut containers: Vec<SharedStore> = paths
+        .par_iter()
+        .filter_map(|path| match iostore::open(path, config.clone()) {
+            Ok(container) => Some(Arc::from(container)),
+            Err(e) => {
+                warn!("skipping {}: {e:#}", path.display());
+                None
+            }
+        })
+        .collect();
+    containers.sort_by(|a, b| {
+        iostore::sort_container_name(b.container_name())
+            .cmp(&iostore::sort_container_name(a.container_name()))
+    });
+    containers
 }
 
 pub fn package_id_from_path(game_path: &str) -> u64 {
@@ -407,6 +476,13 @@ pub struct ZenPackageEntry {
 
 pub fn list_packages(store: &dyn IoStoreTrait) -> Vec<ZenPackageEntry> {
     packages(store).collect()
+}
+
+pub fn container_packages(store: &dyn IoStoreTrait) -> Vec<(String, Vec<ZenPackageEntry>)> {
+    store
+        .child_containers()
+        .map(|c| (c.container_name().to_string(), list_packages(c)))
+        .collect()
 }
 
 pub fn packages(store: &dyn IoStoreTrait) -> impl Iterator<Item = ZenPackageEntry> + '_ {
@@ -470,9 +546,9 @@ pub struct ZenReader {
 }
 
 impl ZenReader {
-    pub fn new(store: Box<dyn IoStoreTrait>) -> Self {
+    pub fn new(store: Box<dyn IoStoreTrait>, version: EngineVersion) -> Self {
         let script_cells = build_verse_cell_store(&vec![]);
-        let fallback = EngineVersion::UE5_6.package_file_version();
+        let fallback = version.package_file_version();
         let cell = ZenCell::new(store, |store| {
             FZenPackageContext::create(store.as_ref(), Some(fallback), Some(script_cells))
         });
@@ -561,8 +637,8 @@ pub struct LegacyDataResource {
     pub raw_size: i64,
 }
 
-pub fn parse_legacy_header(uasset: &[u8]) -> Result<LegacyHeader> {
-    let fallback = EngineVersion::UE5_6.package_file_version();
+pub fn parse_legacy_header(uasset: &[u8], version: EngineVersion) -> Result<LegacyHeader> {
+    let fallback = version.package_file_version();
     let header = FLegacyPackageHeader::deserialize(&mut Cursor::new(uasset), Some(fallback))
         .context("failed to parse legacy package header")?;
     let name = |n| -> Result<String> { Ok(header.name_map.get(n)?.into_owned()) };

@@ -3,7 +3,7 @@ import { Motion, Preferences, Config, Spotlight, Gestures, Sounds } from "../glo
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Navigation, Page } from "../global/navigation.slint";
-import { Modules, ModuleRow, ModuleWarning, ModuleImport } from "../global/data.slint";
+import { Games, Modules, ModuleRow, ModuleWarning, ModuleImport } from "../global/data.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { ActionButton, Toggle, TextField, Badge } from "../library/controls.slint";
 import { Gate, SectionTitle, Fact } from "../library/layout.slint";
@@ -622,8 +622,7 @@ export component ModulesPage inherits Rectangle {
     }
 
     function switch-loader() {
-        Config.loader-proxy = Config.loader-proxy == 1 ? 2 : 0;
-        Config.loader-provider = 0;
+        Games.change-loader(0);
     }
 
     function open-settings() {

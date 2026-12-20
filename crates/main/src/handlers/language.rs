@@ -95,6 +95,7 @@ fn switch(main_window: &MainWindow) {
         english,
     }));
     apply(main_window);
+    crate::handlers::config::loader_options(main_window);
     main_window.global::<Session>().invoke_pick_greeting();
     info!("Language set to {code}");
 }

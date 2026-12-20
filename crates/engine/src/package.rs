@@ -3,7 +3,7 @@ use crate::Engine;
 use anyhow::{Context, Result, anyhow};
 use log::*;
 use md5::{Digest, Md5};
-use shared::config::{self, key};
+use shared::config;
 use shared::downloads;
 use std::fs;
 use std::io;
@@ -208,11 +208,8 @@ fn remove(path: &Path, is_dir: bool) -> io::Result<()> {
 }
 
 pub fn get_wrapper(engine: &dyn Engine) -> Result<PathBuf> {
-    let proxy = format!(
-        "{}.dll",
-        config::setting::<String>(engine.id(), key::LOADER_PROXY)
-            .unwrap_or_else(|| "version".into())
-    );
+    let (_, proxy) = engine.selected_loader();
+    let proxy = format!("{proxy}.dll");
     let wrappers = game_dir(engine).join("package").join(WRAPPERS_FOLDER);
 
     let wrapper = fs::read_dir(&wrappers)

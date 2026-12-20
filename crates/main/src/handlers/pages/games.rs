@@ -1,11 +1,15 @@
 use crate::handlers::config;
-use crate::{Confirm, ConfirmKind, Game, GameState, Games, LaunchState, MainWindow, Strings};
+use crate::{
+    Confirm, ConfirmKind, Game, GameState, Games, LaunchState, MainWindow, Navigation, Page,
+    Strings,
+};
 use engine::monitor::{self, GameStatus};
 use engine::{Engine, launcher};
 use log::*;
 use shared::config::{File, key};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) {
@@ -21,7 +25,7 @@ pub fn register(main_window: &MainWindow) {
 
     let weak = main_window.as_weak();
     games.on_switch(move |index| {
-        let Some(w) = weak.upgrade() else { return };
+        static REQUEST: AtomicUsize = AtomicUsize::new(0);
         let Some(game) = model.row_data(index as usize) else {
             return;
         };
@@ -32,16 +36,40 @@ pub fn register(main_window: &MainWindow) {
             );
             return;
         }
-        info!("UI: Trying to switch to game: {}", game.name);
-        config::save(&w);
-        engine::set_active(&game.id);
-        w.global::<Games>().set_active(index);
-        config::reload(&w);
-        super::settings::load_launch(&w);
-        super::lua::refresh(&w);
-        super::modules::refresh(&w);
-        super::addons::refresh(&w);
-        heads_up(&w, &game.id);
+        let request = REQUEST.fetch_add(1, Ordering::Relaxed) + 1;
+        let id = game.id.to_string();
+        if engine::active_id() == Some(id.as_str()) {
+            return;
+        }
+        let weak = weak.clone();
+        std::thread::spawn(move || {
+            let file = File::game(&id);
+            let first_run = !file.path().exists();
+            shared::config::preload(file);
+            let launch = File::launch(&id);
+            shared::config::preload(launch.clone());
+            let data = super::settings::read_launch(Some(launch));
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                if REQUEST.load(Ordering::Relaxed) != request {
+                    return;
+                }
+                config::save(&w, true);
+                engine::set_active(&id);
+                w.global::<Games>().set_active(index);
+                config::reload_game(&w);
+                super::settings::load_launch(&w, data);
+
+                match w.global::<Navigation>().get_current() {
+                    Page::LuaScripting => super::lua::refresh(&w),
+                    Page::ThirdPartyModules => super::modules::refresh(&w),
+                    Page::Addons => super::addons::refresh(&w),
+                    _ => {}
+                }
+                if first_run {
+                    heads_up(&w, &id);
+                }
+            });
+        });
     });
 
     games.on_launch(|id| {
@@ -108,7 +136,7 @@ fn apply_status(main_window: &MainWindow, id: &str, status: GameStatus) {
 fn heads_up(main_window: &MainWindow, id: &str) {
     let mut seen: Vec<String> =
         shared::config::get(&File::State, key::GAMES_SEEN).unwrap_or_default();
-    if seen.iter().any(|game| game == id) || File::game(id).path().exists() {
+    if seen.iter().any(|game| game == id) {
         return;
     }
     seen.push(id.to_string());
@@ -147,7 +175,7 @@ fn sync(main_window: &MainWindow, model: &Rc<VecModel<Game>>) {
         && Some(game.id.as_str()) != stored
     {
         engine::set_active(&game.id);
-        config::reload(main_window);
+        config::reload_game(main_window);
     }
     games.set_active(index.map_or(-1, |i| i as i32));
 }

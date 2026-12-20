@@ -5,11 +5,11 @@
 use anyhow::{Context, Result, bail, ensure};
 
 use crate::archive::Reader;
-use crate::mesh::{self, Aabb, LodData, MaterialSlot, MeshData, Section};
+use crate::mesh::{self, Aabb, LodData, MaterialSlot, MeshData, MeshDetail, Section};
 use crate::package::Package;
 use crate::properties::{self, Property};
 use crate::render::{self, StripFlags};
-use crate::version::{Custom, Versions, gates, ue5};
+use crate::version::{Custom, Versions, gates};
 use crate::{Unsupported, bulk};
 
 const CDSF_ADJACENCY_DATA: u8 = 1;
@@ -38,15 +38,10 @@ pub fn read<'a>(
     export: usize,
     props: &[Property],
     r: &mut Reader<'a>,
+    detail: MeshDetail,
 ) -> Result<MeshData> {
     let v = &pkg.versions;
-    ensure!(
-        v.ue5 >= ue5::UE5_6,
-        Unsupported(format!(
-            "StaticMesh from UE5 file version {} (only 5.6 is supported)",
-            v.ue5
-        ))
-    );
+    v.ensure_supported("StaticMesh")?;
     let strip = StripFlags::read(r)?;
     let cooked = r.bool32()?;
     let _body_setup = r.i32()?;
@@ -67,6 +62,9 @@ pub fn read<'a>(
     for i in 0..lod_count {
         let lod = read_lod(pkg, r, v).with_context(|| format!("LOD {i}"))?;
         lods.extend(lod);
+        if detail == MeshDetail::Preview && !lods.is_empty() {
+            break;
+        }
     }
 
     let nanite = properties::find(props, "NaniteSettings")
@@ -140,7 +138,9 @@ fn read_section(r: &mut Reader, v: &Versions) -> Result<RawSection> {
 fn read_lod<'a>(pkg: &'a Package, r: &mut Reader<'a>, v: &Versions) -> Result<Option<LodData>> {
     let strip = StripFlags::read(r)?;
     let raw_sections = r.vec(36, |r| read_section(r, v))?;
-    render::skip_box_sphere_bounds(r, v)?;
+    if v.ue5_6() {
+        render::skip_box_sphere_bounds(r, v)?;
+    }
     let _max_deviation = r.f32()?;
     let cooked_out = r.bool32()?;
     let inlined = r.bool32()?;
@@ -157,7 +157,9 @@ fn read_lod<'a>(pkg: &'a Package, r: &mut Reader<'a>, v: &Versions) -> Result<Op
         if v.custom(Custom::UE5ReleaseStream) < gates::UE5_RELEASE_REMOVING_TESSELLATION {
             skip += 2 * 4;
         }
-        skip += 6 * 4;
+        if v.static_ray_tracing_header() {
+            skip += 6 * 4;
+        }
         r.skip(skip)?;
         if payload.is_empty() {
             None
@@ -242,22 +244,24 @@ fn read_buffers(r: &mut Reader, v: &Versions, section_count: usize) -> Result<Bu
     }
     out.indices = render::index_buffer(r).context("index buffer")?;
     if !strip.class_stripped(CDSF_REVERSED_INDEX_BUFFER) {
-        render::index_buffer(r).context("reversed index buffer")?;
+        render::skip_index_buffer(r).context("reversed index buffer")?;
     }
-    render::index_buffer(r).context("depth-only index buffer")?;
+    render::skip_index_buffer(r).context("depth-only index buffer")?;
     if !strip.class_stripped(CDSF_REVERSED_INDEX_BUFFER) {
-        render::index_buffer(r).context("reversed depth-only index buffer")?;
+        render::skip_index_buffer(r).context("reversed depth-only index buffer")?;
     }
     if !strip.editor_stripped() {
-        render::index_buffer(r).context("wireframe index buffer")?;
+        render::skip_index_buffer(r).context("wireframe index buffer")?;
     }
     if v.custom(Custom::UE5ReleaseStream) < gates::UE5_RELEASE_REMOVING_TESSELLATION
         && !strip.class_stripped(CDSF_ADJACENCY_DATA)
     {
-        render::index_buffer(r).context("adjacency index buffer")?;
+        render::skip_index_buffer(r).context("adjacency index buffer")?;
     }
     if !strip.class_stripped(CDSF_RAY_TRACING_RESOURCES) {
-        r.skip(6 * 4)?;
+        if v.static_ray_tracing_header() {
+            r.skip(6 * 4)?;
+        }
         render::skip_bulk_array(r).context("ray tracing geometry")?;
     }
     for _ in 0..=section_count {
@@ -275,9 +279,13 @@ pub(crate) fn position_buffer(r: &mut Reader) -> Result<Vec<[f32; 3]>> {
         num >= 0 && count == num as usize,
         "position buffer holds {count} vertices, header says {num}"
     );
-    r.vec_n(count, |r| {
-        Ok(mesh::position([r.f32()?, r.f32()?, r.f32()?]))
-    })
+    let floats = r.bytes(count * 12)?.as_chunks::<4>().0;
+    Ok(floats
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|p| mesh::position(p.map(f32::from_le_bytes)))
+        .collect())
 }
 
 pub(crate) fn static_mesh_vertex_buffer(r: &mut Reader, v: &Versions) -> Result<Buffers> {

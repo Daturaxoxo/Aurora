@@ -1,19 +1,26 @@
 use crate::handlers::language;
-use crate::{MainWindow, ModelViewer, ModelViewerWindow, Strings};
+use crate::{MainWindow, ModelViewer, ModelViewerWindow, OutfitPart, Strings};
 use anyhow::{Context, Result, anyhow};
+use backend::retoc::AesKeys;
+use engine::Engine;
 use log::{error, info};
-use model_viewer::{GlPreview, OrbitCamera, PreviewModel, Vfs, glow};
+use model_viewer::{Game, GlPreview, OrbitCamera, Outfit, Outfits, PreviewModel, Vfs, glow};
 use slint::{
-    BorrowedOpenGLTextureBuilder, BorrowedOpenGLTextureOrigin, ComponentHandle, GraphicsAPI,
-    RenderingState,
+    BorrowedOpenGLTextureBuilder, BorrowedOpenGLTextureOrigin, CloseRequestResponse,
+    ComponentHandle, GraphicsAPI, Image, Model, ModelRc, RenderingState, SharedString, VecModel,
 };
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-static VFS: Mutex<Option<Vfs>> = Mutex::new(None);
+const NO_WINDOW: u64 = 0;
+
+static VFS: Mutex<Option<(Game, Vfs)>> = Mutex::new(None);
+static OPEN_WINDOW: AtomicU64 = AtomicU64::new(NO_WINDOW);
+static NEXT_WINDOW: AtomicU64 = AtomicU64::new(NO_WINDOW + 1);
 
 thread_local! {
     static CURRENT: RefCell<Option<Viewer>> = const { RefCell::new(None) };
@@ -23,6 +30,21 @@ thread_local! {
 struct Viewer {
     window: ModelViewerWindow,
     view: Rc<RefCell<View>>,
+    dir: PathBuf,
+    outfits: Vec<Outfit>,
+    parts: Vec<usize>,
+}
+
+enum Request {
+    Mod,
+    Pak(String),
+    Outfit(String, Outfit),
+}
+
+struct Loaded {
+    paks: Option<Vec<String>>,
+    outfits: Option<Outfits>,
+    model: Result<PreviewModel>,
 }
 
 #[derive(Default)]
@@ -30,6 +52,7 @@ struct View {
     pending: Option<PreviewModel>,
     camera: OrbitCamera,
     dirty: bool,
+    hidden: bool,
 }
 
 pub fn register(main_window: &MainWindow) {
@@ -84,6 +107,16 @@ fn open() {
         }
     });
 
+    window.on_select_pak(select_pak);
+    window.on_select_outfit(select_outfit);
+    window.on_select_part(select_part);
+
+    let window_id = NEXT_WINDOW.fetch_add(1, Ordering::SeqCst);
+    window.window().on_close_requested(move || {
+        release_mod(window_id);
+        CloseRequestResponse::HideWindow
+    });
+
     if let Err(e) = attach_renderer(&window, view.clone()) {
         window.set_status(format!("{e}").into());
     }
@@ -92,77 +125,245 @@ fn open() {
         return;
     }
 
+    OPEN_WINDOW.store(window_id, Ordering::SeqCst);
+    CURRENT.with_borrow_mut(|current| {
+        *current = Some(Viewer {
+            window,
+            view,
+            dir: dir.clone(),
+            outfits: Vec::new(),
+            parts: Vec::new(),
+        })
+    });
+    start_load(dir, Request::Mod);
+}
+
+fn release_mod(window_id: u64) {
+    let was_open = OPEN_WINDOW
+        .compare_exchange(window_id, NO_WINDOW, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok();
+    if was_open {
+        std::thread::spawn(|| {
+            if let Ok(mut guard) = VFS.lock() {
+                unmount_if_closed(&mut guard);
+            }
+        });
+    }
+}
+
+fn unmount_if_closed(mounted: &mut Option<(Game, Vfs)>) {
+    if OPEN_WINDOW.load(Ordering::SeqCst) == NO_WINDOW
+        && let Some((_, vfs)) = mounted
+    {
+        vfs.unmount_mod();
+    }
+}
+
+fn select_pak(index: i32) {
+    let request = CURRENT.with_borrow_mut(|current| {
+        let viewer = current.as_mut()?;
+        let window = &viewer.window;
+        let pak = window.get_paks().row_data(usize::try_from(index).ok()?)?;
+        window.set_pak_index(index);
+        window.set_outfits(ModelRc::default());
+        window.set_parts(ModelRc::default());
+        viewer.outfits.clear();
+        viewer.parts.clear();
+        show_loading(viewer);
+        Some((viewer.dir.clone(), Request::Pak(pak.to_string())))
+    });
+    if let Some((dir, request)) = request {
+        start_load(dir, request);
+    }
+}
+
+fn select_outfit(index: i32) {
+    let request = CURRENT.with_borrow(|current| {
+        let viewer = current.as_ref()?;
+        let window = &viewer.window;
+        let outfit = viewer.outfits.get(usize::try_from(index).ok()?)?.clone();
+        let pak = window
+            .get_paks()
+            .row_data(usize::try_from(window.get_pak_index()).ok()?)?;
+        window.set_outfit_index(index);
+        show_parts(viewer);
+        show_loading(viewer);
+        Some((viewer.dir.clone(), Request::Outfit(pak.to_string(), outfit)))
+    });
+    if let Some((dir, request)) = request {
+        start_load(dir, request);
+    }
+}
+
+fn part_stride(parts: &[usize], part: usize) -> usize {
+    parts.iter().skip(part + 1).product()
+}
+
+fn select_part(part: i32, option: i32) {
+    let index = CURRENT.with_borrow(|current| {
+        let viewer = current.as_ref()?;
+        let (part, option) = (usize::try_from(part).ok()?, usize::try_from(option).ok()?);
+        let index = usize::try_from(viewer.window.get_outfit_index()).ok()?;
+        let stride = part_stride(&viewer.parts, part);
+        let selected = index / stride % viewer.parts.get(part)?;
+        i32::try_from(index - selected * stride + option * stride).ok()
+    });
+    if let Some(index) = index {
+        select_outfit(index);
+    }
+}
+
+fn show_parts(viewer: &Viewer) {
+    let index = usize::try_from(viewer.window.get_outfit_index()).unwrap_or_default();
+    let parts: Vec<OutfitPart> = viewer
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(part, &count)| OutfitPart {
+            index: (index / part_stride(&viewer.parts, part) % count) as i32,
+            count: count as i32,
+        })
+        .collect();
+    viewer.window.set_parts(ModelRc::new(VecModel::from(parts)));
+}
+
+fn show_loading(viewer: &Viewer) {
+    let window = &viewer.window;
+    viewer.view.borrow_mut().hidden = true;
+    window.set_busy(true);
+    window.set_frame(Image::default());
+    window.set_status(window.global::<Strings>().get_viewer_loading());
+}
+
+fn start_load(dir: PathBuf, request: Request) {
     let generation = GENERATION.with(|g| {
         g.set(g.get() + 1);
         g.get()
     });
-    CURRENT.with_borrow_mut(|current| *current = Some(Viewer { window, view }));
     std::thread::spawn(move || {
-        let result = load(&dir);
+        let result = load(&dir, request);
         let _ = slint::invoke_from_event_loop(move || deliver(generation, result));
     });
 }
 
-fn load(dir: &Path) -> Result<PreviewModel> {
+fn mount(engine: &dyn Engine, viewer: &dyn engine::ModelViewer, game: Game) -> Result<Vfs> {
+    let content_path = viewer
+        .content_path()
+        .context("Model Viewer could not get the Content path.")?;
+    let bin_dir = std::env::current_dir()
+        .context("Couldn't get current directory.")?
+        .join(engine.bin_dir());
+    let key_list = bin_dir.join("keys.json");
+    let key_path = if key_list.is_file() {
+        key_list
+    } else {
+        bin_dir.join("aes.key")
+    };
+    let keys = std::fs::read_to_string(&key_path)
+        .with_context(|| format!("failed to read the AES key {}", key_path.display()))?;
+    let keys = AesKeys::parse(&keys)?;
+    info!("mounting game files from {}", content_path.display());
+    Vfs::mount(
+        game,
+        &content_path,
+        Some(&keys),
+        Some(&bin_dir.join("mappings.usmap")),
+    )
+}
+
+fn load(dir: &Path, request: Request) -> Result<Loaded> {
     let mut guard = VFS
         .lock()
         .map_err(|_| anyhow::anyhow!("the game files lock is poisoned"))?;
-
-    if guard.is_none() {
-        let Ok(current_dir) = std::env::current_dir() else {
-            return Err(anyhow!("Couldn't get current directory."));
-        };
-
-        if let Some(engine) = engine::active() {
-            if engine.model_viewer().is_none() {
-                return Err(anyhow!(
-                    "The current Engine does not implement the Model Viewer."
-                ));
-            }
-
-            let Some(content_path) = &engine.model_viewer().unwrap().content_path() else {
-                return Err(anyhow!("Model Viewer could not get the Content path."));
-            };
-            let bin_aes = engine.bin_dir().join("aes.key");
-            let bin_usmap = engine.bin_dir().join("mappings.usmap");
-
-            let key = std::fs::read_to_string(current_dir.join(bin_aes))
-                .context("failed to read the AES key")?;
-            info!("mounting game files from {}", content_path.display());
-
-            *guard = Some(Vfs::mount(
-                Path::new(content_path),
-                Some(key.trim()),
-                Some(Path::new(&current_dir.join(bin_usmap))),
-            )?);
-        }
-    }
-
-    let vfs = guard.as_mut().context("game files are not mounted")?;
-    let overlay = vfs.add_overlay(&PathBuf::from(dir), None)?;
-    let model = vfs.load_preview(overlay);
-    vfs.remove_overlay(overlay)?;
-    let model = model?;
-    info!(
-        "model viewer loaded {} ({} vertices, {} textures)",
-        model.name,
-        model.vertices.len(),
-        model.textures.len()
-    );
-    Ok(model)
+    let result = load_mounted(&mut guard, dir, request);
+    unmount_if_closed(&mut guard);
+    result
 }
 
-fn deliver(generation: u64, result: anyhow::Result<PreviewModel>) {
+fn load_mounted(mounted: &mut Option<(Game, Vfs)>, dir: &Path, request: Request) -> Result<Loaded> {
+    let engine = engine::active().context("no game is selected")?;
+    let (Some(viewer), Some(game)) = (engine.model_viewer(), Game::from_id(engine.id())) else {
+        return Err(anyhow!(
+            "The current Engine does not implement the Model Viewer."
+        ));
+    };
+    if mounted.as_ref().is_none_or(|(current, _)| *current != game) {
+        *mounted = None;
+        *mounted = Some((game, mount(engine, viewer, game)?));
+    }
+
+    let (_, vfs) = mounted.as_mut().context("game files are not mounted")?;
+    let (paks, pak, outfit) = match request {
+        Request::Mod => {
+            let paks = vfs.mod_paks(dir)?;
+            let first = paks.first().context("the mod has no paks")?.clone();
+            (Some(paks), first, None)
+        }
+        Request::Pak(pak) => (None, pak, None),
+        Request::Outfit(pak, outfit) => (None, pak, Some(outfit)),
+    };
+    let (outfits, model) = match outfit {
+        Some(outfit) => (None, vfs.load_outfit(dir, &pak, &outfit)),
+        None => match vfs.pak_outfits(dir, &pak) {
+            Ok(outfits) => {
+                let model = match outfits.list.get(outfits.default) {
+                    Some(outfit) => vfs.load_outfit(dir, &pak, outfit),
+                    None => Err(anyhow!("the pak has no outfits")),
+                };
+                (Some(outfits), model)
+            }
+            Err(e) => (None, Err(e)),
+        },
+    };
+    if let Ok(model) = &model {
+        info!(
+            "model viewer loaded {} from {pak} ({} vertices, {} textures)",
+            model.name,
+            model.vertices.len(),
+            model.textures.len()
+        );
+    }
+    Ok(Loaded {
+        paks,
+        outfits,
+        model,
+    })
+}
+
+fn deliver(generation: u64, result: Result<Loaded>) {
     if GENERATION.get() != generation {
         return;
     }
-    CURRENT.with_borrow(|current| {
+    CURRENT.with_borrow_mut(|current| {
         let Some(viewer) = current else { return };
-        match result {
+        let model = result.and_then(|loaded| {
+            if let Some(paks) = loaded.paks {
+                let names: Vec<SharedString> = paks.into_iter().map(SharedString::from).collect();
+                viewer.window.set_paks(ModelRc::new(VecModel::from(names)));
+            }
+            if let Some(outfits) = loaded.outfits {
+                let window = &viewer.window;
+                let default_name = window.global::<Strings>().get_viewer_default_outfit();
+                let names: Vec<SharedString> = outfits
+                    .list
+                    .iter()
+                    .map(|o| o.name.as_deref().map_or(default_name.clone(), Into::into))
+                    .collect();
+                window.set_outfits(ModelRc::new(VecModel::from(names)));
+                window.set_outfit_index(i32::try_from(outfits.default).unwrap_or_default());
+                viewer.outfits = outfits.list;
+                viewer.parts = outfits.parts;
+                show_parts(viewer);
+            }
+            loaded.model
+        });
+        viewer.window.set_busy(false);
+        match model {
             Ok(model) => {
                 let mut v = viewer.view.borrow_mut();
                 v.pending = Some(model);
                 v.dirty = true;
+                v.hidden = false;
                 viewer.window.set_status("".into());
             }
             Err(e) => {
@@ -213,7 +414,7 @@ fn attach_renderer(
                 }
                 let size = w.window().size();
                 let size = (size.width, size.height);
-                if !preview.has_model() || (!v.dirty && size == last_size) {
+                if v.hidden || !preview.has_model() || (!v.dirty && size == last_size) {
                     return;
                 }
                 v.dirty = false;

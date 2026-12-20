@@ -75,7 +75,7 @@ export global SettingsSearch {
         { id: "settings-game-folder", title: Strings.settings-game-folder, description: Strings.settings-game-folder-hint, tab: 2, section: Strings.settings-game, keywords: "path directory install location" },
         { id: "settings-path-finding", title: Strings.settings-path-finding, description: Strings.settings-path-finding-hint, tab: 2, section: Strings.settings-game, keywords: "detect find" },
         { id: "settings-loader-provider", title: Strings.settings-loader-provider, description: Strings.settings-loader-provider-hint, tab: 2, section: Strings.settings-loader, keywords: "" },
-        { id: "settings-loader-proxy", title: Strings.settings-loader-proxy, description: Strings.settings-loader-proxy-hint, tab: 2, section: Strings.settings-loader, keywords: "dll version dbghelp winmm winhttp dwmapi dsound recommended crash reporter audio network display" },
+        { id: "settings-loader-proxy", title: Strings.settings-loader-proxy, description: Strings.settings-loader-proxy-hint, tab: 2, section: Strings.settings-loader, keywords: "dll recommended crash reporter audio network display" },
         { id: "settings-mod-loading", title: Strings.settings-mod-loading, description: Strings.settings-mod-loading-hint, tab: 2, section: Strings.settings-loader, keywords: "signature asset" },
         { id: "settings-skip-version", title: Strings.settings-skip-version, description: Strings.settings-skip-version-hint, tab: 2, section: Strings.settings-launching, keywords: "version check" },
         { id: "settings-start-method", title: Strings.settings-start-method, description: Strings.settings-start-method-hint, tab: 2, section: Strings.settings-launching, keywords: "manual direct launcher" },
@@ -461,11 +461,11 @@ export component SettingsPage inherits Rectangle {
         if Confirm.answer-owner == 4 { Config.lua-scripting = true; }
         if Confirm.answer-owner == 5 { Config.third-party-modules = true; }
         if Confirm.answer-owner == 6 { Config.skip-version-checks = true; }
-        if Confirm.answer-owner == 7 { Config.loader-proxy = 4; }
+        if Confirm.answer-owner == 7 { Config.loader-proxy = Games.extended-proxy; }
     }
 
     changed proxy => {
-        if root.proxy != 4 || Config.loader-provider != 0 { root.last-proxy = root.proxy; }
+        if root.proxy != Games.extended-proxy { root.last-proxy = root.proxy; }
     }
 
     changed shown => {
@@ -1196,36 +1196,26 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-loader-provider";
                         title: Strings.settings-loader-provider;
                         description: Strings.settings-loader-provider-hint;
-                        options: [{ text: "Everlight" }, { text: "UAL" }];
+                        enabled: Games.loader-providers.length > 1;
+                        options: Games.loader-providers;
                         value <=> Config.loader-provider;
-                        picked(index) => {
-                            if index == 1 && Config.loader-proxy > 1 { Config.loader-proxy = 0; }
-                        }
+                        picked(index) => { Games.change-loader(index); }
                     }
                     DropdownRow {
                         search-id: "settings-loader-proxy";
                         title: Strings.settings-loader-proxy;
                         description: Strings.settings-loader-proxy-hint;
-                        options: Config.loader-provider == 0 ? [
-                            { text: Strings.settings-proxy-recommended, details: "version.dll · " + Strings.settings-proxy-recommended-hint },
-                            { text: Strings.settings-proxy-crash, details: "dbghelp.dll · " + Strings.settings-proxy-crash-hint },
-                            { text: Strings.settings-proxy-audio, details: "winmm.dll · " + Strings.settings-proxy-audio-hint },
-                            { text: Strings.settings-proxy-network, details: "winhttp.dll · " + Strings.settings-proxy-network-hint },
-                            { text: Strings.settings-proxy-display, details: "dwmapi.dll · " + Strings.settings-proxy-display-hint },
-                        ] : [
-                            { text: Strings.settings-proxy-recommended, details: "version.dll · " + Strings.settings-proxy-recommended-hint },
-                            { text: Strings.settings-proxy-audio, details: "dsound.dll · " + Strings.settings-proxy-audio-hint },
-                        ];
+                        options: Games.loader-proxies;
                         value <=> Config.loader-proxy;
                         default-value: 0;
                         picked(index) => {
-                            if index != 4 || Config.loader-provider != 0 { return; }
+                            if index != Games.extended-proxy { return; }
                             Config.loader-proxy = root.last-proxy;
                             Confirm.ask(7, ConfirmKind.warning, Strings.confirm-extended, Strings.settings-proxy-extended-warning, Strings.confirm-extended-button);
                             Confirm.note = Strings.settings-proxy-extended-warning-2;
                         }
                         info-kind: InfoKind.warning;
-                        info-shown: Config.loader-provider == 0 && Config.loader-proxy == 4;
+                        info-shown: Config.loader-proxy == Games.extended-proxy;
                         info: [{ text: Strings.settings-proxy-extended-warning }, { text: Strings.settings-proxy-extended-warning-2 }];
                     }
                     DropdownRow {

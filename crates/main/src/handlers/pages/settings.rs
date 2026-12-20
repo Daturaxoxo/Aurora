@@ -235,38 +235,51 @@ pub fn register(main_window: &MainWindow) {
             })
     });
 
-    load_launch(main_window);
+    load_launch(main_window, read_launch(launch_file()));
 }
 
-pub fn load_launch(main_window: &MainWindow) {
-    let options = main_window.global::<LaunchOptions>();
-    let catalog: Vec<LaunchKey> = options.get_catalog().iter().collect();
-    let file = launch_file();
+pub(super) struct LaunchData {
+    lines: String,
+    profiles: Vec<Table>,
+}
+
+pub(super) fn read_launch(file: Option<File>) -> LaunchData {
     let lines: Vec<String> = file
         .as_ref()
         .and_then(|file| config::get(file, key::LAUNCH_OPTIONS))
         .unwrap_or_default();
-    options.set_saved(ModelRc::new(VecModel::from(from_text(
-        &lines.join("\n"),
-        &catalog,
-    ))));
-
-    let stored: Vec<Table> = file
+    let profiles = file
         .as_ref()
         .and_then(|file| config::get(file, key::LAUNCH_PROFILES))
         .unwrap_or_default();
+    
+    LaunchData {
+        lines: lines.join("\n"),
+        profiles,
+    }
+}
+
+pub(super) fn load_launch(main_window: &MainWindow, data: LaunchData) {
+    let options = main_window.global::<LaunchOptions>();
+    let catalog: Vec<LaunchKey> = options.get_catalog().iter().collect();
+    options.set_saved(ModelRc::new(VecModel::from(from_text(
+        &data.lines,
+        &catalog,
+    ))));
+    
     if let Some(model) = options
         .get_profiles()
         .as_any()
         .downcast_ref::<VecModel<LaunchConfig>>()
     {
         model.set_vec(
-            stored
+            data.profiles
                 .iter()
                 .map(|profile| profile_from(profile, &catalog))
                 .collect::<Vec<_>>(),
         );
     }
+    
     options.set_revision(options.get_revision() + 1);
     options.invoke_load();
 }

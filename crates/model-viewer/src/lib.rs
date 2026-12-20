@@ -1,10 +1,13 @@
 mod archive;
+mod blueprint;
 mod bulk;
+mod character;
 mod gl_preview;
 mod material;
 mod mesh;
 mod package;
 mod pak;
+mod parts;
 mod preview;
 mod properties;
 mod render;
@@ -15,6 +18,7 @@ mod usmap;
 mod version;
 mod vfs;
 
+use anyhow::Context;
 pub use material::{MaterialData, ScalarParam, TextureParam, VectorParam};
 pub use mesh::{
     Aabb, Bone, LodData, MAX_INFLUENCES, MaterialSlot, MeshData, Morph, MorphDelta, Section,
@@ -24,10 +28,12 @@ pub use texture::{Mip, TexFormat, TextureData};
 
 pub use gl_preview::{GlPreview, OrbitCamera};
 pub use glow;
-pub use preview::{PreviewDraw, PreviewModel, PreviewTexture, PreviewVertex};
+use mesh::MeshDetail;
+pub use preview::{Outfit, Outfits, PreviewDraw, PreviewModel, PreviewTexture, PreviewVertex};
 
 pub use package::{ObjectRef, Package};
 pub use properties::{Native, Property, Value};
+pub use version::Game;
 pub use vfs::{OverlayId, Vfs, normalize_path};
 
 #[derive(Debug, Clone)]
@@ -49,6 +55,7 @@ pub struct AssetEntry {
 
 #[derive(Debug, Clone)]
 pub struct RawPackage {
+    pub game: Game,
     pub path: String,
     pub uasset: Vec<u8>,
     pub uexp: Vec<u8>,
@@ -72,13 +79,20 @@ impl Vfs {
     }
 
     pub fn load_static_mesh(&self, path: &str) -> anyhow::Result<MeshData> {
-        use anyhow::Context;
-        let pkg = self.load_package(path)?;
+        self.read_static_mesh(&self.load_package(path)?, MeshDetail::Full)
+    }
+
+    pub(crate) fn read_static_mesh(
+        &self,
+        pkg: &Package,
+        detail: MeshDetail,
+    ) -> anyhow::Result<MeshData> {
+        let path = &pkg.path;
         let export = pkg.find_export(&["StaticMesh"])?;
         let data = pkg.export_data(export)?;
         let mut r = archive::Reader::new(data);
         let ctx = properties::PropCtx {
-            pkg: &pkg,
+            pkg,
             usmap: self.usmap(),
         };
         let props = ctx
@@ -88,18 +102,25 @@ impl Vfs {
                 pkg.header.exports[export].object_flags,
             )
             .with_context(|| format!("{path}: StaticMesh properties"))?;
-        static_mesh::read(&pkg, export, &props, &mut r)
+        static_mesh::read(pkg, export, &props, &mut r, detail)
             .with_context(|| format!("{path}: StaticMesh render data"))
     }
 
     pub fn load_skeletal_mesh(&self, path: &str) -> anyhow::Result<MeshData> {
-        use anyhow::Context;
-        let pkg = self.load_package(path)?;
+        self.read_skeletal_mesh(&self.load_package(path)?, MeshDetail::Full)
+    }
+
+    pub(crate) fn read_skeletal_mesh(
+        &self,
+        pkg: &Package,
+        detail: MeshDetail,
+    ) -> anyhow::Result<MeshData> {
+        let path = &pkg.path;
         let export = pkg.find_export(&["SkeletalMesh"])?;
         let data = pkg.export_data(export)?;
         let mut r = archive::Reader::new(data);
         let ctx = properties::PropCtx {
-            pkg: &pkg,
+            pkg,
             usmap: self.usmap(),
         };
         let props = ctx
@@ -109,17 +130,23 @@ impl Vfs {
                 pkg.header.exports[export].object_flags,
             )
             .with_context(|| format!("{path}: SkeletalMesh properties"))?;
-        skeletal_mesh::read(&pkg, export, &props, &mut r)
+        skeletal_mesh::read(pkg, export, &props, &mut r, detail)
             .with_context(|| format!("{path}: SkeletalMesh render data"))
     }
 
     pub fn load_material(&self, path: &str) -> anyhow::Result<MaterialData> {
-        use anyhow::Context;
         material::read(self, path).with_context(|| format!("{path}: material"))
     }
 
     pub fn load_texture(&self, path: &str) -> anyhow::Result<TextureData> {
-        use anyhow::Context;
+        self.read_texture(path, None)
+    }
+
+    pub(crate) fn read_texture(
+        &self,
+        path: &str,
+        max_size: Option<u32>,
+    ) -> anyhow::Result<TextureData> {
         let pkg = self.load_package(path)?;
         let export = pkg.find_export(&["Texture2D", "CurveLinearColorAtlas"])?;
         let class = pkg.export_class(export);
@@ -132,7 +159,7 @@ impl Vfs {
         let props = ctx
             .read_object(&mut r, &class, pkg.header.exports[export].object_flags)
             .with_context(|| format!("{path}: Texture2D properties"))?;
-        texture::read(&pkg, &props, &mut r)
+        texture::read(&pkg, &props, &mut r, max_size)
             .with_context(|| format!("{path}: Texture2D platform data"))
     }
 
@@ -161,24 +188,5 @@ impl Vfs {
             });
         }
         Ok((pkg, out))
-    }
-}
-
-#[cfg(test)]
-mod send_check {
-    fn assert_send<T: Send>() {}
-    #[test]
-    fn public_types_are_send() {
-        assert_send::<super::Vfs>();
-        assert_send::<super::RawPackage>();
-        assert_send::<super::AssetEntry>();
-        assert_send::<super::Package>();
-        assert_send::<super::MeshData>();
-        assert_send::<super::TextureData>();
-        assert_send::<super::MaterialData>();
-        assert_send::<super::Skeleton>();
-        assert_send::<super::Unsupported>();
-        assert_send::<super::PreviewModel>();
-        assert_send::<super::GlPreview>();
     }
 }

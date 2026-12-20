@@ -14,6 +14,7 @@ sysinfo = { version = "0.40.5", default-features = false, features = [
 
 anyhow = { workspace = true }
 log = { workspace = true }
+open = { workspace = true, features = ["shellexecute-on-windows"] }
 rayon = { workspace = true }
 windows-sys = { workspace = true }
 serde = { workspace = true }

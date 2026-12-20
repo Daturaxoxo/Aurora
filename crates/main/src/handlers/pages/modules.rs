@@ -365,10 +365,8 @@ fn save(state: &State) {
 }
 
 fn loader_proxy(game: &str) -> Option<String> {
-    let provider: String = config::setting(game, key::LOADER_PROVIDER)?;
-    (provider == "everlight")
-        .then(|| config::setting(game, key::LOADER_PROXY))
-        .flatten()
+    let (loader, proxy) = engine::get(game)?.selected_loader();
+    (loader.id == "everlight").then(|| proxy.to_owned())
 }
 
 fn warnings(module: &Module, proxy: Option<&str>) -> Vec<Warn> {

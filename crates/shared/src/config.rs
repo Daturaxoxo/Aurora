@@ -190,6 +190,17 @@ pub fn root() -> PathBuf {
     .clone()
 }
 
+pub fn preload(file: File) {
+    if store().contains_key(&file) {
+        return;
+    }
+    let table = load(&file.path());
+    store().entry(file).or_insert(Entry {
+        table,
+        dirty: false,
+    });
+}
+
 pub fn get<T: DeserializeOwned>(file: &File, key: &str) -> Option<T> {
     let stored = with_entry(file, |entry| lookup(&entry.table, key).cloned());
     if let Some(value) = stored {

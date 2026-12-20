@@ -3,11 +3,54 @@
 
 use std::collections::HashMap;
 
+use anyhow::{Result, ensure};
+use backend::retoc::EngineVersion;
+
+use crate::Unsupported;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Game {
+    Nte,
+    SilverPalace,
+}
+
+impl Game {
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "nte" => Some(Game::Nte),
+            "sp" => Some(Game::SilverPalace),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn engine_version(self) -> EngineVersion {
+        match self {
+            Game::Nte => EngineVersion::UE5_6,
+            Game::SilverPalace => EngineVersion::UE5_4,
+        }
+    }
+
+    pub(crate) fn base_color_param(self) -> &'static str {
+        match self {
+            Game::Nte => "BaseColor",
+            Game::SilverPalace => "BaseMap",
+        }
+    }
+
+    fn ue5(self) -> i32 {
+        match self {
+            Game::Nte => ue5::UE5_6,
+            Game::SilverPalace => ue5::UE5_4,
+        }
+    }
+}
+
 pub mod ue5 {
     pub const LARGE_WORLD_COORDINATES: i32 = 1004;
     pub const FSOFTOBJECTPATH_REMOVE_ASSET_PATH_FNAMES: i32 = 1007;
     pub const PROPERTY_TAG_EXTENSION_AND_OVERRIDABLE_SERIALIZATION: i32 = 1011;
     pub const PROPERTY_TAG_COMPLETE_TYPE_NAME: i32 = 1012;
+    pub const UE5_4: i32 = 1012;
     pub const UE5_6: i32 = 1017;
 }
 
@@ -59,6 +102,24 @@ impl Custom {
         }
     }
 
+    const fn ue5_4_default(self) -> i32 {
+        match self {
+            Custom::UE5Main => 119,
+            Custom::FortniteMain => 134,
+            Custom::Rendering => 48,
+            Custom::UE5ReleaseStream => 51,
+            Custom::UE5SpecialProject => 8,
+            _ => self.ue5_6_default(),
+        }
+    }
+
+    const fn default_for(self, game: Game) -> i32 {
+        match game {
+            Game::Nte => self.ue5_6_default(),
+            Game::SilverPalace => self.ue5_4_default(),
+        }
+    }
+
     fn key(self) -> [u8; 16] {
         let mut out = [0u8; 16];
         for (i, part) in self.guid().iter().enumerate() {
@@ -104,31 +165,25 @@ pub mod gates {
 #[derive(Debug, Clone)]
 pub struct Versions {
     pub ue5: i32,
+    game: Game,
     custom: HashMap<[u8; 16], i32>,
-}
-
-impl Default for Versions {
-    fn default() -> Self {
-        Self {
-            ue5: ue5::UE5_6,
-            custom: HashMap::new(),
-        }
-    }
 }
 
 impl Versions {
     pub fn from_package(
+        game: Game,
         file_version_ue5: i32,
         unversioned: bool,
         custom: &[([u8; 16], i32)],
     ) -> Self {
         let ue5 = if unversioned || file_version_ue5 == 0 {
-            ue5::UE5_6
+            game.ue5()
         } else {
             file_version_ue5
         };
         Self {
             ue5,
+            game,
             custom: custom.iter().copied().collect(),
         }
     }
@@ -137,7 +192,29 @@ impl Versions {
         self.custom
             .get(&cv.key())
             .copied()
-            .unwrap_or(cv.ue5_6_default())
+            .unwrap_or(cv.default_for(self.game))
+    }
+
+    pub fn ensure_supported(&self, class: &str) -> Result<()> {
+        ensure!(
+            self.ue5 >= self.game.ue5(),
+            Unsupported(format!(
+                "{class} from UE5 file version {} (this game uses {})",
+                self.ue5,
+                self.game.ue5()
+            ))
+        );
+        Ok(())
+    }
+
+    pub fn ue5_6(&self) -> bool {
+        self.ue5 >= ue5::UE5_6
+    }
+
+    // Silver Palace backports this to its 5.4 engine:
+    // https://github.com/FabianFG/CUE4Parse/commit/cdfa8a2d2cb351331b017f15e0deeca53dc6ea6f
+    pub fn static_ray_tracing_header(&self) -> bool {
+        self.ue5_6() || self.game == Game::SilverPalace
     }
 
     pub fn lwc(&self) -> bool {

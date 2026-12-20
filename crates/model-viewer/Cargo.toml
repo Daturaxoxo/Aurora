@@ -8,6 +8,7 @@ backend = { path = "../backend/" }
 repak = { workspace = true }
 anyhow = { workspace = true }
 log = { workspace = true }
+rayon = { workspace = true }
 aes = "0.8"
 texture2ddecoder = "0.1"
 glow = "0.18"

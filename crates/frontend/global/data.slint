@@ -91,6 +91,10 @@ export global Activity {
 }
 
 export global Games {
+    in-out property <[MenuOption]> loader-providers;
+    in-out property <[MenuOption]> loader-proxies;
+    in-out property <int> extended-proxy: -1;
+    callback change-loader(int);
     in-out property <[Game]> supported: [
         {
             id: "nte",

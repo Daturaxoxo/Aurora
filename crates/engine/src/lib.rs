@@ -127,7 +127,12 @@ pub enum StartMethod {
     Manual,
 }
 
-pub struct LaunchInfo {
+pub enum LaunchInfo {
+    Uri(&'static str),
+    Process(ProcessLaunch),
+}
+
+pub struct ProcessLaunch {
     pub executable_path: PathBuf,
     pub working_directory: PathBuf,
     pub environment: Vec<(String, String)>,
@@ -150,7 +155,41 @@ pub struct ModNaming {
     pub ignored_suffixes: &'static [&'static str],
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ProxyKind {
+    Recommended,
+    Crash,
+    Audio,
+    Network,
+    Display,
+}
+
+pub struct Loader {
+    pub id: &'static str,
+    pub proxies: &'static [(&'static str, ProxyKind)],
+}
+
 pub trait Engine: Send + Sync + 'static {
+    fn loaders(&self) -> &'static [Loader];
+
+    fn selected_loader(&self) -> (&'static Loader, &'static str) {
+        let file = File::game(self.id());
+        let provider = config::get::<String>(&file, key::LOADER_PROVIDER);
+        let proxy = config::get::<String>(&file, key::LOADER_PROXY);
+        let loaders = self.loaders();
+        let loader = loaders
+            .iter()
+            .find(|l| Some(l.id) == provider.as_deref())
+            .unwrap_or(&loaders[0]);
+        let proxy = loader
+            .proxies
+            .iter()
+            .copied()
+            .find(|p| Some(p.0) == proxy.as_deref())
+            .unwrap_or(loader.proxies[0]);
+        (loader, proxy.0)
+    }
+
     // Basic functionality that every Game should implement
     fn id(&self) -> &'static str;
     fn name(&self) -> &'static str;

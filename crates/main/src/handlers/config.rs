@@ -3,6 +3,7 @@ use crate::{
     ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Modules, Preferences,
     Shortcuts, Typography,
 };
+use crate::{Games, MenuOption, Strings};
 use shared::config::{self, File, Value, key};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -48,87 +49,6 @@ macro_rules! bind {
             },)*)*]
         }
     };
-}
-
-// [PUBLIC]
-pub fn register(main_window: &MainWindow) {
-    let timer = Timer::default();
-    let weak = main_window.as_weak();
-    timer.start(TimerMode::Repeated, SAVE_INTERVAL, move || {
-        if let Some(w) = weak.upgrade() {
-            save(&w);
-        }
-    });
-
-    STATE.with_borrow_mut(|state| {
-        *state = Some(State {
-            fields: fields(),
-            baseline: Vec::new(),
-            last: Vec::new(),
-            _timer: timer,
-        })
-    });
-    reload(main_window);
-}
-
-pub fn reload(main_window: &MainWindow) {
-    STATE.with_borrow_mut(|state| {
-        let Some(state) = state else { return };
-        state.baseline.clear();
-        state.last.clear();
-        for field in &state.fields {
-            let file = place(field);
-            let fallback = config::default::<Value>(&File::Settings, field.key);
-            if let Some(value) = config::get::<Value>(&file, field.key).or_else(|| fallback.clone())
-            {
-                (field.write)(main_window, value);
-            }
-            let baseline = config::default(&file, field.key)
-                .or(fallback)
-                .or_else(|| (field.read)(main_window));
-            state.baseline.push(baseline);
-            state.last.push((field.read)(main_window));
-        }
-    });
-}
-
-pub fn save(main_window: &MainWindow) {
-    STATE.with_borrow_mut(|state| {
-        let Some(state) = state else { return };
-        for (i, field) in state.fields.iter().enumerate() {
-            let current = (field.read)(main_window);
-            if current == state.last[i] {
-                continue;
-            }
-            let file = place(field);
-            match &current {
-                Some(value) if Some(value) != state.baseline[i].as_ref() => {
-                    config::set(&file, field.key, value)
-                }
-                _ => config::remove(&file, field.key),
-            }
-            state.last[i] = current;
-        }
-    });
-}
-
-pub fn close(main_window: &MainWindow) {
-    save(main_window);
-    config::flush();
-}
-
-// [PRIVATE]
-fn place(field: &Field) -> File {
-    match field.scope {
-        Scope::State => File::State,
-        Scope::Game => File::game(active_game()),
-        Scope::Settings if config::per_game(field.key) => File::game(active_game()),
-        Scope::Settings => File::Settings,
-    }
-}
-
-fn active_game() -> &'static str {
-    engine::active_id().unwrap_or("unknown")
 }
 
 fn fields() -> Vec<Field> {
@@ -213,8 +133,6 @@ fn fields() -> Vec<Field> {
             SPLIT_TRIGGER => split_trigger,
 
             PATH_FINDING => path_finding,
-            LOADER_PROVIDER => loader_provider,
-            LOADER_PROXY => loader_proxy,
             MOD_LOADING => mod_loading,
             SKIP_VERSION_CHECKS => skip_version_checks,
             START_METHOD => start_method,
@@ -232,12 +150,196 @@ fn fields() -> Vec<Field> {
             DELETE_CACHE_ON_EXIT => delete_cache_on_exit,
         }
         Config in Game {
+            LOADER_PROVIDER => loader_provider,
+            LOADER_PROXY => loader_proxy,
             GAME_DIRECTORY => game_directory,
         }
         Shortcuts in Settings {
             HOTKEYS => bindings,
         }
     }
+}
+
+// [PUBLIC]
+pub fn register(main_window: &MainWindow) {
+    let weak = main_window.as_weak();
+    main_window
+        .global::<Games>()
+        .on_change_loader(move |index| {
+            let Some(w) = weak.upgrade() else { return };
+            let config = w.global::<Config>();
+            config.set_loader_provider(index);
+            config.set_loader_proxy(0);
+            loader_options(&w);
+        });
+    let timer = Timer::default();
+    let weak = main_window.as_weak();
+    timer.start(TimerMode::Repeated, SAVE_INTERVAL, move || {
+        if let Some(w) = weak.upgrade() {
+            save(&w, false);
+        }
+    });
+
+    STATE.with_borrow_mut(|state| {
+        *state = Some(State {
+            fields: fields(),
+            baseline: Vec::new(),
+            last: Vec::new(),
+            _timer: timer,
+        })
+    });
+    load(main_window, false);
+}
+
+pub fn reload_game(main_window: &MainWindow) {
+    load(main_window, true);
+}
+
+fn load(main_window: &MainWindow, game_only: bool) {
+    STATE.with_borrow_mut(|state| {
+        let Some(state) = state else { return };
+        state.baseline.resize(state.fields.len(), None);
+        state.last.resize(state.fields.len(), None);
+        for (i, field) in state.fields.iter().enumerate() {
+            let file = place(field);
+            if game_only && !matches!(file, File::Game(_)) {
+                continue;
+            }
+            let fallback = match field.key {
+                key::LOADER_PROVIDER | key::LOADER_PROXY => names(main_window, field.key)
+                    .and_then(|names| names.first().map(|name| Value::String(name.to_string()))),
+                _ => config::default::<Value>(&File::Settings, field.key),
+            };
+            if let Some(value) = config::get::<Value>(&file, field.key).or_else(|| fallback.clone())
+            {
+                (field.write)(main_window, value);
+            }
+            let baseline = config::default(&file, field.key)
+                .or(fallback)
+                .or_else(|| (field.read)(main_window));
+            state.baseline[i] = baseline;
+            state.last[i] = (field.read)(main_window);
+        }
+    });
+    loader_options(main_window);
+}
+
+pub fn save(main_window: &MainWindow, game_only: bool) {
+    STATE.with_borrow_mut(|state| {
+        let Some(state) = state else { return };
+        for (i, field) in state.fields.iter().enumerate() {
+            if game_only && !matches!(place(field), File::Game(_)) {
+                continue;
+            }
+            let current = (field.read)(main_window);
+            if current == state.last[i] {
+                continue;
+            }
+            let file = place(field);
+            match &current {
+                Some(value) if Some(value) != state.baseline[i].as_ref() => {
+                    config::set(&file, field.key, value)
+                }
+                _ => config::remove(&file, field.key),
+            }
+            state.last[i] = current;
+        }
+    });
+}
+
+pub fn close(main_window: &MainWindow) {
+    save(main_window, false);
+    config::flush();
+}
+
+// [PRIVATE]
+fn place(field: &Field) -> File {
+    match field.scope {
+        Scope::State => File::State,
+        Scope::Game => File::game(active_game()),
+        Scope::Settings if config::per_game(field.key) => File::game(active_game()),
+        Scope::Settings => File::Settings,
+    }
+}
+
+fn active_game() -> &'static str {
+    engine::active_id().unwrap_or("unknown")
+}
+
+fn current_loader(w: &MainWindow) -> Option<&'static engine::Loader> {
+    engine::active()?
+        .loaders()
+        .get(w.global::<Config>().get_loader_provider() as usize)
+}
+
+pub fn loader_options(w: &MainWindow) {
+    use engine::ProxyKind::*;
+    
+    let Some(engine) = engine::active() else {
+        return;
+    };
+    let Some(loader) = current_loader(w) else {
+        return;
+    };
+    
+    let games = w.global::<Games>();
+    let strings = w.global::<Strings>();
+    let providers = engine
+        .loaders()
+        .iter()
+        .map(|loader| MenuOption {
+            text: match loader.id {
+                "everlight" => "Everlight",
+                "ual" => "UAL",
+                id => id,
+            }
+            .into(),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    let proxies = loader
+        .proxies
+        .iter()
+        .map(|&(name, kind)| {
+            let (text, hint) = match kind {
+                Recommended => (
+                    strings.get_settings_proxy_recommended(),
+                    strings.get_settings_proxy_recommended_hint(),
+                ),
+                Crash => (
+                    strings.get_settings_proxy_crash(),
+                    strings.get_settings_proxy_crash_hint(),
+                ),
+                Audio => (
+                    strings.get_settings_proxy_audio(),
+                    strings.get_settings_proxy_audio_hint(),
+                ),
+                Network => (
+                    strings.get_settings_proxy_network(),
+                    strings.get_settings_proxy_network_hint(),
+                ),
+                Display => (
+                    strings.get_settings_proxy_display(),
+                    strings.get_settings_proxy_display_hint(),
+                ),
+            };
+            MenuOption {
+                text,
+                details: format!("{name}.dll · {hint}").into(),
+                ..Default::default()
+            }
+        })
+        .collect::<Vec<_>>();
+    
+    games.set_loader_providers(ModelRc::new(VecModel::from(providers)));
+    games.set_loader_proxies(ModelRc::new(VecModel::from(proxies)));
+    games.set_extended_proxy(
+        loader
+            .proxies
+            .iter()
+            .position(|p| p.1 == Display)
+            .map_or(-1, |i| i as i32),
+    );
 }
 
 fn names(w: &MainWindow, k: &str) -> Option<Vec<SharedString>> {
@@ -255,12 +357,23 @@ fn names(w: &MainWindow, k: &str) -> Option<Vec<SharedString>> {
                     .collect(),
             );
         }
+        key::LOADER_PROVIDER => {
+            return Some(
+                engine::active()?
+                    .loaders()
+                    .iter()
+                    .map(|l| l.id.into())
+                    .collect(),
+            );
+        }
         key::LOADER_PROXY => {
-            let providers = config::options(&File::Settings, key::LOADER_PROVIDER, None)?;
-            let provider = usize::try_from(w.global::<Config>().get_loader_provider())
-                .ok()
-                .and_then(|index| providers.get(index).cloned());
-            config::options(&File::Settings, k, provider.as_deref())?
+            return Some(
+                current_loader(w)?
+                    .proxies
+                    .iter()
+                    .map(|p| p.0.into())
+                    .collect(),
+            );
         }
         _ => config::options(&File::Settings, k, None)?,
     };
@@ -296,7 +409,8 @@ impl Stored for i32 {
             Some(names) => names
                 .iter()
                 .position(|name| Some(name.as_str()) == value.as_str())
-                .and_then(|index| i32::try_from(index).ok()),
+                .and_then(|index| i32::try_from(index).ok())
+                .or_else(|| matches!(k, key::LOADER_PROVIDER | key::LOADER_PROXY).then_some(0)),
             None => value
                 .as_integer()
                 .and_then(|value| i32::try_from(value).ok()),

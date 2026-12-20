@@ -50,13 +50,13 @@ impl Launcher for Nte {
             }
         };
 
-        Ok(LaunchInfo {
+        Ok(LaunchInfo::Process(ProcessLaunch {
             executable_path,
             working_directory: game_path,
             environment: vec![],
             arguments,
             compat,
-        })
+        }))
     }
 
     fn get_inject_destinations(&self) -> Option<Vec<PathBuf>> {

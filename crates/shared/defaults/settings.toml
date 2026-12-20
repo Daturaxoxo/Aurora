@@ -62,8 +62,6 @@ button_volume = 50
 
 [engine]
 path_finding = true
-loader_provider = { default = "everlight", options = ["everlight", "ual"], per_game = true }
-loader_proxy = { default = "version", options = { everlight = ["version", "dbghelp", "winmm", "winhttp", "dwmapi"], ual = ["version", "dsound"] }, per_game = true }
 mod_loading = { default = "signature", options = ["signature", "asset-loader"], per_game = true }
 skip_version_checks = { default = false, per_game = true }
 start_method = { default = "manual", options = ["manual", "direct"], per_game = true }

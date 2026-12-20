@@ -1,20 +1,24 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use backend::retoc::{self, SharedStore, ZenReader};
+use backend::retoc::{self, AesKeys, SharedStore, ZenReader};
 use log::{info, warn};
 
 use crate::pak::{self, PakFile};
 use crate::usmap::Usmap;
-use crate::{AssetEntry, RawPackage};
+use crate::{AssetEntry, Game, RawPackage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OverlayId(u64);
 
 const BASE_DIRS: [&str; 3] = ["PatchPaks", "TagPatchPaks", "Paks"];
 const REQUIRED_BASE_DIR: &str = "Paks";
+
+// Relative to the Content directory
+const SP_DOWNLOAD_DIRS: [&str; 2] = ["../Saved/Paks", "../Saved/PersistentDownloadDir/Paks"];
+const SP_SKIPPED_PREFIXES: [&str; 3] = ["Audio-", "DLC-", "Text-"];
 
 struct Layer {
     name: Arc<str>,
@@ -137,7 +141,14 @@ fn path_hash(path: &str) -> u64 {
     h
 }
 
+struct ModMount {
+    dir: PathBuf,
+    whole_mod: OverlayId,
+    pak: Option<(String, OverlayId)>,
+}
+
 pub struct Vfs {
+    game: Game,
     base: Vec<Layer>,
     base_index: Index,
     base_aliases: HashMap<String, u64>,
@@ -146,10 +157,16 @@ pub struct Vfs {
     next_overlay: u64,
     usmap: Option<Arc<Usmap>>,
     zen: Option<ZenReader>,
+    mod_mount: Option<ModMount>,
 }
 
 impl Vfs {
-    pub fn mount(content_dir: &Path, aes_key: Option<&str>, usmap: Option<&Path>) -> Result<Self> {
+    pub fn mount(
+        game: Game,
+        content_dir: &Path,
+        keys: Option<&AesKeys>,
+        usmap: Option<&Path>,
+    ) -> Result<Self> {
         let usmap = match usmap {
             Some(p) => {
                 let data = std::fs::read(p)
@@ -161,14 +178,10 @@ impl Vfs {
             }
             None => None,
         };
-        let mut base = Vec::new();
-        for sub in BASE_DIRS {
-            let dir = content_dir.join(sub);
-            if sub != REQUIRED_BASE_DIR && !dir.is_dir() {
-                continue;
-            }
-            base.push(open_layer_dir(&dir, aes_key, &format!("base:{sub}"))?);
-        }
+        let mut base = match game {
+            Game::Nte => open_base_dirs(content_dir, keys)?,
+            Game::SilverPalace => vec![open_sp_base(content_dir, keys)?],
+        };
         let mut base_aliases = HashMap::new();
         for layer in &mut base {
             for pkg in std::mem::take(&mut layer.zen_packages) {
@@ -180,6 +193,7 @@ impl Vfs {
         base_aliases.shrink_to_fit();
         let base_index = Index::build(&mut base.iter_mut().collect::<Vec<_>>(), Group::Base, false);
         let mut vfs = Self {
+            game,
             base,
             base_index,
             base_aliases,
@@ -188,18 +202,78 @@ impl Vfs {
             next_overlay: 0,
             usmap,
             zen: None,
+            mod_mount: None,
         };
         vfs.rebuild_overlays();
         Ok(vfs)
     }
 
-    pub fn add_overlay(&mut self, dir: &Path, aes_key: Option<&str>) -> Result<OverlayId> {
-        let id = OverlayId(self.next_overlay);
-        self.next_overlay += 1;
-        let layer = open_layer_dir(dir, aes_key, &format!("overlay:{}", dir.display()))?;
-        self.overlays.push((id, layer));
+    pub fn add_overlay(&mut self, dir: &Path, keys: Option<&AesKeys>) -> Result<OverlayId> {
+        let layer = open_overlay_dir(dir, keys)?;
+        let id = self.push_overlay(layer);
         self.rebuild_overlays();
         Ok(id)
+    }
+
+    pub fn add_overlay_pak(
+        &mut self,
+        dir: &Path,
+        pak: &str,
+        keys: Option<&AesKeys>,
+    ) -> Result<OverlayId> {
+        let layer = open_overlay_pak(dir, pak, keys)?;
+        let id = self.push_overlay(layer);
+        self.rebuild_overlays();
+        Ok(id)
+    }
+
+    pub(crate) fn mount_mod(&mut self, dir: &Path) -> Result<OverlayId> {
+        self.unmount_mod();
+        let whole_mod = self.add_overlay(dir, None)?;
+        self.mod_mount = Some(ModMount {
+            dir: dir.to_path_buf(),
+            whole_mod,
+            pak: None,
+        });
+        Ok(whole_mod)
+    }
+
+    pub(crate) fn mount_mod_pak(&mut self, dir: &Path, pak: &str) -> Result<OverlayId> {
+        if self.mod_mount.as_ref().is_none_or(|m| m.dir != dir) {
+            self.mount_mod(dir)?;
+        }
+        let mounted = self.mod_mount.as_ref().and_then(|m| m.pak.as_ref());
+        if let Some((name, id)) = mounted
+            && name == pak
+        {
+            return Ok(*id);
+        }
+        let previous = mounted.map(|(_, id)| *id);
+        let layer = open_overlay_pak(dir, pak, None)?;
+        self.overlays.retain(|(id, _)| Some(*id) != previous);
+        let id = self.push_overlay(layer);
+        self.rebuild_overlays();
+        if let Some(mount) = &mut self.mod_mount {
+            mount.pak = Some((pak.to_string(), id));
+        }
+        Ok(id)
+    }
+
+    pub fn unmount_mod(&mut self) {
+        let Some(mount) = self.mod_mount.take() else {
+            return;
+        };
+        let pak = mount.pak.map(|(_, id)| id);
+        self.overlays
+            .retain(|(id, _)| *id != mount.whole_mod && Some(*id) != pak);
+        self.rebuild_overlays();
+    }
+
+    fn push_overlay(&mut self, layer: Layer) -> OverlayId {
+        let id = OverlayId(self.next_overlay);
+        self.next_overlay += 1;
+        self.overlays.push((id, layer));
+        id
     }
 
     pub fn remove_overlay(&mut self, id: OverlayId) -> Result<()> {
@@ -224,6 +298,40 @@ impl Vfs {
             .filter(move |e| name.as_ref().is_some_and(|n| Arc::ptr_eq(n, &e.layer)))
     }
 
+    pub(crate) fn overlay_paks(&self, id: OverlayId) -> Result<BTreeMap<String, Vec<String>>> {
+        let (_, layer) = self
+            .overlays
+            .iter()
+            .find(|(oid, _)| *oid == id)
+            .with_context(|| format!("overlay {id:?} is not mounted"))?;
+        let mut paks: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        if let Some(store) = layer.store.as_deref() {
+            for (name, packages) in retoc::container_packages(store) {
+                paks.entry(name)
+                    .or_default()
+                    .extend(packages.into_iter().map(|p| p.game_path));
+            }
+        }
+        for pak in &layer.paks {
+            let Some(stem) = pak.path.file_stem() else {
+                continue;
+            };
+            let paths = paks.entry(stem.to_string_lossy().into_owned()).or_default();
+            for (mounted_lower, mounted) in pak.mounted_files() {
+                if mounted_lower.ends_with(".uasset")
+                    && let Some(path) = retoc::mount_path_to_game_path(mounted)
+                {
+                    paths.push(path);
+                }
+            }
+        }
+        Ok(paks)
+    }
+
+    pub(crate) fn game(&self) -> Game {
+        self.game
+    }
+
     pub fn usmap(&self) -> Option<&Usmap> {
         self.usmap.as_deref()
     }
@@ -240,8 +348,12 @@ impl Vfs {
             .chain(self.base.iter())
             .filter_map(|l| l.store.clone())
             .collect();
-        self.zen = (!stores.is_empty())
-            .then(|| ZenReader::new(Box::new(retoc::LayeredStore::new(stores))));
+        self.zen = (!stores.is_empty()).then(|| {
+            ZenReader::new(
+                Box::new(retoc::LayeredStore::new(stores)),
+                self.game.engine_version(),
+            )
+        });
     }
 
     pub fn list(&self) -> impl Iterator<Item = AssetEntry> + '_ {
@@ -340,6 +452,7 @@ impl Vfs {
                 let zen = self.zen.as_ref().context("no IoStore containers mounted")?;
                 let files = zen.read_legacy(package_id, &game_path)?;
                 Ok(RawPackage {
+                    game: self.game,
                     path: game_path,
                     uasset: files.uasset,
                     uexp: files.uexp,
@@ -367,6 +480,7 @@ impl Vfs {
                     .read_mounted(&format!("{stem}.uexp"))?
                     .with_context(|| format!("{game_path}: missing .uexp"))?;
                 Ok(RawPackage {
+                    game: self.game,
                     path: game_path,
                     uasset,
                     uexp,
@@ -407,23 +521,102 @@ pub fn normalize_path(path: &str) -> String {
     p
 }
 
-fn open_layer_dir(dir: &Path, aes_key: Option<&str>, name: &str) -> Result<Layer> {
+fn open_base_dirs(content_dir: &Path, keys: Option<&AesKeys>) -> Result<Vec<Layer>> {
+    let mut base = Vec::new();
+    for sub in BASE_DIRS {
+        let dir = content_dir.join(sub);
+        if sub != REQUIRED_BASE_DIR && !dir.is_dir() {
+            continue;
+        }
+        base.push(open_layer_dir(&dir, keys, &format!("base:{sub}"), None)?);
+    }
+    Ok(base)
+}
+
+fn open_sp_base(content_dir: &Path, keys: Option<&AesKeys>) -> Result<Layer> {
+    let mut dirs = vec![content_dir.join(REQUIRED_BASE_DIR)];
+    for sub in SP_DOWNLOAD_DIRS {
+        let Ok(entries) = std::fs::read_dir(content_dir.join(sub)) else {
+            continue;
+        };
+        dirs.extend(
+            entries
+                .filter_map(|e| e.ok())
+                .filter(|e| {
+                    let name = e.file_name();
+                    let name = name.to_string_lossy();
+                    !SP_SKIPPED_PREFIXES.iter().any(|p| name.starts_with(p))
+                })
+                .map(|e| e.path())
+                .filter(|p| p.is_dir()),
+        );
+    }
+    let mut utocs = Vec::new();
+    for dir in dirs {
+        utocs.extend(
+            std::fs::read_dir(&dir)
+                .with_context(|| format!("failed to list {}", dir.display()))?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| {
+                    p.extension()
+                        .is_some_and(|x| x.eq_ignore_ascii_case("utoc"))
+                }),
+        );
+    }
+    let containers = retoc::open_containers(&utocs, keys);
+    if containers.is_empty() {
+        bail!(
+            "no readable IoStore containers for {}",
+            content_dir.display()
+        );
+    }
+    info!(
+        "mounted base: {} of {} IoStore containers",
+        containers.len(),
+        utocs.len()
+    );
+    let store: SharedStore = Arc::new(retoc::LayeredStore::new(containers));
+    Ok(Layer {
+        name: Arc::from("base"),
+        zen_packages: retoc::list_packages(&*store),
+        store: Some(store),
+        paks: Vec::new(),
+    })
+}
+
+fn open_overlay_dir(dir: &Path, keys: Option<&AesKeys>) -> Result<Layer> {
+    open_layer_dir(dir, keys, &format!("overlay:{}", dir.display()), None)
+}
+
+fn open_overlay_pak(dir: &Path, pak: &str, keys: Option<&AesKeys>) -> Result<Layer> {
+    let name = format!("overlay:{}", dir.join(pak).display());
+    open_layer_dir(dir, keys, &name, Some(pak))
+}
+
+fn open_layer_dir(
+    dir: &Path,
+    keys: Option<&AesKeys>,
+    name: &str,
+    only: Option<&str>,
+) -> Result<Layer> {
     if !dir.is_dir() {
         bail!("{} is not a directory", dir.display());
     }
-    let has_utoc = std::fs::read_dir(dir)
-        .with_context(|| format!("failed to list {}", dir.display()))?
-        .filter_map(|e| e.ok())
-        .any(|e| {
-            e.path()
-                .extension()
-                .is_some_and(|x| x.eq_ignore_ascii_case("utoc"))
-        });
-    let store = if has_utoc {
-        Some(retoc::open_layer(dir, aes_key)?)
-    } else {
-        None
+    let store_path = match only {
+        Some(stem) => Some(dir.join(format!("{stem}.utoc"))).filter(|p| p.is_file()),
+        None => std::fs::read_dir(dir)
+            .with_context(|| format!("failed to list {}", dir.display()))?
+            .filter_map(|e| e.ok())
+            .any(|e| {
+                e.path()
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("utoc"))
+            })
+            .then(|| dir.to_path_buf()),
     };
+    let store = store_path
+        .map(|p| retoc::open_layer(&p, keys))
+        .transpose()?;
     let zen_packages = store
         .as_deref()
         .map(retoc::list_packages)
@@ -433,6 +626,9 @@ fn open_layer_dir(dir: &Path, aes_key: Option<&str>, name: &str) -> Result<Layer
         .with_context(|| format!("failed to list {}", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pak")))
+        .filter(|p| {
+            only.is_none_or(|stem| p.file_stem().is_some_and(|s| s.to_string_lossy() == stem))
+        })
         .collect();
     pak_paths.sort();
     pak_paths.reverse();
@@ -447,7 +643,7 @@ fn open_layer_dir(dir: &Path, aes_key: Option<&str>, name: &str) -> Result<Layer
             );
             continue;
         }
-        match PakFile::open(&path, aes_key) {
+        match PakFile::open(&path, keys.map(AesKeys::main)) {
             Ok(p) => paks.push(p),
             Err(e) => warn!("skipping {}: {e}", path.display()),
         }

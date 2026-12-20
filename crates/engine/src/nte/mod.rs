@@ -89,6 +89,26 @@ impl Nte {
 }
 
 impl Engine for Nte {
+    fn loaders(&self) -> &'static [Loader] {
+        use crate::ProxyKind::*;
+        &[
+            Loader {
+                id: "everlight",
+                proxies: &[
+                    ("version", Recommended),
+                    ("dbghelp", Crash),
+                    ("winmm", Audio),
+                    ("winhttp", Network),
+                    ("dwmapi", Display),
+                ],
+            },
+            Loader {
+                id: "ual",
+                proxies: &[("version", Recommended), ("dsound", Audio)],
+            },
+        ]
+    }
+
     fn id(&self) -> &'static str {
         "nte"
     }

@@ -1,4 +1,4 @@
-use crate::{Engine, Injected, Launcher, StartMethod, lua, modules, monitor, package};
+use crate::{Engine, Injected, LaunchInfo, Launcher, StartMethod, lua, modules, monitor, package};
 
 use anyhow::{Context, Result, anyhow};
 use log::*;
@@ -49,7 +49,13 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
         Some("direct") => StartMethod::Direct,
         _ => StartMethod::Manual,
     };
-    let launch_info = launcher.launch(install.distribution, install.region, start_method)?;
+    let launch_info = match launcher.launch(install.distribution, install.region, start_method)? {
+        LaunchInfo::Uri(uri) => {
+            info!("Launching {engine} via {uri}");
+            return open::that_detached(uri).with_context(|| format!("Failed to open {uri}"));
+        }
+        LaunchInfo::Process(process) => process,
+    };
 
     info!(
         "Launching {}: {}",

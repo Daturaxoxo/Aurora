@@ -1,25 +1,98 @@
 use std::path::{Path, PathBuf};
 
-use crate::{Distribution, Engine, ModelViewer, Region, pathfind};
+use crate::{
+    CompatInfo, CompatLayer, Distribution, Engine, LaunchInfo, Launcher, ModelViewer,
+    ProcessLaunch, Region, StartMethod, pathfind,
+};
+use anyhow::{Context, Result, bail};
+use shared::config::{self, File, key};
 
-use log::*;
-use shared::config;
+const CLIENT: &str = "SilverPalaceClient.exe";
+const WIN64: &str = "SilverPalace/Binaries/Win64";
+const EPIC_MARKER: &str = "SilverPalace/Binaries/Win64/EOSSDK-Win64-Shipping.dll";
+const EPIC_URI: &str =
+    "com.epicgames.launcher://apps/2a4ea9858dfc4c838604d7539c0f468a?action=launch&silent=true";
+const CONTENT: &str = "SilverPalace/Content";
+const LAUNCHER: &str = "Launcher.exe";
+const CN_LAUNCHER: &str = "SilverPalaceLauncherCN.exe";
 
-pub struct Sp {}
-
-impl Sp {
-    pub const fn new() -> Self {
-        Self {}
-    }
+fn has_cn_launcher(dir: &Path) -> bool {
+    dir.join(CN_LAUNCHER).is_file()
+        || dir.read_dir().is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|entry| entry.path().join(CN_LAUNCHER).is_file())
+        })
 }
 
-impl Default for Sp {
-    fn default() -> Self {
-        Self::new()
+#[cfg(windows)]
+fn registered(suffix: &str) -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    [
+        (HKEY_LOCAL_MACHINE, "SOFTWARE"),
+        (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node"),
+        (HKEY_CURRENT_USER, "SOFTWARE"),
+    ]
+    .into_iter()
+    .any(|(hive, base)| {
+        let key = format!(
+            r"{base}\Microsoft\Windows\CurrentVersion\Uninstall\SilverPalaceLauncher{suffix}"
+        );
+        let read = |name| pathfind::registry_string(hive as isize, &key, name);
+        read("InstallLocation")
+            .map(|dir| PathBuf::from(dir.to_string_lossy().trim().trim_matches('"')))
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .or_else(|| {
+                let icon = read("DisplayIcon")?;
+                let icon = icon.to_string_lossy();
+                let file = icon.rsplit_once(',').map_or(&*icon, |(path, _)| path);
+                Path::new(file.trim().trim_matches('"'))
+                    .parent()
+                    .map(Path::to_owned)
+            })
+            .is_some_and(|dir| dir.join(LAUNCHER).is_file())
+    })
+}
+
+#[cfg(not(windows))]
+fn registered(_: &str) -> bool {
+    false
+}
+
+#[derive(Default)]
+pub struct Sp;
+
+impl Sp {
+    fn client_dir(&self, root: &Path) -> Option<PathBuf> {
+        [
+            root.to_owned(),
+            root.join("Silver Palace"),
+            root.join("Game/Silver Palace Epic"),
+            root.join("epic/Game/Silver Palace Epic"),
+        ]
+        .into_iter()
+        .find(|dir| dir.join(CLIENT).is_file() || dir.join(EPIC_MARKER).is_file())
+    }
+
+    pub const fn new() -> Self {
+        Self
     }
 }
 
 impl Engine for Sp {
+    fn loaders(&self) -> &'static [crate::Loader] {
+        use crate::ProxyKind::*;
+        &[crate::Loader {
+            id: "everlight",
+            proxies: &[
+                ("dbghelp", Recommended),
+                ("winmm", Audio),
+                ("winhttp", Network),
+            ],
+        }]
+    }
+
     fn id(&self) -> &'static str {
         "sp"
     }
@@ -29,117 +102,146 @@ impl Engine for Sp {
     }
 
     fn folder_names(&self) -> &[&'static str] {
-        &["Silver Palace", "SP"]
+        &["Silver Palace", "Silver Palace Epic", "SP"]
     }
 
     fn install_dir(&self) -> Option<PathBuf> {
-        let file = config::File::Game(self.id().to_string());
-        let config_dir: Option<PathBuf> = config::get(&file, config::key::GAME_DIRECTORY);
-        if config_dir.is_some() {
-            config_dir
-        } else {
-            if let Ok(root) = pathfind::find_game_root(self) {
-                if let Some(r) = root {
-                    return Some(r.root);
-                }
-                error!("Could not find game root");
+        let file = File::Game(self.id().into());
+        config::get(&file, key::GAME_DIRECTORY).or_else(|| {
+            if !config::get(&File::Settings, key::PATH_FINDING).unwrap_or(true) {
                 return None;
             }
-            error!("Could not find game root");
-            None
-        }
-    }
-
-    fn detect_distribution(&self, _root: &Path) -> Distribution {
-        /*
-        let mut distribution = Distribution::Standalone;
-        let Some(install_dir) = self.install_dir() else {
-            return Distribution::Unknown;
-        };
-        if let Ok(entries) = std::fs::read_dir(install_dir) {
-            for entry in entries.filter_map(Result::ok) {
-                if !entry.file_name().to_string_lossy().starts_with("NTE") {
-                    continue;
-                }
-                let path = entry.path();
-                if path.join("EOSSDK-Win64-Shipping.dll").is_file() {
-                    return Distribution::Epic;
-                }
-                if path.join("steam_api64.dll").is_file() {
-                    distribution = Distribution::Steam;
-                }
-            }
-        }
-        distribution
-        */
-        Distribution::Unknown
-    }
-
-    fn detect_region(&self, _root: &Path) -> Region {
-        /*
-        if !root.exists() {
-            error!(
-                "Engine received a game path that does not exist: {}",
-                root.display()
-            );
-            return Region::Unknown;
-        }
-
-        for (launcher_exe, version) in LAUNCHER_MAP {
-            if root.join(launcher_exe).exists() {
-                return *version;
-            }
-        }
-
-        error!(
-            "{} isn't a recognized installation (checked: {:?})",
-            root.display(),
-            LAUNCHER_MAP
-                .iter()
-                .map(|(exe, _)| (*exe).to_string())
-                .collect::<Vec<_>>(),
-        );
-        */
-        Region::Unknown
-    }
-
-    fn launchers(&self) -> &[&'static str] {
-        todo!()
-    }
-
-    fn processes(&self) -> &[&'static str] {
-        todo!()
-    }
-
-    fn markers(&self) -> &[&'static str] {
-        todo!()
-    }
-
-    // fn mod_manager(&self) -> Option<&dyn ModManager> {
-    //     Some(&self.mods)
-    // }
-    fn model_viewer(&self) -> Option<&dyn ModelViewer> {
-        Some(self)
-    }
-
-    fn launch_arguments(&self, _: Distribution, _: Region) -> &[&'static str] {
-        todo!()
+            let root = pathfind::find_game_root(self).ok()??.root;
+            config::set(&file, key::GAME_DIRECTORY, &root);
+            Some(root)
+        })
     }
 
     fn package_install_dir(&self) -> Option<PathBuf> {
-        todo!()
+        Some(self.client_dir(&self.install_dir()?)?.join(WIN64))
     }
 
-    // fn addons(&self) -> Option<&dyn Addons> {
-    //     Some(self)
-    // }
-    // fn gamebanana(&self) -> Option<&dyn GameBanana> {
-    //     Some(self)
-    // }
+    fn detect_distribution(&self, root: &Path) -> Distribution {
+        let Some(client) = self.client_dir(root) else {
+            return Distribution::Unknown;
+        };
+        if client.join(EPIC_MARKER).is_file() {
+            Distribution::Epic
+        } else {
+            Distribution::Standalone
+        }
+    }
+
+    fn detect_region(&self, root: &Path) -> Region {
+        let Some(client) = self.client_dir(root) else {
+            return Region::Unknown;
+        };
+        if client.join(EPIC_MARKER).is_file() {
+            return Region::Global;
+        }
+        let store = client
+            .parent()
+            .filter(|dir| dir.ends_with("Game"))
+            .and_then(Path::parent);
+        let mut nearby = client.ancestors().take(2).chain(store);
+        if let Some(dir) = nearby.clone().find(|dir| dir.join(LAUNCHER).is_file()) {
+            return if has_cn_launcher(dir) {
+                Region::China
+            } else {
+                Region::Global
+            };
+        }
+        if nearby.any(has_cn_launcher) {
+            return Region::China;
+        }
+        let picked = config::get::<PathBuf>(&File::Game(self.id().into()), "launcher_path");
+        let picked_cn = picked
+            .as_deref()
+            .and_then(Path::parent)
+            .filter(|dir| dir.join(LAUNCHER).is_file())
+            .map(has_cn_launcher);
+        if picked_cn.unwrap_or_else(|| registered("CN")) && !registered("Global") {
+            Region::China
+        } else {
+            Region::Global
+        }
+    }
+
+    fn launchers(&self) -> &[&'static str] {
+        &[]
+    }
+
+    fn processes(&self) -> &[&'static str] {
+        &[
+            "silverpalacelauncherglobal.exe",
+            "silverpalacemonitorglobal.exe",
+            "silverpalacelaunchercn.exe",
+            "silverpalacemonitorcn.exe",
+            "silverpalaceclient.exe",
+            "silverpalaceclient-win64-shipping.exe",
+        ]
+    }
+
+    fn markers(&self) -> &[&'static str] {
+        &[CLIENT, "SilverPalace/Content/Paks"]
+    }
+
+    fn launch_arguments(&self, _: Distribution, _: Region) -> &[&'static str] {
+        &[]
+    }
+
+    fn launcher(&self) -> Option<&dyn Launcher> {
+        Some(self)
+    }
+
+    fn model_viewer(&self) -> Option<&dyn ModelViewer> {
+        Some(self)
+    }
+}
+
+impl Launcher for Sp {
+    fn launch(&self, distribution: Distribution, _: Region, _: StartMethod) -> Result<LaunchInfo> {
+        match distribution {
+            Distribution::Epic => return Ok(LaunchInfo::Uri(EPIC_URI)),
+            Distribution::Standalone => {}
+            _ => bail!("Unknown Silver Palace distribution"),
+        }
+
+        let root = self
+            .install_dir()
+            .context("Missing Silver Palace installation")?;
+        let client = self
+            .client_dir(&root)
+            .context("Missing Silver Palace client")?;
+        let dir = client
+            .ancestors()
+            .take(2)
+            .find(|dir| dir.join(LAUNCHER).is_file())
+            .context("Silver Palace Launcher.exe not found")?;
+        Ok(LaunchInfo::Process(ProcessLaunch {
+            executable_path: dir.join(LAUNCHER),
+            working_directory: dir.to_owned(),
+            environment: vec![],
+            arguments: vec![],
+            compat: CompatInfo::new(CompatLayer::None, vec![]),
+        }))
+    }
+
+    fn get_inject_destinations(&self) -> Option<Vec<PathBuf>> {
+        Some(vec![self.package_install_dir()?])
+    }
+
+    fn game_processes(&self, _: Region) -> Vec<&'static str> {
+        self.processes().to_vec()
+    }
+
+    fn after_game_stopped(&self) -> Result<()> {
+        self.cleanup()
+    }
 }
 
 impl ModelViewer for Sp {
     fn content_path(&self) -> Option<PathBuf> {
-        todo!()
+        Some(self.client_dir(&self.install_dir()?)?.join(CONTENT))
     }
 }

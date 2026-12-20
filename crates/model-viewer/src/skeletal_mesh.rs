@@ -7,14 +7,14 @@ use anyhow::{Context, Result, bail, ensure};
 
 use crate::archive::Reader;
 use crate::mesh::{
-    self, Aabb, Bone, LodData, MAX_INFLUENCES, MaterialSlot, MeshData, Morph, MorphDelta, Section,
-    Skeleton, SkinData, Transform,
+    self, Aabb, Bone, LodData, MAX_INFLUENCES, MaterialSlot, MeshData, MeshDetail, Morph,
+    MorphDelta, Section, Skeleton, SkinData, Transform,
 };
 use crate::package::Package;
 use crate::properties::{self, Property};
 use crate::render::{self, StripFlags};
 use crate::static_mesh::{position_buffer, static_mesh_vertex_buffer};
-use crate::version::{Custom, Versions, gates, ue5};
+use crate::version::{Custom, Versions, gates};
 use crate::{Unsupported, bulk};
 
 const CDSF_ADJACENCY_DATA: u8 = 1;
@@ -60,15 +60,10 @@ pub fn read<'a>(
     export: usize,
     props: &[Property],
     r: &mut Reader<'a>,
+    detail: MeshDetail,
 ) -> Result<MeshData> {
     let v = &pkg.versions;
-    ensure!(
-        v.ue5 >= ue5::UE5_6,
-        Unsupported(format!(
-            "SkeletalMesh from UE5 file version {} (only 5.6 is supported)",
-            v.ue5
-        ))
-    );
+    v.ensure_supported("SkeletalMesh")?;
     ensure!(
         v.custom(Custom::SkeletalMesh) >= gates::SKELETAL_MESH_SPLIT_MODEL_AND_RENDER_DATA,
         Unsupported("SkeletalMesh before the model/render data split".into())
@@ -98,7 +93,7 @@ pub fn read<'a>(
     let lod_count = r.count(1)?;
     let mut lods = Vec::with_capacity(lod_count);
     for i in 0..lod_count {
-        let lod = read_lod(pkg, r, v, has_colors, &morph_names, &skeleton)
+        let lod = read_lod(pkg, r, v, has_colors, &morph_names, &skeleton, detail)
             .with_context(|| format!("LOD {i}"))?;
         if let Some(mut lod) = lod {
             if let Some(map) = material_maps.get(i) {
@@ -109,6 +104,9 @@ pub fn read<'a>(
                 }
             }
             lods.push(lod);
+            if detail == MeshDetail::Preview {
+                break;
+            }
         }
     }
     let lod0 = lods
@@ -343,6 +341,7 @@ fn read_lod<'a>(
     has_colors: bool,
     morph_names: &[String],
     skeleton: &Skeleton,
+    detail: MeshDetail,
 ) -> Result<Option<LodData>> {
     let strip = StripFlags::read(r)?;
     let cooked_out = r.bool32()?;
@@ -357,15 +356,15 @@ fn read_lod<'a>(
     let has_cloth = sections.iter().any(|s| s.has_cloth);
 
     let streamed = if inlined {
-        Some(read_streamed(r, v, has_colors, has_cloth).context("inlined LOD buffers")?)
+        Some(read_streamed(r, v, has_colors, has_cloth, detail).context("inlined LOD buffers")?)
     } else {
         let payload = bulk::read(pkg, r).context("LOD bulk data")?;
         if payload.is_empty() {
             None
         } else {
             let mut pr = Reader::new(payload);
-            let s =
-                read_streamed(&mut pr, v, has_colors, has_cloth).context("streamed LOD buffers")?;
+            let s = read_streamed(&mut pr, v, has_colors, has_cloth, detail)
+                .context("streamed LOD buffers")?;
             ensure!(
                 pr.remaining() == 0,
                 "{} unread bytes after streamed LOD buffers",
@@ -392,6 +391,7 @@ fn read_streamed(
     v: &Versions,
     has_colors: bool,
     has_cloth: bool,
+    detail: MeshDetail,
 ) -> Result<Streamed> {
     let strip = StripFlags::read(r)?;
     let indices = multisize_index_container(r).context("index buffer")?;
@@ -405,7 +405,7 @@ fn read_streamed(
     );
     buffers.positions = positions;
     buffers.indices = indices;
-    let weights = skin_weight_buffer(r, v).context("skin weight buffer")?;
+    let weights = skin_weight_buffer(r, v, detail).context("skin weight buffer")?;
     if has_colors {
         buffers.colors = render::color_vertex_buffer(r).context("color vertex buffer")?;
     }
@@ -418,14 +418,19 @@ fn read_streamed(
         skip_cloth_vertex_buffer(r, v).context("cloth vertex buffer")?;
     }
     skip_skin_weight_profiles(r).context("skin weight profiles")?;
-    r.skip(6 * 4)?;
-    render::skip_bulk_array(r).context("ray tracing geometry")?;
+    if v.ue5_6() {
+        r.skip(6 * 4)?;
+        render::skip_bulk_array(r).context("ray tracing geometry")?;
+    } else {
+        let n = r.count(1)?;
+        r.skip(n)?;
+    }
     let mut morphs = None;
     if v.custom(Custom::UE5SpecialProject)
         >= gates::SPECIAL_PROJECT_SERIALIZE_SKELETAL_MESH_MORPH_TARGET_RENDER_DATA
         && r.bool32()?
     {
-        morphs = Some(morph_buffers(r).context("morph target buffers")?);
+        morphs = morph_buffers(r, detail).context("morph target buffers")?;
     }
     if v.custom(Custom::UE5Main) >= gates::UE5_MAIN_SKELETAL_VERTEX_ATTRIBUTES {
         let n = r.count(8)?;
@@ -455,17 +460,22 @@ fn multisize_index_container(r: &mut Reader) -> Result<Vec<u32>> {
     match size {
         2 => {
             let (_, n) = render::bulk_array_header(r, Some(2))?;
-            r.vec_n(n, |r| Ok(u32::from(r.u16()?)))
+            let raw = r.bytes(n * 2)?.as_chunks::<2>().0;
+            Ok(raw
+                .iter()
+                .map(|c| u32::from(u16::from_le_bytes(*c)))
+                .collect())
         }
         4 => {
             let (_, n) = render::bulk_array_header(r, Some(4))?;
-            r.vec_n(n, |r| r.u32())
+            let raw = r.bytes(n * 4)?.as_chunks::<4>().0;
+            Ok(raw.iter().map(|c| u32::from_le_bytes(*c)).collect())
         }
         _ => bail!("invalid index size {size}"),
     }
 }
 
-fn skin_weight_buffer(r: &mut Reader, v: &Versions) -> Result<RawWeights> {
+fn skin_weight_buffer(r: &mut Reader, v: &Versions, detail: MeshDetail) -> Result<RawWeights> {
     ensure!(
         v.custom(Custom::AnimObject) >= gates::ANIM_UNLIMITED_BONE_INFLUENCES,
         Unsupported("skin weights before UnlimitedBoneInfluences".into())
@@ -497,6 +507,13 @@ fn skin_weight_buffer(r: &mut Reader, v: &Versions) -> Result<RawWeights> {
         let (_, n) = render::bulk_array_header(r, Some(4))?;
         r.vec_n(n, |r| r.u32())?
     };
+
+    if detail == MeshDetail::Preview {
+        return Ok(RawWeights {
+            indices: Vec::new(),
+            weights: Vec::new(),
+        });
+    }
 
     let index_size = if index_16 { 2 } else { 1 };
     let weight_size = if weight_16 { 2 } else { 1 };
@@ -612,10 +629,13 @@ fn skip_availability_info(r: &mut Reader, v: &Versions, has_cloth: bool) -> Resu
     }
     let n = r.count(8)?;
     r.skip(n * 8)?;
-    r.skip(6 * 4)
+    if v.ue5_6() {
+        r.skip(6 * 4)?;
+    }
+    Ok(())
 }
 
-fn morph_buffers(r: &mut Reader) -> Result<MorphBuffers> {
+fn morph_buffers(r: &mut Reader, detail: MeshDetail) -> Result<Option<MorphBuffers>> {
     let words = r.count(4)?;
     let packed = r.bytes(words * 4)?;
     let n = r.count(16)?;
@@ -627,6 +647,9 @@ fn morph_buffers(r: &mut Reader) -> Result<MorphBuffers> {
     let total = r.i32()?;
     let position_precision = r.f32()?;
     let tangent_precision = r.f32()?;
+    if detail == MeshDetail::Preview {
+        return Ok(None);
+    }
     ensure!(
         total >= 0 && (total as usize).saturating_mul(MORPH_BATCH_HEADER_SIZE) <= packed.len(),
         "invalid morph batch count {total} for {} packed bytes",
@@ -638,13 +661,13 @@ fn morph_buffers(r: &mut Reader) -> Result<MorphBuffers> {
     );
     let mut hr = Reader::new(packed);
     let batches = hr.vec_n(total as usize, |hr| morph_batch(hr, packed))?;
-    Ok(MorphBuffers {
+    Ok(Some(MorphBuffers {
         batches,
         batch_start,
         batches_per_morph,
         position_precision,
         tangent_precision,
-    })
+    }))
 }
 
 fn morph_batch(r: &mut Reader, packed: &[u8]) -> Result<MorphBatch> {
