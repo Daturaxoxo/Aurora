@@ -17,7 +17,7 @@ mod registry;
 #[cfg(target_os = "windows")]
 use log::{error, info, warn};
 #[cfg(target_os = "windows")]
-use shared::display::{center_window, log_renderer, on_drag};
+use shared::display::{center_window, log_renderer, on_drag, use_software_renderer};
 #[cfg(target_os = "windows")]
 use shared::utils::format_bytes;
 
@@ -81,6 +81,10 @@ fn run() -> Result<(), slint::PlatformError> {
             None => "Unknown".to_string(),
         };
         ui.set_space_available(text.into());
+    }
+
+    if ipc::software_rendering_arg().is_some() {
+        use_software_renderer();
     }
 
     let ui = InstallerWindow::new()?;

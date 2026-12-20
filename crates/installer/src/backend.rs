@@ -26,6 +26,7 @@ pub fn launch_aurora_elevated(exe: &Path) -> Result<()> {
 
     let operation = wide("runas".as_ref());
     let file = wide(exe.as_os_str());
+    let params = ipc::software_rendering_arg().map(|arg| wide(arg.as_ref()));
     let dir = exe.parent().map(|p| wide(p.as_os_str()));
 
     let result = unsafe {
@@ -33,7 +34,7 @@ pub fn launch_aurora_elevated(exe: &Path) -> Result<()> {
             std::ptr::null_mut(),
             operation.as_ptr(),
             file.as_ptr(),
-            std::ptr::null(),
+            params.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
             dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
             SW_SHOWNORMAL,
         )
@@ -51,6 +52,7 @@ pub fn launch_aurora_elevated(exe: &Path) -> Result<()> {
 
     // Aurora doesn't need to run as root on Linux.
     Command::new(exe)
+        .args(ipc::software_rendering_arg())
         .spawn()
         .map_err(|e| anyhow!("failed to launch {}: {e}", exe.display()))?;
     Ok(())

@@ -160,6 +160,7 @@ export component MainWindow inherits Window {
     in-out property <bool> interface-minimization: false;
     in-out property <bool> discord-rpc: true;
     in-out property <bool> remember-window-size: true;
+    in-out property <bool> software-rendering: false;
     in-out property <string> game-directory: "";
     in property <bool> game-searching: false;
     in-out property <bool> auto-pathfinding: true;
@@ -207,6 +208,7 @@ export component MainWindow inherits Window {
     callback interface-minimization-changed(bool);
     callback discord-rpc-changed(bool);
     callback remember-window-size-changed(bool);
+    callback software-rendering-changed(bool);
     callback reset-window-size();
     callback add-steam-shortcut();
     callback auto-pathfinding-changed(bool);
@@ -1573,6 +1575,7 @@ export component MainWindow inherits Window {
             interface-minimization <=> root.interface-minimization;
             discord-rpc <=> root.discord-rpc;
             remember-window-size <=> root.remember-window-size;
+            software-rendering <=> root.software-rendering;
             game-directory <=> root.game-directory;
             game-searching: root.game-searching;
             auto-pathfinding <=> root.auto-pathfinding;
@@ -1623,6 +1626,7 @@ export component MainWindow inherits Window {
             interface-minimization-changed(v) => { root.interface-minimization-changed(v); }
             discord-rpc-changed(v) => { root.discord-rpc-changed(v); }
             remember-window-size-changed(v) => { root.remember-window-size-changed(v); }
+            software-rendering-changed(v) => { root.software-rendering-changed(v); }
             reset-window-size => { root.reset-window-size(); }
             add-steam-shortcut => { root.add-steam-shortcut(); }
             auto-pathfinding-changed(v) => { root.auto-pathfinding-changed(v); }

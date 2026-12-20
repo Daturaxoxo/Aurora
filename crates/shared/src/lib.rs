@@ -6,6 +6,8 @@ pub mod archive;
 pub mod config;
 pub mod desktop_entry;
 pub mod display;
+#[cfg(target_os = "windows")]
+pub mod gpu;
 pub mod logger;
 pub mod oneclick;
 pub mod pathfind;

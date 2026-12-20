@@ -27,7 +27,7 @@ use classes::updater::UpdateHandler;
 use classes::windowsize;
 use log::*;
 use shared::config::{self, key};
-use shared::display::{center_window, log_renderer};
+use shared::display::{center_window, log_renderer, use_software_renderer};
 use shared::logger::Logger;
 
 fn main() -> Result<()> {
@@ -132,6 +132,14 @@ fn main() -> Result<()> {
             Ok(()) => config::set(key::QUICK_START_CREATED, true),
             Err(e) => warn!("Could not create the quick start shortcut: {e}"),
         }
+    }
+
+    if ipc::software_rendering_arg().is_some()
+        || config::get(key::SOFTWARE_RENDERING)
+            .as_bool()
+            .unwrap_or(false)
+    {
+        use_software_renderer();
     }
 
     let window = MainWindow::new()?;
@@ -397,9 +405,9 @@ pub(crate) fn ensure_cjk_fallback() {
     let blob = fontique::Blob::new(std::sync::Arc::new(data));
     let mut collection = slint::fontique_011::shared_collection();
     let fonts = collection.register_fonts(blob, None);
-    for script in ["Hani", "Hans", "Hant"] {
+    for script in [*b"Hani", *b"Hans", *b"Hant"] {
         collection.append_fallbacks(
-            fontique::FallbackKey::new(fontique::Script::from_str_unchecked(script), None),
+            fontique::FallbackKey::new(fontique::Script::from_bytes(script), None),
             fonts.iter().map(|x| x.0),
         );
     }

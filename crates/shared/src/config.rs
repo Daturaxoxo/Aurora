@@ -93,6 +93,7 @@ pub mod key {
     pub const REMEMBER_WINDOW_SIZE: &str = "remember_window_size";
     pub const WINDOW_SIZE: &str = "window_size";
     pub const AUTO_PATHFINDING: &str = "auto_pathfinding";
+    pub const SOFTWARE_RENDERING: &str = "software_rendering";
     pub const STARTUP_GAMES_WARNING: &str = "startup-games-warning";
 }
 
@@ -126,7 +127,8 @@ pub fn default_value(k: &str) -> Value {
         | key::DESKTOP_ENTRY_PROMPTED
         | key::STARTUP_GAMES_WARNING
         | key::TELEMETRY_OPT_OUT
-        | key::IGNORE_CHECKSUM => {
+        | key::IGNORE_CHECKSUM
+        | key::SOFTWARE_RENDERING => {
             json!(false)
         }
 
