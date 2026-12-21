@@ -42,17 +42,33 @@ impl PakEngine {
             .map_or(&[], |addons| addons.overlay_addons())
     }
 
+    pub(super) fn loader_names(&self) -> Vec<&'static str> {
+        self.pak.loaders().iter().map(|loader| loader.dll).collect()
+    }
+
+    pub(super) fn overlay_destination(&self) -> PathBuf {
+        self.pak
+            .overlay_dir()
+            .and_then(|raw| SafeRelativePath::parse(raw).ok())
+            .map_or_else(
+                || self.layout.binaries.clone(),
+                |path| path.resolve_under(&self.layout.binaries),
+            )
+    }
+
     fn overlay_addon_files(&self) -> Vec<ManagedFile> {
+        let loaders = self.loader_names();
+        let target = &self.overlay_destination();
         self.overlay_addons()
             .iter()
             .flat_map(|addon| {
                 let enabled = self.addon_active(addon.config_key);
 
-                overlay::entries(self.payload.addons(), addon)
+                overlay::entries(self.payload.addons(), addon, &loaders)
                     .into_iter()
                     .map(move |entry| ManagedFile {
                         label: entry.name.clone(),
-                        destination: self.layout.binaries.join(&entry.name),
+                        destination: target.join(&entry.name),
                         source: entry.source,
                         required: false,
                         enabled: enabled && !entry.disabled,

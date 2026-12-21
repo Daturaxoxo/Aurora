@@ -29,7 +29,11 @@ const PROCESSES: &[&str] = &[
     "silverpalaceclient-win64-shipping.exe",
 ];
 
-const FOLDER_NAMES: &[&str] = &["Silver Palace", "Silver Palace Epic"];
+const FOLDER_NAMES: &[&str] = &[
+    "Silver Palace",
+    "Silver Palace Epic",
+    "Silver Palace BiliBili",
+];
 const CLIENT_EXE: &str = "SilverPalaceClient.exe";
 const LAUNCHER_EXE: &str = "Launcher.exe";
 const GAME_EXE: &str = "SilverPalaceClient-Win64-Shipping.exe";
@@ -54,6 +58,7 @@ const GAMEBANANA_ID: u32 = 24145;
 const MARKERS: &[&str] = &[CLIENT_EXE, PAKS];
 const ENGINE_DIR: &str = "Everlight";
 const MODULES_DIR: &str = "Everlight/Modules";
+const OVERLAY_DIR: &str = "Everlight/Plugins";
 const LUA_DIR: &str = "Everlight/Lua";
 const LUA_RUNTIME_URL: &str = "https://host.getaurora.moe/files/addons/lua/sp/core.zip";
 const LUA_RUNTIME: &str = "Lua";
@@ -67,6 +72,8 @@ const PAYLOAD_FILES: &[&str] = &[
     "Wrappers/dbghelp.dll",
     "Wrappers/winhttp.dll",
     "Wrappers/winmm.dll",
+    "Wrappers/dwmapi.dll",
+    "Wrappers/xinput1_4.dll",
 ];
 
 const SIGNATURE: &[u8] = include_bytes!("../../../../../production/engine/SP/everlight.sig");
@@ -84,6 +91,14 @@ const LOADERS: &[EngineLoader] = &[
         dll: "winmm.dll",
         label: "settings.engine-method.compatibility",
     },
+    EngineLoader {
+        dll: "dwmapi.dll",
+        label: "settings.engine-method.fallback",
+    },
+    EngineLoader {
+        dll: "xinput1_4.dll",
+        label: "settings.engine-method.legacy",
+    },
 ];
 const COMPONENTS: &[EngineComponent] = &[
     EngineComponent::required("Everlight.asi").deployed_as("Everlight/Everlight.asi"),
@@ -98,7 +113,7 @@ const START_METHODS: &[StartMethodDescriptor] = &[StartMethodDescriptor {
     opens_launcher: true,
     confirmation: None,
 }];
-const PROTON_DLL_OVERRIDES: &[&str] = &["dbghelp", "winhttp", "winmm"];
+const PROTON_DLL_OVERRIDES: &[&str] = &["dbghelp", "winhttp", "winmm", "dwmapi", "xinput1_4"];
 
 const MOD_NAMING: ModNaming = ModNaming {
     extensions: &["pak", "utoc", "ucas"],
@@ -366,6 +381,7 @@ impl LauncherSupport for SilverPalace {
 const REGISTRY_KEYS: &[(&str, &str)] = &[
     (GLOBAL, "SilverPalaceLauncherGlobal"),
     (CN, "SilverPalaceLauncherCN"),
+    (CN, "SilverPalaceLauncherBilibili"),
 ];
 
 #[cfg(windows)]
@@ -431,10 +447,7 @@ fn launcher_dirs(
     variant: &str,
     registered: &[(&'static str, PathBuf)],
 ) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::iter::once(root)
-        .chain(root.parent())
-        .map(Path::to_path_buf)
-        .collect();
+    let mut dirs: Vec<PathBuf> = root.ancestors().take(3).map(Path::to_path_buf).collect();
     let matching = registered.iter().filter(|(v, _)| *v == variant);
     let others = registered.iter().filter(|(v, _)| *v != variant);
     for (_, dir) in matching.chain(others) {
@@ -556,6 +569,10 @@ impl PakSupport for SilverPalace {
         Some(MODULES_DIR)
     }
 
+    fn overlay_dir(&self) -> Option<&'static str> {
+        Some(OVERLAY_DIR)
+    }
+
     fn loaders(&self) -> &[EngineLoader] {
         LOADERS
     }
@@ -606,12 +623,38 @@ const SHIPPED_ADDONS: &[ShippedAddon] = &[
         legacy_names: &[],
     },
     ShippedAddon {
+        name: "More Like AAA",
+        config_key: "more_like_aaa",
+        legacy_names: &[],
+    },
+    ShippedAddon {
         name: "Hide UID",
         config_key: "uid_rem",
         legacy_names: &[],
     },
+    ShippedAddon {
+        name: "ReShade",
+        config_key: "rshd",
+        legacy_names: &[],
+    },
+    ShippedAddon {
+        name: "OptiScaler",
+        config_key: "optsc",
+        legacy_names: &[],
+    },
 ];
-const OVERLAY_ADDONS: &[OverlayAddon] = &[];
+const OVERLAY_ADDONS: &[OverlayAddon] = &[
+    OverlayAddon {
+        config_key: "rshd",
+        folder: "ReShade",
+        persist: &["ReShade.ini", "ReShadePreset.ini"],
+    },
+    OverlayAddon {
+        config_key: "optsc",
+        folder: "OptiScaler",
+        persist: &["OptiScaler.ini", "fakenvapi.ini"],
+    },
+];
 const PAK_ADDONS: &[PakAddon] = &[
     PakAddon {
         config_key: "csn_rem",
@@ -632,6 +675,11 @@ const PAK_ADDONS: &[PakAddon] = &[
         config_key: "readable_dialogue",
         folder: "ReadableDialogue",
         base_names: &["ReadableText_99_P"],
+    },
+    PakAddon {
+        config_key: "more_like_aaa",
+        folder: "MoreLikeAAA",
+        base_names: &["MoreLikeAAA_99_P"],
     },
     PakAddon {
         config_key: "uid_rem",

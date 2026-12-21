@@ -15,7 +15,7 @@ pub struct OverlayEntry {
     pub disabled: bool,
 }
 
-pub fn entries(addons_path: &Path, addon: &OverlayAddon) -> Vec<OverlayEntry> {
+pub fn entries(addons_path: &Path, addon: &OverlayAddon, loaders: &[&str]) -> Vec<OverlayEntry> {
     let folder = addons_path.join(addon.folder);
 
     fs::read_dir(&folder)
@@ -45,6 +45,7 @@ pub fn entries(addons_path: &Path, addon: &OverlayAddon) -> Vec<OverlayEntry> {
 
             if RESERVED_NAMES
                 .iter()
+                .chain(loaders)
                 .any(|reserved| reserved.eq_ignore_ascii_case(&name))
             {
                 warn!(
@@ -68,9 +69,10 @@ pub fn persist_settings(
     addons_path: &Path,
     win64: &Path,
     injected: &[PathBuf],
+    loaders: &[&str],
 ) {
     for addon in overlays {
-        for entry in entries(addons_path, addon) {
+        for entry in entries(addons_path, addon, loaders) {
             let is_persisted = addon
                 .persist
                 .iter()

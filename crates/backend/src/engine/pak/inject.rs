@@ -135,7 +135,7 @@ impl PakEngine {
                 f.source.display(),
                 f.destination.display()
             );
-            if f.group == FileGroup::Component {
+            if matches!(f.group, FileGroup::Component | FileGroup::LoaderDll) {
                 records.add(InjectedPluginRecord {
                     path: f.destination.clone(),
                 });
@@ -220,7 +220,10 @@ impl PakEngine {
                 continue;
             }
 
-            let result = if f.source.is_dir() {
+            let parent = f.destination.parent().map(fs::create_dir_all);
+            let result = if let Some(Err(e)) = parent {
+                Err(e.into())
+            } else if f.source.is_dir() {
                 crate::engine::lua::copy_dir_all(&f.source, &f.destination)
             } else {
                 fs::copy(&f.source, &f.destination)
@@ -251,7 +254,11 @@ impl PakEngine {
         }
 
         if !copied.is_empty() {
-            info!("Copied {} overlay addon file(s) to Win64", copied.len());
+            info!(
+                "Copied {} overlay addon file(s) to {}",
+                copied.len(),
+                self.overlay_destination().display()
+            );
             for path in copied {
                 records.add(InjectedPluginRecord { path });
             }

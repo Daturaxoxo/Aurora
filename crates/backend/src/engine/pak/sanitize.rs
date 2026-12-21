@@ -54,6 +54,30 @@ fn remove_incompatible(win64: &Path, incompatible: &[&str]) -> Vec<(String, Path
         .collect()
 }
 
+fn matches_wrapper(path: &Path, wrapper: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let same = match (fs::read(path), fs::read(wrapper)) {
+        (Ok(placed), Ok(ours)) => placed == ours,
+        (Err(e), _) | (_, Err(e)) => {
+            warn!(
+                "Could not compare {} with {}: {e}",
+                path.display(),
+                wrapper.display()
+            );
+            false
+        }
+    };
+    if !same {
+        info!(
+            "Aurora won't touch {}, it doesn't seem to be Aurora's proxy.",
+            path.display()
+        );
+    }
+    same
+}
+
 fn removed_records(injected: &[InjectedPluginRecord]) -> RecordChanges {
     let mut changes = RecordChanges::default();
     let mut kept = 0;
@@ -89,15 +113,17 @@ impl PakEngine {
         overlay::persist_settings(
             self.overlay_addons(),
             self.payload.addons(),
-            &self.layout.binaries,
+            &self.overlay_destination(),
             &injected_paths,
+            &self.loader_names(),
         );
 
+        let tracked = &injected_paths;
         let mut failures: Vec<String> = Vec::new();
         let mut targets: Vec<(String, PathBuf)> = self
             .managed_files()
             .into_iter()
-            .filter(|f| f.group != FileGroup::OverlayAddon)
+            .filter(|f| !matches!(f.group, FileGroup::OverlayAddon | FileGroup::LoaderDll))
             .map(|f| (f.label, f.destination))
             .chain([(
                 "Everlight signature".to_string(),
@@ -117,7 +143,14 @@ impl PakEngine {
                 self.pak
                     .loaders()
                     .iter()
-                    .flat_map(|loader| self.loader_targets(loader.dll)),
+                    .flat_map(|loader| {
+                        let wrapper = self.payload.wrappers().join(loader.dll);
+                        self.loader_targets(loader.dll)
+                            .into_iter()
+                            .filter(move |(_, path)| {
+                                !tracked.contains(path) && matches_wrapper(path, &wrapper)
+                            })
+                    }),
             )
             .chain(
                 injected

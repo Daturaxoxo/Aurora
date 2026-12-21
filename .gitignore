@@ -36,6 +36,10 @@ config.json
 *.zip
 *.url
 /Bin/Lua
+/Bin/*/Addons/*/*
+!/Bin/*/Addons/*/*.auadd
+!/Bin/*/Addons/*/mod.json
+!/Bin/*/Addons/*/README.md
 /Bin/*/Lua/
 AuroraTF.asi
 CNAuroraTF.asi
