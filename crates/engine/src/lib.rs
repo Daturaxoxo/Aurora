@@ -287,11 +287,28 @@ pub trait Launcher: Engine {
         let mut remaining = Vec::new();
         let mut failures = Vec::new();
         for entry in self.get_injected() {
+            if let Injected::File(file) = &entry {
+                match package::is_foreign_proxy(self.id(), file) {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        warn!("Not touching {}, it's not Aurora's.", file.display());
+                        continue;
+                    }
+                    Err(e) => {
+                        failures.push(format!("{}: {e}", file.display()));
+                        remaining.push(entry);
+                        continue;
+                    }
+                }
+            }
             #[cfg(windows)]
             {
-                if let Err(e) = deployment::remove(self.id(), &entry) {
-                    failures.push(format!("{entry:?}: {e:#}"));
-                    remaining.push(entry);
+                match deployment::remove(self.id(), &entry) {
+                    Ok(()) => info!("Cleaned injected {entry:?}"),
+                    Err(e) => {
+                        failures.push(format!("{entry:?}: {e:#}"));
+                        remaining.push(entry);
+                    }
                 }
             }
             #[cfg(not(windows))]

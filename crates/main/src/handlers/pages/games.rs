@@ -73,9 +73,16 @@ pub fn register(main_window: &MainWindow) {
         });
     });
 
-    games.on_launch(|id| {
+    let weak = main_window.as_weak();
+    games.on_launch(move |id| {
         if let Some(engine) = engine::get(&id) {
-            launch(engine);
+            launch(weak.clone(), engine, false);
+        }
+    });
+    let weak = main_window.as_weak();
+    games.on_launch_anyway(move |id| {
+        if let Some(engine) = engine::get(&id) {
+            launch(weak.clone(), engine, true);
         }
     });
     games.on_stop(|id| {
@@ -83,9 +90,10 @@ pub fn register(main_window: &MainWindow) {
             stop(engine);
         }
     });
-    main_window.on_launch(|| {
+    let weak = main_window.as_weak();
+    main_window.on_launch(move || {
         if let Some(engine) = engine::active() {
-            launch(engine);
+            launch(weak.clone(), engine, false);
         }
     });
     main_window.on_stop(|| {
@@ -125,13 +133,32 @@ fn load_art(window: slint::Weak<MainWindow>) {
     });
 }
 
-fn launch(engine: &'static dyn Engine) {
+fn launch(window: slint::Weak<MainWindow>, engine: &'static dyn Engine, allow_mismatch: bool) {
     std::thread::spawn(move || {
-        if let Err(e) = launcher::launch(engine) {
+        match launcher::launch(engine, allow_mismatch) {
+            Ok(None) => {}
+            Ok(Some(file)) => {
+                let file = file.display().to_string();
+                let _ = window.upgrade_in_event_loop(move |w| ask_mismatch(&w, engine.id(), &file));
+            }
             // @daturas display a nice toast error here plz
-            error!("Failed to launch: {e:#}");
+            Err(e) => error!("Failed to launch: {e:#}"),
         }
     });
+}
+
+fn ask_mismatch(main_window: &MainWindow, id: &str, file: &str) {
+    let strings = main_window.global::<Strings>();
+    let confirm = main_window.global::<Confirm>();
+    main_window.global::<Games>().set_mismatched(id.into());
+    confirm.invoke_ask(
+        51,
+        ConfirmKind::Warning,
+        strings.get_confirm_mismatch(),
+        strings.get_confirm_mismatch_text(),
+        strings.get_confirm_mismatch_button(),
+    );
+    confirm.set_note(file.into());
 }
 
 fn stop(engine: &'static dyn Engine) {

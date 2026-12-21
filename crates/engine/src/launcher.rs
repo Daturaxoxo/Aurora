@@ -5,23 +5,28 @@ use crate::{LaunchInfo, StartMethod};
 use anyhow::{Context, Result, anyhow};
 use log::*;
 use shared::config::{self, File, key};
+use std::path::PathBuf;
 
-pub fn launch(engine: &dyn Engine) -> Result<()> {
+pub fn launch(engine: &dyn Engine, allow_mismatch: bool) -> Result<Option<PathBuf>> {
     let Some(launcher) = engine.launcher() else {
         return Err(anyhow!("{engine} does not support launching"));
     };
     if !monitor::begin_launch(engine) {
         return Err(anyhow!("{engine} is already {:?}", monitor::status(engine)));
     }
-    let result = run(engine, launcher);
+    let result = run(engine, launcher, allow_mismatch);
     match &result {
-        Ok(()) => monitor::launch_spawned(engine),
-        Err(_) => monitor::launch_failed(engine),
+        Ok(None) => monitor::launch_spawned(engine),
+        _ => monitor::launch_failed(engine),
     }
     result
 }
 
-fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
+fn run(
+    engine: &dyn Engine,
+    launcher: &dyn Launcher,
+    allow_mismatch: bool,
+) -> Result<Option<PathBuf>> {
     #[cfg(windows)]
     {
         ipc::ready()?;
@@ -34,6 +39,27 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
 
     package::download(engine)?;
 
+    let wrapper = package::get_wrapper(engine)?;
+    let wrapper_name = wrapper
+        .file_name()
+        .with_context(|| format!("{} has no file name", wrapper.display()))?;
+    let destinations: Vec<PathBuf> = launcher
+        .get_inject_destinations()
+        .with_context(|| format!("{engine} could not get inject destinations"))?
+        .into_iter()
+        .map(|dir| dir.join(wrapper_name))
+        .collect();
+    if !allow_mismatch {
+        for dest in &destinations {
+            if package::is_foreign_proxy(engine.id(), dest)
+                .with_context(|| format!("failed to hash {}", dest.display()))?
+            {
+                warn!("{} doesn't match our package", dest.display());
+                return Ok(Some(dest.clone()));
+            }
+        }
+    }
+
     let modules_allowed =
         config::setting::<bool>(engine.id(), key::THIRD_PARTY_MODULES).unwrap_or(false);
     let installed = package::install(engine, modules_allowed)?;
@@ -44,16 +70,8 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
         modules::deploy(engine, &installed)?;
     }
 
-    let wrapper = package::get_wrapper(engine)?;
-    let wrapper_name = wrapper
-        .file_name()
-        .with_context(|| format!("{} has no file name", wrapper.display()))?;
     lua::deploy(engine, wrapper_name)?;
-    for dest in launcher
-        .get_inject_destinations()
-        .with_context(|| format!("{engine} could not get inject destinations"))?
-    {
-        let dest = dest.join(wrapper_name);
+    for dest in destinations {
         launcher.add_injected_file(dest.clone());
 
         #[cfg(windows)]
@@ -70,10 +88,12 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     #[cfg(windows)]
     {
         info!("Launching {engine} through AuroraHelper");
-        crate::deployment::request(engine.id(), ipc::Action::Launch { direct }, &[])
+        crate::deployment::request(engine.id(), ipc::Action::Launch { direct }, &[])?;
     }
     #[cfg(not(windows))]
-    start(engine, launcher, direct)
+    start(engine, launcher, direct)?;
+    
+    Ok(None)
 }
 
 #[cfg(not(windows))]

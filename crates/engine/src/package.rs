@@ -28,18 +28,40 @@ fn package_url(engine: &dyn Engine) -> String {
     )
 }
 
-fn game_dir(engine: &dyn Engine) -> PathBuf {
-    config::root().join("games").join(engine.id())
+fn game_dir(id: &str) -> PathBuf {
+    config::root().join("games").join(id)
+}
+
+fn md5(path: &Path) -> io::Result<String> {
+    let mut hasher = Md5::new();
+    io::copy(&mut fs::File::open(path)?, &mut hasher)?;
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+pub(crate) fn is_foreign_proxy(id: &str, file: &Path) -> io::Result<bool> {
+    let Some(name) = file.file_name() else {
+        return Ok(false);
+    };
+    let wrapper = game_dir(id)
+        .join("package")
+        .join(WRAPPERS_FOLDER)
+        .join(name);
+    if !file.exists() || !wrapper.exists() {
+        return Ok(false);
+    }
+
+    let hash = md5(file)?;
+    for source in [wrapper, crate::lua::runtime_dir(id).join(name)] {
+        if source.exists() && md5(&source)? == hash {
+            return Ok(false);
+        }
+    }
+    
+    Ok(true)
 }
 
 pub fn check_update(engine: &dyn Engine) -> Result<bool> {
-    fn md5(path: &Path) -> io::Result<String> {
-        let mut hasher = Md5::new();
-        io::copy(&mut fs::File::open(path)?, &mut hasher)?;
-        Ok(format!("{:x}", hasher.finalize()))
-    }
-
-    let archive = game_dir(engine).join("Package.zip");
+    let archive = game_dir(engine.id()).join("Package.zip");
     if !archive.exists() {
         return Ok(true);
     }
@@ -53,9 +75,9 @@ pub fn check_update(engine: &dyn Engine) -> Result<bool> {
 }
 
 pub fn download(engine: &dyn Engine) -> Result<()> {
-    let archive = game_dir(engine).join("Package.zip");
-    let temp = game_dir(engine).join("package_temp");
-    let package = game_dir(engine).join("package");
+    let archive = game_dir(engine.id()).join("Package.zip");
+    let temp = game_dir(engine.id()).join("package_temp");
+    let package = game_dir(engine.id()).join("package");
 
     let outdated = match check_update(engine) {
         Ok(outdated) => outdated,
@@ -117,7 +139,7 @@ pub fn install(engine: &dyn Engine, modules_allowed: bool) -> Result<PathBuf> {
         .package_install_dir()
         .with_context(|| format!("{engine} has no package directory"))?
         .join(INSTALL_FOLDER);
-    let package = game_dir(engine).join("package");
+    let package = game_dir(engine.id()).join("package");
     let config_path = Path::new("Configuration").join("Everlight.cfg");
     let mut everlight = crate::cfg::EverlightConfig::load(&package.join(&config_path))?;
     everlight.security.third_party_modules = modules_allowed;
@@ -224,7 +246,7 @@ fn remove(path: &Path, is_dir: bool) -> io::Result<()> {
 pub fn get_wrapper(engine: &dyn Engine) -> Result<PathBuf> {
     let (_, proxy) = engine.selected_loader();
     let proxy = format!("{proxy}.dll");
-    let wrappers = game_dir(engine).join("package").join(WRAPPERS_FOLDER);
+    let wrappers = game_dir(engine.id()).join("package").join(WRAPPERS_FOLDER);
 
     let wrapper = fs::read_dir(&wrappers)
         .with_context(|| format!("failed to read {}", wrappers.display()))?

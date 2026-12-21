@@ -398,6 +398,9 @@ extended-button = "Use Display"
 new-game = "Heads up!"
 new-game-text = "You haven't configured this game yet. Its engine and security settings start from the defaults, so check them before you launch."
 new-game-button = "Open Settings"
+mismatch = "Launch anyway?"
+mismatch-text = "A file in the game's folders doesn't match Aurora's files. It may be from another tool or have been modified. If you decide to launch, it might get replaced."
+mismatch-button = "Launch anyway"
 
 [font]
 add = "Add"

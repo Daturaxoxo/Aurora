@@ -118,7 +118,9 @@ export global Games {
     ];
     in-out property <[Game]> installed;
     in-out property <int> active: 0;
+    in-out property <string> mismatched;
     callback launch(string);
+    callback launch-anyway(string);
     callback stop(string);
     callback switch(int);
     callback install(int);

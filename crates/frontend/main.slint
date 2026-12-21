@@ -259,6 +259,7 @@ export component MainWindow inherits Window {
 
     changed confirm-answers => {
         if Confirm.answer && Confirm.answer-owner == 50 { root.retry-helper(); }
+        if Confirm.answer && Confirm.answer-owner == 51 { Games.launch-anyway(Games.mismatched); }
         if Confirm.answer && Confirm.answer-owner == 20 {
             Navigation.settings-tab = 2;
             Navigation.current = Page.settings;
