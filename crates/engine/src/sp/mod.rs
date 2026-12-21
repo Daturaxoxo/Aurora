@@ -121,6 +121,8 @@ impl Engine for Sp {
                 ("dbghelp", Recommended),
                 ("winmm", Audio),
                 ("winhttp", Network),
+                ("dwmapi", Fallback),
+                ("xinput1_4", Legacy),
             ],
         }]
     }

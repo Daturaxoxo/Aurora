@@ -164,6 +164,8 @@ pub enum ProxyKind {
     Audio,
     Network,
     Display,
+    Fallback,
+    Legacy,
 }
 
 pub struct Loader {

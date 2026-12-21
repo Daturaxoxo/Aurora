@@ -322,6 +322,14 @@ pub fn loader_options(w: &MainWindow) {
                     strings.get_settings_proxy_display(),
                     strings.get_settings_proxy_display_hint(),
                 ),
+                Fallback => (
+                    strings.get_settings_proxy_fallback(),
+                    strings.get_settings_proxy_alternate_hint(),
+                ),
+                Legacy => (
+                    strings.get_settings_proxy_legacy(),
+                    strings.get_settings_proxy_alternate_hint(),
+                ),
             };
             MenuOption {
                 text,
