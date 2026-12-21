@@ -1,3 +1,5 @@
+mod mods;
+
 use std::path::{Path, PathBuf};
 
 use crate::{
@@ -9,6 +11,7 @@ use shared::config::{self, File, key};
 
 const CLIENT: &str = "SilverPalaceClient.exe";
 const WIN64: &str = "SilverPalace/Binaries/Win64";
+const PAKS: &str = "SilverPalace/Content/Paks/";
 const EPIC_MARKER: &str = "SilverPalace/Binaries/Win64/EOSSDK-Win64-Shipping.dll";
 const EPIC_URI: &str =
     "com.epicgames.launcher://apps/2a4ea9858dfc4c838604d7539c0f468a?action=launch&silent=true";

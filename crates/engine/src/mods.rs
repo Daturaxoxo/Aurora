@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub(crate) const AURORA_MOD_DIR: &str = "AuroraMods";
 const ID_FILE: &str = ".aurora-id";
 const V2_GROUP_PREFIX: &str = "AU GRP - ";
 

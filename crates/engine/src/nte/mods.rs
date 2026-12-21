@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{ModManager, ModNaming, nte::Nte};
+use crate::{ModManager, ModNaming, mods::AURORA_MOD_DIR, nte::Nte};
 
 const NAMING: ModNaming = ModNaming {
     extensions: &["pak", "utoc", "ucas"],
@@ -8,8 +8,6 @@ const NAMING: ModNaming = ModNaming {
     disabled_suffix: ".disabled",
     ignored_suffixes: &["_P"],
 };
-
-const AURORA_MOD_DIR: &str = "AuroraMods";
 
 impl ModManager for Nte {
     fn mod_dirs(&self) -> Option<Vec<PathBuf>> {
