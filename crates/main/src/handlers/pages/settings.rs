@@ -252,7 +252,7 @@ pub(super) fn read_launch(file: Option<File>) -> LaunchData {
         .as_ref()
         .and_then(|file| config::get(file, key::LAUNCH_PROFILES))
         .unwrap_or_default();
-    
+
     LaunchData {
         lines: lines.join("\n"),
         profiles,
@@ -266,7 +266,7 @@ pub(super) fn load_launch(main_window: &MainWindow, data: LaunchData) {
         &data.lines,
         &catalog,
     ))));
-    
+
     if let Some(model) = options
         .get_profiles()
         .as_any()
@@ -279,7 +279,7 @@ pub(super) fn load_launch(main_window: &MainWindow, data: LaunchData) {
                 .collect::<Vec<_>>(),
         );
     }
-    
+
     options.set_revision(options.get_revision() + 1);
     options.invoke_load();
 }
@@ -325,7 +325,7 @@ fn search(main_window: &MainWindow, query: &str) {
             found.push((entry.tab, -score, order, entry));
         }
     }
-    found.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    found.sort_by_key(|a| (a.0, a.1, a.2));
     let mut counts = vec![0; 10];
     for (tab, ..) in &found {
         if let Some(count) = counts.get_mut(*tab as usize) {
