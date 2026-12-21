@@ -18,6 +18,27 @@ const EPIC_URI: &str =
 const CONTENT: &str = "SilverPalace/Content";
 const LAUNCHER: &str = "Launcher.exe";
 const CN_LAUNCHER: &str = "SilverPalaceLauncherCN.exe";
+const BILIBILI_FOLDER: &str = "Silver Palace BiliBili";
+
+fn bilibili_client(root: &Path) -> PathBuf {
+    root.join("Game").join(BILIBILI_FOLDER)
+}
+
+fn install_root(path: PathBuf) -> PathBuf {
+    let mut parts = path.iter();
+    let mut pop = |name: &str| {
+        parts
+            .next_back()
+            .is_some_and(|p| p.eq_ignore_ascii_case(name))
+    };
+    if pop(BILIBILI_FOLDER) && pop("Game") {
+        let root = parts.as_path();
+        if root.join(LAUNCHER).is_file() && bilibili_client(root).join(CLIENT).is_file() {
+            return root.to_owned();
+        }
+    }
+    path
+}
 
 fn has_cn_launcher(dir: &Path) -> bool {
     dir.join(CN_LAUNCHER).is_file()
@@ -29,7 +50,7 @@ fn has_cn_launcher(dir: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn registered(suffix: &str) -> bool {
+fn registered_dir(suffix: &str) -> Option<PathBuf> {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
     [
@@ -38,14 +59,21 @@ fn registered(suffix: &str) -> bool {
         (HKEY_CURRENT_USER, "SOFTWARE"),
     ]
     .into_iter()
-    .any(|(hive, base)| {
+    .find_map(|(hive, base)| {
         let key = format!(
             r"{base}\Microsoft\Windows\CurrentVersion\Uninstall\SilverPalaceLauncher{suffix}"
         );
         let read = |name| pathfind::registry_string(hive as isize, &key, name);
-        read("InstallLocation")
+        let valid = |dir: &PathBuf| {
+            dir.join(LAUNCHER).is_file()
+                && (suffix != "Bilibili"
+                    || (dir.is_absolute() && bilibili_client(dir).join(CLIENT).is_file()))
+        };
+        ["InstallLocation", "InstallPath"]
+            .into_iter()
+            .filter_map(read)
             .map(|dir| PathBuf::from(dir.to_string_lossy().trim().trim_matches('"')))
-            .filter(|dir| !dir.as_os_str().is_empty())
+            .find(|dir| !dir.as_os_str().is_empty() && valid(dir))
             .or_else(|| {
                 let icon = read("DisplayIcon")?;
                 let icon = icon.to_string_lossy();
@@ -53,14 +81,14 @@ fn registered(suffix: &str) -> bool {
                 Path::new(file.trim().trim_matches('"'))
                     .parent()
                     .map(Path::to_owned)
+                    .filter(valid)
             })
-            .is_some_and(|dir| dir.join(LAUNCHER).is_file())
     })
 }
 
 #[cfg(not(windows))]
-fn registered(_: &str) -> bool {
-    false
+fn registered_dir(_: &str) -> Option<PathBuf> {
+    None
 }
 
 #[derive(Default)]
@@ -73,6 +101,7 @@ impl Sp {
             root.join("Silver Palace"),
             root.join("Game/Silver Palace Epic"),
             root.join("epic/Game/Silver Palace Epic"),
+            bilibili_client(root),
         ]
         .into_iter()
         .find(|dir| dir.join(CLIENT).is_file() || dir.join(EPIC_MARKER).is_file())
@@ -105,19 +134,28 @@ impl Engine for Sp {
     }
 
     fn folder_names(&self) -> &[&'static str] {
-        &["Silver Palace", "Silver Palace Epic", "SP"]
+        &["Silver Palace", "Silver Palace Epic", BILIBILI_FOLDER, "SP"]
     }
 
     fn install_dir(&self) -> Option<PathBuf> {
         let file = File::Game(self.id().into());
-        config::get(&file, key::GAME_DIRECTORY).or_else(|| {
-            if !config::get(&File::Settings, key::PATH_FINDING).unwrap_or(true) {
-                return None;
-            }
-            let root = pathfind::find_game_root(self).ok()??.root;
-            config::set(&file, key::GAME_DIRECTORY, &root);
-            Some(root)
-        })
+        if let Some(path) = config::get::<PathBuf>(&file, key::GAME_DIRECTORY)
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            return Some(install_root(path));
+        }
+        
+        if !config::get(&File::Settings, key::PATH_FINDING).unwrap_or(true) {
+            return None;
+        }
+        let root = match registered_dir("Bilibili") {
+            Some(dir) => dir,
+            None => pathfind::find_game_root(self).ok()??.root,
+        };
+        let root = install_root(root);
+        config::set(&file, key::GAME_DIRECTORY, &root);
+        
+        Some(root)
     }
 
     fn package_install_dir(&self) -> Option<PathBuf> {
@@ -169,7 +207,9 @@ impl Engine for Sp {
             .and_then(Path::parent)
             .filter(|dir| dir.join(LAUNCHER).is_file())
             .map(has_cn_launcher);
-        if picked_cn.unwrap_or_else(|| registered("CN")) && !registered("Global") {
+        if picked_cn.unwrap_or_else(|| registered_dir("CN").is_some())
+            && registered_dir("Global").is_none()
+        {
             Region::China
         } else {
             Region::Global
@@ -219,11 +259,15 @@ impl Launcher for Sp {
         let client = self
             .client_dir(&install.root)
             .context("Missing Silver Palace client")?;
-        let dir = client
-            .ancestors()
-            .take(2)
-            .find(|dir| dir.join(LAUNCHER).is_file())
-            .context("Silver Palace Launcher.exe not found")?;
+        let dir = if client == bilibili_client(&install.root) {
+            Some(install.root.as_path()).filter(|dir| dir.join(LAUNCHER).is_file())
+        } else {
+            client
+                .ancestors()
+                .take(2)
+                .find(|dir| dir.join(LAUNCHER).is_file())
+        }
+        .context("Silver Palace Launcher.exe not found")?;
         Ok(LaunchInfo::Process(ProcessLaunch {
             executable_path: dir.join(LAUNCHER),
             working_directory: dir.to_owned(),
