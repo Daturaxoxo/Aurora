@@ -86,6 +86,11 @@ fn deploy_runtime(id: &str, runtime: &Path, target: &Path) -> Result<()> {
         let from = entry?.path();
         let to = target.join(from.strip_prefix(runtime)?);
         if from.is_dir() {
+            #[cfg(windows)]
+            if from != runtime {
+                crate::deployment::directory(id, &to)?;
+            }
+            #[cfg(not(windows))]
             fs::create_dir_all(&to)?;
             continue;
         }
@@ -96,8 +101,11 @@ fn deploy_runtime(id: &str, runtime: &Path, target: &Path) -> Result<()> {
             continue;
         }
 
-        fs::copy(&from, &to)
-            .with_context(|| format!("failed to copy {} to {}", from.display(), to.display()))?;
+        #[cfg(windows)]
+        let copied = crate::deployment::copy(id, &from, &to);
+        #[cfg(not(windows))]
+        let copied = fs::copy(&from, &to);
+        copied.with_context(|| format!("failed to copy {} to {}", from.display(), to.display()))?;
     }
     Ok(())
 }
@@ -128,12 +136,19 @@ fn deploy_script(id: &str, name: &str, target: &Path) -> Result<()> {
         "AURORA_CONTEXT = {{ root = {:?}, script = {name:?}, game = {id:?} }}",
         root.to_string_lossy()
     );
-    fs::create_dir_all(target.join("Scripts"))?;
-    fs::write(
-        target.join("Scripts/main.lua"),
-        format!("{context}; {}", standalone(&script)),
-    )?;
-    fs::write(target.join("enabled.txt"), "")?;
+    let main = format!("{context}; {}", standalone(&script));
+    #[cfg(windows)]
+    {
+        crate::deployment::directory(id, &target.join("Scripts"))?;
+        crate::deployment::write(id, &target.join("Scripts/main.lua"), main)?;
+        crate::deployment::write(id, &target.join("enabled.txt"), "")?;
+    }
+    #[cfg(not(windows))]
+    {
+        fs::create_dir_all(target.join("Scripts"))?;
+        fs::write(target.join("Scripts/main.lua"), main)?;
+        fs::write(target.join("enabled.txt"), "")?;
+    }
 
     Ok(())
 }

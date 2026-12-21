@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
 pub mod cfg;
+#[cfg(windows)]
+mod deployment;
 pub mod launcher;
 pub mod lua;
 pub mod mods;
@@ -196,6 +198,8 @@ pub trait Engine: Send + Sync + 'static {
     fn folder_names(&self) -> &[&'static str];
     fn install_dir(&self) -> Option<PathBuf>;
     fn package_install_dir(&self) -> Option<PathBuf>;
+    #[cfg(windows)]
+    fn verified_bin(&self, root: &Path) -> Option<PathBuf>;
     fn bin_dir(&self) -> PathBuf {
         #[cfg(not(debug_assertions))]
         return std::env::current_exe()
@@ -259,12 +263,7 @@ pub enum Injected {
 }
 
 pub trait Launcher: Engine {
-    fn launch(
-        &self,
-        distribution: Distribution,
-        region: Region,
-        start_method: StartMethod,
-    ) -> Result<LaunchInfo>;
+    fn launch(&self, install: &InstallInfo, start_method: StartMethod) -> Result<LaunchInfo>;
     fn game_processes(&self, region: Region) -> Vec<&'static str>;
     fn after_game_stopped(&self) -> Result<()>;
 
@@ -286,18 +285,28 @@ pub trait Launcher: Engine {
         let mut remaining = Vec::new();
         let mut failures = Vec::new();
         for entry in self.get_injected() {
-            let (kind, path, removed) = match &entry {
-                Injected::File(file) => ("file", file, std::fs::remove_file(file)),
-                Injected::Folder(folder) => ("folder", folder, std::fs::remove_dir_all(folder)),
-            };
-            match removed {
-                Ok(()) => info!("Cleaned injected {kind}: {}", path.display()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    info!("Injected {kind} already gone: {}", path.display())
-                }
-                Err(e) => {
-                    failures.push(format!("{}: {e}", path.display()));
+            #[cfg(windows)]
+            {
+                if let Err(e) = deployment::remove(self.id(), &entry) {
+                    failures.push(format!("{entry:?}: {e:#}"));
                     remaining.push(entry);
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                let (kind, path, removed) = match &entry {
+                    Injected::File(file) => ("file", file, std::fs::remove_file(file)),
+                    Injected::Folder(folder) => ("folder", folder, std::fs::remove_dir_all(folder)),
+                };
+                match removed {
+                    Ok(()) => info!("Cleaned injected {kind}: {}", path.display()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        info!("Injected {kind} already gone: {}", path.display())
+                    }
+                    Err(e) => {
+                        failures.push(format!("{}: {e}", path.display()));
+                        remaining.push(entry);
+                    }
                 }
             }
         }

@@ -37,10 +37,13 @@ impl Nte {
     }
 
     pub(crate) fn client_dir(&self) -> Option<PathBuf> {
-        let root = self.install_dir()?;
+        Self::client_at(&self.install_dir()?)
+    }
+
+    fn client_at(root: &Path) -> Option<PathBuf> {
         let standard = root.join(CLIENT_DIR);
 
-        std::fs::read_dir(&root)
+        std::fs::read_dir(root)
             .ok()?
             .flatten()
             .filter(|entry| {
@@ -148,6 +151,12 @@ impl Engine for Nte {
 
     fn package_install_dir(&self) -> Option<PathBuf> {
         Some(self.client_dir()?.join(WIN64_PATH))
+    }
+
+    #[cfg(windows)]
+    fn verified_bin(&self, root: &Path) -> Option<PathBuf> {
+        let bin = Self::client_at(root)?.join(WIN64_PATH);
+        bin.join(GAME_EXE).is_file().then_some(bin)
     }
 
     fn detect_distribution(&self, root: &Path) -> Distribution {

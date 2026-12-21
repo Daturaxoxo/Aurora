@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::{
-    CompatInfo, CompatLayer, Distribution, Engine, LaunchInfo, Launcher, ModelViewer,
+    CompatInfo, CompatLayer, Distribution, Engine, InstallInfo, LaunchInfo, Launcher, ModelViewer,
     ProcessLaunch, Region, StartMethod, pathfind,
 };
 use anyhow::{Context, Result, bail};
@@ -121,6 +121,12 @@ impl Engine for Sp {
         Some(self.client_dir(&self.install_dir()?)?.join(WIN64))
     }
 
+    #[cfg(windows)]
+    fn verified_bin(&self, root: &Path) -> Option<PathBuf> {
+        let bin = self.client_dir(root)?.join(WIN64);
+        bin.is_dir().then_some(bin)
+    }
+
     fn detect_distribution(&self, root: &Path) -> Distribution {
         let Some(client) = self.client_dir(root) else {
             return Distribution::Unknown;
@@ -200,18 +206,15 @@ impl Engine for Sp {
 }
 
 impl Launcher for Sp {
-    fn launch(&self, distribution: Distribution, _: Region, _: StartMethod) -> Result<LaunchInfo> {
-        match distribution {
+    fn launch(&self, install: &InstallInfo, _: StartMethod) -> Result<LaunchInfo> {
+        match install.distribution {
             Distribution::Epic => return Ok(LaunchInfo::Uri(EPIC_URI)),
             Distribution::Standalone => {}
             _ => bail!("Unknown Silver Palace distribution"),
         }
 
-        let root = self
-            .install_dir()
-            .context("Missing Silver Palace installation")?;
         let client = self
-            .client_dir(&root)
+            .client_dir(&install.root)
             .context("Missing Silver Palace client")?;
         let dir = client
             .ancestors()

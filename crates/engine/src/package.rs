@@ -112,14 +112,27 @@ pub fn download(engine: &dyn Engine) -> Result<()> {
     Ok(())
 }
 
-pub fn install(engine: &dyn Engine) -> Result<PathBuf> {
+pub fn install(engine: &dyn Engine, modules_allowed: bool) -> Result<PathBuf> {
     let target = engine
         .package_install_dir()
         .with_context(|| format!("{engine} has no package directory"))?
         .join(INSTALL_FOLDER);
     let package = game_dir(engine).join("package");
-    mirror_package(&package, &target)
-        .with_context(|| format!("failed to copy the package to {}", target.display()))?;
+    let config_path = Path::new("Configuration").join("Everlight.cfg");
+    let mut everlight = crate::cfg::EverlightConfig::load(&package.join(&config_path))?;
+    everlight.security.third_party_modules = modules_allowed;
+    #[cfg(windows)]
+    {
+        let contents = toml::to_string(&everlight)?;
+        crate::launcher::add_injected(engine.id(), crate::Injected::Folder(target.clone()));
+        crate::deployment::package(engine.id(), &package, &target, &config_path, &contents)?;
+    }
+    #[cfg(not(windows))]
+    {
+        mirror_package(&package, &target)
+            .with_context(|| format!("failed to copy the package to {}", target.display()))?;
+        everlight.save(&target.join(config_path))?;
+    }
     info!("Installed the package for {engine} to {}", target.display());
     Ok(target)
 }
@@ -132,6 +145,7 @@ fn single_folder(dir: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
+#[cfg(not(windows))]
 fn mirror_package(src: &Path, dst: &Path) -> io::Result<()> {
     prune_dir(src, dst)?;
     let wrappers = dst.join(WRAPPERS_FOLDER);

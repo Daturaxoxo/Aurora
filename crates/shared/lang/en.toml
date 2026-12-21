@@ -375,6 +375,9 @@ skipped = "Not a module"
 skipped-hint = "Only .asi and .dll files can be added."
 
 [confirm]
+helper = "Aurora Helper is unavailable"
+helper-message = "Restart the Helper application? Without this, Aurora won’t be able to function properly."
+helper-retry = "Retry"
 cancel = "Cancel"
 hold-hint = "Hold the button to confirm"
 type-before = "Type"

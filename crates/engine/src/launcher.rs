@@ -1,4 +1,6 @@
-use crate::{Engine, Injected, LaunchInfo, Launcher, StartMethod, lua, modules, monitor, package};
+use crate::{Engine, Injected, Launcher, lua, modules, monitor, package};
+#[cfg(not(windows))]
+use crate::{LaunchInfo, StartMethod};
 
 use anyhow::{Context, Result, anyhow};
 use log::*;
@@ -20,13 +22,27 @@ pub fn launch(engine: &dyn Engine) -> Result<()> {
 }
 
 fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
+    #[cfg(windows)]
+    {
+        ipc::ready()?;
+        launcher.cleanup()?;
+    }
+    #[cfg(not(windows))]
     if let Err(e) = launcher.cleanup() {
         warn!("{e:#}");
     }
+    
     package::download(engine)?;
-    let installed = package::install(engine)?;
+    
+    let modules_allowed =
+        config::setting::<bool>(engine.id(), key::THIRD_PARTY_MODULES).unwrap_or(false);
+    let installed = package::install(engine, modules_allowed)?;
+    
+    #[cfg(not(windows))]
     launcher.add_injected_folder(installed.clone());
-    modules::deploy(engine, &installed)?;
+    if modules_allowed {
+        modules::deploy(engine, &installed)?;
+    }
 
     let wrapper = package::get_wrapper(engine)?;
     let wrapper_name = wrapper
@@ -39,17 +55,36 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     {
         let dest = dest.join(wrapper_name);
         launcher.add_injected_file(dest.clone());
-        std::fs::copy(&wrapper, &dest).with_context(|| {
+        
+        #[cfg(windows)]
+        let copied = crate::deployment::copy(engine.id(), &wrapper, &dest);
+        #[cfg(not(windows))]
+        let copied = std::fs::copy(&wrapper, &dest);
+        copied.with_context(|| {
             format!("failed to copy {} to {}", wrapper.display(), dest.display())
         })?;
     }
 
+    let direct =
+        config::setting::<String>(engine.id(), key::START_METHOD).as_deref() == Some("direct");
+    #[cfg(windows)]
+    {
+        info!("Launching {engine} through AuroraHelper");
+        crate::deployment::request(engine.id(), ipc::Action::Launch { direct }, &[])
+    }
+    #[cfg(not(windows))]
+    start(engine, launcher, direct)
+}
+
+#[cfg(not(windows))]
+fn start(engine: &dyn Engine, launcher: &dyn Launcher, direct: bool) -> Result<()> {
     let install = crate::install(engine).with_context(|| format!("{engine} is not installed"))?;
-    let start_method = match config::setting::<String>(engine.id(), key::START_METHOD).as_deref() {
-        Some("direct") => StartMethod::Direct,
-        _ => StartMethod::Manual,
+    let method = if direct {
+        StartMethod::Direct
+    } else {
+        StartMethod::Manual
     };
-    let launch_info = match launcher.launch(install.distribution, install.region, start_method)? {
+    let launch_info = match launcher.launch(&install, method)? {
         LaunchInfo::Uri(uri) => {
             info!("Launching {engine} via {uri}");
             return open::that_detached(uri).with_context(|| format!("Failed to open {uri}"));

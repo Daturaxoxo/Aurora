@@ -6,11 +6,17 @@ members = [
     "crates/shared",
     "crates/ui",
     "crates/helper",
+    "crates/ipc",
     "crates/installer",
     "crates/updater",
     "crates/model-viewer",
     "crates/engine",
     "thirdparty/retoc",
+]
+default-members = [
+    "crates/main", "crates/backend", "crates/shared", "crates/ui",
+    "crates/installer", "crates/updater", "crates/model-viewer",
+    "crates/engine", "thirdparty/retoc",
 ]
 
 [workspace.dependencies]

@@ -209,6 +209,15 @@ component LaunchButton inherits Rectangle {
 }
 
 export component MainWindow inherits Window {
+    callback retry-helper();
+    in-out property <bool> helper-pending;
+    property <bool> show-helper: root.helper-pending && !Confirm.open;
+    changed show-helper => {
+        if root.show-helper {
+            root.helper-pending = false;
+            Confirm.ask(50, ConfirmKind.warning, Strings.confirm-helper, Strings.confirm-helper-message, Strings.confirm-helper-retry);
+        }
+    }
     callback minimize-window();
     callback close-window();
     callback launch();
@@ -249,6 +258,7 @@ export component MainWindow inherits Window {
     }
 
     changed confirm-answers => {
+        if Confirm.answer && Confirm.answer-owner == 50 { root.retry-helper(); }
         if Confirm.answer && Confirm.answer-owner == 20 {
             Navigation.settings-tab = 2;
             Navigation.current = Page.settings;

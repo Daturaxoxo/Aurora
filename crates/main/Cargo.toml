@@ -12,7 +12,7 @@ ui = { path = "../ui/" }
 model-viewer = { path = "../model-viewer/" }
 
 slint = { workspace = true, features = ["image-default-formats"] }
-open = { workspace = true }
+open = { workspace = true, features = ["shellexecute-on-windows"] }
 rfd = { workspace = true }
 jiff = { workspace = true }
 log = { workspace = true }
@@ -28,6 +28,7 @@ rodio = { version = "0.23.0", default-features = false, features = [
 pelite = "0.10.0"
 
 [target.'cfg(windows)'.dependencies]
+ipc = { path = "../ipc" }
 windows-sys = { workspace = true, features = [
     "Win32_Security_WinTrust",
     "Win32_Security_Cryptography",

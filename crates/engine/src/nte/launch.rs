@@ -1,20 +1,14 @@
 use crate::{nte::Nte, *};
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 
 #[cfg(unix)]
 //TODO(IMPORTANT): need to add rest of wrappers here
 const PROTON_DLL_OVERRIDES: &[&str] = &["version", "dsound", "dwmapi"];
 
 impl Launcher for Nte {
-    fn launch(
-        &self,
-        distribution: Distribution,
-        region: Region,
-        start_method: StartMethod,
-    ) -> Result<LaunchInfo> {
-        let game_path = self
-            .install_dir()
-            .with_context(|| "Could not get game path when launching.")?;
+    fn launch(&self, install: &InstallInfo, start_method: StartMethod) -> Result<LaunchInfo> {
+        let game_path = install.root.clone();
+        let region = install.region;
 
         if !game_path.exists() || !game_path.is_dir() {
             return Err(anyhow!(
@@ -32,7 +26,7 @@ impl Launcher for Nte {
         }
 
         let arguments: Vec<String> = self
-            .launch_arguments(distribution, region)
+            .launch_arguments(install.distribution, region)
             .iter()
             .chain(self.method_to_args(start_method))
             .map(ToString::to_string)

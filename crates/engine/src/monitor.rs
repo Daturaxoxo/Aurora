@@ -75,6 +75,21 @@ pub fn stop(engine: &dyn Engine) -> Result<()> {
     let mut system = System::new().map_err(|e| anyhow!("failed to read processes: {e}"))?;
     refresh(&mut system);
     let names = launcher.game_processes(region(engine));
+    #[cfg(windows)]
+    {
+        let pids = matching(&system, &names)
+            .map(|p| p.pid().as_u32())
+            .collect();
+        
+        if let Err(e) = crate::deployment::request(engine.id(), ipc::Action::Stop(pids), &[]) {
+            update(engine.id(), |t| {
+                (t.status == GameStatus::Stopping).then_some(GameStatus::Running)
+            });
+            return Err(e);
+        }
+    }
+    
+    #[cfg(not(windows))]
     for process in matching(&system, &names) {
         let name = process.name().to_string_lossy();
         if process.kill() {

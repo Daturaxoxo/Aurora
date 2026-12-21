@@ -1,4 +1,6 @@
 mod handlers;
+#[cfg(windows)]
+mod helper;
 mod library;
 
 use handlers::pages::{addons, console, games, home, lua, modules, settings};
@@ -36,6 +38,8 @@ fn main() -> Result<(), slint::PlatformError> {
     games::register(&main_window);
     settings::register(&main_window);
     let _language = language::register(&main_window);
+    #[cfg(windows)]
+    helper::register(&main_window);
     main_window
         .global::<Build>()
         .set_id(env!("AURORA_BUILD_ID").into());

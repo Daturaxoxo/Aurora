@@ -1,12 +1,18 @@
-cargo build -p aurora
-if ($LASTEXITCODE -eq 0) {
-    $exePath = ".\target\debug\aurora.exe"
+param([switch]$Release)
 
-    if (Get-Command gsudo -ErrorAction SilentlyContinue) {
-        gsudo $exePath @args
-    } elseif (Get-Command sudo -ErrorAction SilentlyContinue) {
-        sudo $exePath @args
-    } else {
-        Start-Process $exePath -Verb RunAs -ArgumentList $args
-    }
+$buildArgs = @("build", "-p", "aurora", "-p", "helper")
+$mode = if ($Release)
+{ "release" 
+} else
+{ "debug" 
+}
+if ($Release)
+{
+    $buildArgs += "--release"
+}
+
+& cargo @buildArgs
+if ($LASTEXITCODE -eq 0)
+{
+    & ".\target\$mode\aurora.exe" @args
 }
