@@ -31,13 +31,13 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     if let Err(e) = launcher.cleanup() {
         warn!("{e:#}");
     }
-    
+
     package::download(engine)?;
-    
+
     let modules_allowed =
         config::setting::<bool>(engine.id(), key::THIRD_PARTY_MODULES).unwrap_or(false);
     let installed = package::install(engine, modules_allowed)?;
-    
+
     #[cfg(not(windows))]
     launcher.add_injected_folder(installed.clone());
     if modules_allowed {
@@ -55,7 +55,7 @@ fn run(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     {
         let dest = dest.join(wrapper_name);
         launcher.add_injected_file(dest.clone());
-        
+
         #[cfg(windows)]
         let copied = crate::deployment::copy(engine.id(), &wrapper, &dest);
         #[cfg(not(windows))]

@@ -80,7 +80,7 @@ pub fn stop(engine: &dyn Engine) -> Result<()> {
         let pids = matching(&system, &names)
             .map(|p| p.pid().as_u32())
             .collect();
-        
+
         if let Err(e) = crate::deployment::request(engine.id(), ipc::Action::Stop(pids), &[]) {
             update(engine.id(), |t| {
                 (t.status == GameStatus::Stopping).then_some(GameStatus::Running)
@@ -88,7 +88,7 @@ pub fn stop(engine: &dyn Engine) -> Result<()> {
             return Err(e);
         }
     }
-    
+
     #[cfg(not(windows))]
     for process in matching(&system, &names) {
         let name = process.name().to_string_lossy();

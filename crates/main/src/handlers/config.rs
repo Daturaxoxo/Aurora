@@ -274,14 +274,14 @@ fn current_loader(w: &MainWindow) -> Option<&'static engine::Loader> {
 
 pub fn loader_options(w: &MainWindow) {
     use engine::ProxyKind::*;
-    
+
     let Some(engine) = engine::active() else {
         return;
     };
     let Some(loader) = current_loader(w) else {
         return;
     };
-    
+
     let games = w.global::<Games>();
     let strings = w.global::<Strings>();
     let providers = engine
@@ -330,7 +330,7 @@ pub fn loader_options(w: &MainWindow) {
             }
         })
         .collect::<Vec<_>>();
-    
+
     games.set_loader_providers(ModelRc::new(VecModel::from(providers)));
     games.set_loader_proxies(ModelRc::new(VecModel::from(proxies)));
     games.set_extended_proxy(

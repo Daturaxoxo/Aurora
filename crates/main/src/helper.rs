@@ -26,7 +26,7 @@ fn run() -> Result<()> {
         .chain([0])
         .collect();
     let pipe = ipc::listen()?;
-    
+
     let mut launch = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
@@ -38,9 +38,9 @@ fn run() -> Result<()> {
     if unsafe { ShellExecuteExW(&mut launch) } == 0 {
         return Err(std::io::Error::last_os_error().into());
     }
-    
+
     ensure!(!launch.hProcess.is_null(), "Missing helper process");
-    
+
     ipc::supervise(pipe, unsafe {
         OwnedHandle::from_raw_handle(launch.hProcess)
     })

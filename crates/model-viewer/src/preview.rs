@@ -419,7 +419,7 @@ impl Vfs {
                 Some((slot, *m, overridden))
             })
             .collect();
-        
+
         for outfit in &mut outfits.list {
             let mut slots = character.clone();
             let is_default = outfit.meshes.is_empty();
@@ -432,7 +432,7 @@ impl Vfs {
             for slot in &script.always_hidden {
                 slots.remove(slot);
             }
-            
+
             let body = outfit.meshes.first().map(String::as_str);
             if !is_split
                 && let Some(body) = body.or(character.mesh(character::BODY))

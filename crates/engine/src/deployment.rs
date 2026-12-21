@@ -7,7 +7,7 @@ fn plan(id: &str, action: Action) -> Result<Request> {
     let root = crate::get(id)
         .and_then(Engine::install_dir)
         .context("Missing game directory")?;
-    
+
     Ok(Request {
         game: id.into(),
         root,
@@ -43,11 +43,11 @@ pub fn remove(id: &str, entry: &Injected) -> Result<()> {
 
 pub fn package(id: &str, src: &Path, dst: &Path, config_path: &Path, contents: &str) -> Result<()> {
     request(id, Action::RemoveFolder(dst.into()), &[])?;
-    
+
     for item in jwalk::WalkDir::new(src).skip_hidden(false) {
         let item = item?;
         let path = item.path();
-        
+
         let relative = path.strip_prefix(src)?;
         if relative
             .iter()
@@ -56,7 +56,7 @@ pub fn package(id: &str, src: &Path, dst: &Path, config_path: &Path, contents: &
         {
             continue;
         }
-        
+
         let target = dst.join(relative);
         if item.file_type().is_dir() {
             directory(id, &target)?;

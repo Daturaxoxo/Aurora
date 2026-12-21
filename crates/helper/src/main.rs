@@ -206,13 +206,15 @@ fn epic_launcher() -> Result<std::path::PathBuf> {
             .is_some_and(|s| s.eq_ignore_ascii_case("EpicGamesLauncher.exe")),
         "Unexpected Epic protocol handler"
     );
-    
+
     Ok(path)
 }
 
 fn launch(engine: &dyn Engine, root: &Path, direct: bool) -> Result<std::process::Child> {
-    let launcher = engine.launcher().context("Game does not have support for launching")?;
-    
+    let launcher = engine
+        .launcher()
+        .context("Game does not have support for launching")?;
+
     let method = if direct {
         StartMethod::Direct
     } else {
@@ -229,16 +231,16 @@ fn launch(engine: &dyn Engine, root: &Path, direct: bool) -> Result<std::process
         }
     };
     ensure!(local(&exe), "Invalid launcher path");
-    
+
     let dir = exe.parent().context("Missing launcher directory")?;
     let _held = pin(dir, false)?;
-    
+
     let meta = exe.symlink_metadata()?;
     ensure!(
         meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
         "Invalid launcher"
     );
-    
+
     std::process::Command::new(&exe)
         .current_dir(dir)
         .args(args)
