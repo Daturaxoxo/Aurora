@@ -17,6 +17,7 @@ pub fn register(main_window: &MainWindow) {
     let model: Rc<VecModel<Game>> = Rc::new(games.get_supported().iter().collect());
     games.set_supported(ModelRc::from(model.clone()));
     sync(main_window, &model);
+    load_art(main_window.as_weak());
 
     let weak = main_window.as_weak();
     monitor::start(move |id, status| {
@@ -95,6 +96,35 @@ pub fn register(main_window: &MainWindow) {
 }
 
 // [PRIVATE]
+fn load_art(window: slint::Weak<MainWindow>) {
+    std::thread::spawn(move || {
+        let decode = |bytes: &[u8], set: fn(&MainWindow, slint::Image)| {
+            let image = match image::load_from_memory(bytes) {
+                Ok(image) => image.into_rgb8(),
+                Err(e) => {
+                    warn!("Could not decode game background: {e}");
+                    return;
+                }
+            };
+            let pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                image.as_raw(),
+                image.width(),
+                image.height(),
+            );
+            let _ = window.upgrade_in_event_loop(move |w| set(&w, slint::Image::from_rgb8(pixels)));
+        };
+        
+        decode(
+            include_bytes!("../../../../frontend/assets/backgrounds/nte/background.jpg"),
+            |w, art| w.global::<Games>().set_nte_art(art),
+        );
+        decode(
+            include_bytes!("../../../../frontend/assets/backgrounds/sp/background.jpg"),
+            |w, art| w.global::<Games>().set_sp_art(art),
+        );
+    });
+}
+
 fn launch(engine: &'static dyn Engine) {
     std::thread::spawn(move || {
         if let Err(e) = launcher::launch(engine) {

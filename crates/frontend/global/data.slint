@@ -61,7 +61,6 @@ export struct Game {
     engine: string,
     version: string,
     cover: image,
-    art: image,
     art-y: float,
     state: GameState,
     progress: float,
@@ -91,6 +90,8 @@ export global Activity {
 }
 
 export global Games {
+    in-out property <image> nte-art;
+    in-out property <image> sp-art;
     in-out property <[MenuOption]> loader-providers;
     in-out property <[MenuOption]> loader-proxies;
     in-out property <int> extended-proxy: -1;
@@ -102,7 +103,6 @@ export global Games {
             engine: "Unreal Engine 5.6",
             version: "1.0.0",
             cover: @image-url("../assets/games/cover/NTE.jpg"),
-            art: @image-url("../assets/backgrounds/nte/background.jpg"),
             art-y: 0.1,
             state: GameState.installed,
         },
@@ -112,7 +112,6 @@ export global Games {
             engine: "Unreal Engine 5",
             version: "1.0.0",
             cover: @image-url("../assets/games/cover/SP.jpg"),
-            art: @image-url("../assets/backgrounds/sp/background.jpg"),
             art-y: 0.2,
             state: GameState.update-available,
         },

@@ -7,7 +7,7 @@ use std::os::windows::{
 };
 use windows_sys::{Win32::UI::Shell::*, core::w};
 
-pub fn start(window: slint::Weak<MainWindow>) {
+fn start(window: slint::Weak<MainWindow>) {
     std::thread::spawn(move || {
         match run() {
             Ok(()) => log::warn!("AuroraHelper exited"),
@@ -49,5 +49,18 @@ fn run() -> Result<()> {
 pub fn register(window: &MainWindow) {
     let weak = window.as_weak();
     window.on_retry_helper(move || start(weak.clone()));
-    start(window.as_weak());
+
+    let mut pending = Some(window.as_weak());
+    let notifier = window.window().set_rendering_notifier(move |state, _| {
+        if matches!(state, slint::RenderingState::AfterRendering)
+            && let Some(weak) = pending.take()
+        {
+            let _ = weak.upgrade_in_event_loop(|w| start(w.as_weak()));
+        }
+    });
+    if notifier.is_err() {
+        let _ = window
+            .as_weak()
+            .upgrade_in_event_loop(|w| start(w.as_weak()));
+    }
 }

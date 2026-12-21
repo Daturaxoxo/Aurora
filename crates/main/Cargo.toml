@@ -18,6 +18,7 @@ jiff = { workspace = true }
 log = { workspace = true }
 anyhow = { workspace = true }
 
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 arboard = "3.7"
 pastey = "0.2.3"
 sha2 = "0.10"
