@@ -5,6 +5,8 @@ pub mod desktop;
 #[cfg(target_os = "windows")]
 pub mod filedrop;
 pub mod gamesnote;
+#[cfg(target_os = "linux")]
+pub mod heroicpick;
 pub mod iconpack;
 pub mod ingame;
 pub mod launcherpick;

@@ -18,6 +18,65 @@ pub struct HeroicRunner {
     pub env: Vec<(String, String)>,
 }
 
+const FLATPAK_ID: &str = "com.heroicgameslauncher.hgl";
+
+pub fn is_installed() -> bool {
+    let on_path = std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("heroic").is_file()));
+    if on_path || Path::new("/opt/Heroic/heroic").is_file() {
+        return true;
+    }
+    let mut dirs = vec![PathBuf::from("/var/lib/flatpak/app").join(FLATPAK_ID)];
+    if let Some(home) = real_home() {
+        dirs.push(home.join(".local/share/flatpak/app").join(FLATPAK_ID));
+        dirs.push(home.join(".config").join("heroic"));
+        dirs.push(home.join(".var/app").join(FLATPAK_ID).join("config/heroic"));
+    }
+    let found = dirs.iter().find(|dir| dir.is_dir());
+    if let Some(dir) = found {
+        debug!("Heroic Games Launcher found at {}", dir.display());
+    }
+    found.is_some()
+}
+
+pub struct HeroicPrefix {
+    pub wine: PathBuf,
+    pub prefix: PathBuf,
+}
+
+pub fn prefix_for_app(app: &str) -> Option<HeroicPrefix> {
+    let home = real_home()?;
+    let roots = [
+        home.join(".config").join("heroic"),
+        home.join(".var/app").join(FLATPAK_ID).join("config/heroic"),
+    ];
+    roots.iter().find_map(|root| app_prefix(root, app, &home))
+}
+
+fn app_prefix(root: &Path, app: &str, home: &Path) -> Option<HeroicPrefix> {
+    let file = root.join("GamesConfig").join(format!("{app}.json"));
+    let settings = match read_json(&file)?.get(app)? {
+        Value::Object(settings) => settings.clone(),
+        _ => return None,
+    };
+    debug!("Heroic settings for {app} found in {}", file.display());
+    let defaults = default_settings(root);
+    let runner = runner_from(&settings, defaults.as_ref(), home)?;
+    let configured = expand(Path::new(text(&settings, "winePrefix")?), home);
+    let (wine, prefix) = match runner.kind {
+        RunnerKind::Wine => (runner.bin, configured),
+        RunnerKind::Proton => {
+            let dir = runner.bin.parent()?;
+            let wine = ["files", "dist"]
+                .iter()
+                .map(|sub| dir.join(sub).join("bin").join("wine"))
+                .find(|wine| wine.is_file())?;
+            (wine, configured.join("pfx"))
+        }
+    };
+    Some(HeroicPrefix { wine, prefix })
+}
+
 pub fn runner_for(prefix: &Path) -> Option<HeroicRunner> {
     let home = real_home()?;
     let roots = [

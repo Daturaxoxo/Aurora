@@ -85,6 +85,7 @@ pub mod key {
     pub const IGNORE_CHECKSUM: &str = "ignore_checksum";
     pub const LAUNCH_ARGS: &str = "launch_args";
     pub const LAUNCHER_PATH: &str = "launcher_path";
+    pub const LINUX_EPIC_LAUNCHER: &str = "linux_epic_launcher";
     pub const INJECTED_PLUGINS: &str = "injected_plugins";
     pub const ADDON_AUTO_UPDATES: &str = "addon_auto_updates";
     pub const ADDON_VARIANTS: &str = "addon_variants";
@@ -164,6 +165,7 @@ pub fn default_value(k: &str) -> Value {
         // ENGINE_METHOD: [0 = Default (version.dll)] [1 = Alternate (dsound)]
         key::ENGINE_METHOD => json!(0),
         key::START_METHOD => json!(1),
+        key::LINUX_EPIC_LAUNCHER => json!("ask"),
         _ => Value::Null,
     }
 }

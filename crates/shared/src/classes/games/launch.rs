@@ -63,7 +63,40 @@ pub struct LaunchRequest<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompatRequirement {
     Proton,
-    EpicLauncher { app: String },
+    EpicLauncher {
+        app: String,
+    },
+    #[cfg(target_os = "linux")]
+    HeroicLauncher {
+        app: String,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EpicFrontend {
+    Epic,
+    Heroic,
+}
+
+#[cfg(target_os = "linux")]
+impl EpicFrontend {
+    pub const ASK: &str = "ask";
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Epic => "epic",
+            Self::Heroic => "heroic",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "epic" => Some(Self::Epic),
+            "heroic" => Some(Self::Heroic),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

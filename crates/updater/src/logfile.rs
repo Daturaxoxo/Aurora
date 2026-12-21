@@ -34,8 +34,7 @@ fn rotate_if_large(path: &Path) {
 pub fn log(msg: &str) {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default();
+        .map_or_default(|d| d.as_secs());
     let line = format!("[{ts}] {msg}\n");
 
     #[cfg(debug_assertions)]

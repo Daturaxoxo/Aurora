@@ -1012,9 +1012,7 @@ impl AddonsHandler {
                         ),
                     },
                     "FILE" => file_urls.push(value.trim().to_string()),
-                    "FILE_MATCH" => addon
-                        .file_matches
-                        .push(value.trim().to_ascii_lowercase()),
+                    "FILE_MATCH" => addon.file_matches.push(value.trim().to_ascii_lowercase()),
                     "VARIANT" => match value.split_once('|') {
                         Some((label, url)) => {
                             Self::add_variant_url(&mut addon.variants, label.trim(), url.trim());
@@ -1166,7 +1164,7 @@ impl AddonsHandler {
                 let files = if addon.file_matches.is_empty() {
                     files
                 } else {
-                    Self::newest_matches(addon, files)
+                    Self::newest_matches(addon, &files)
                 };
                 let data = files
                     .into_iter()
@@ -1177,7 +1175,7 @@ impl AddonsHandler {
         )
     }
 
-    fn newest_matches(addon: &Addon, files: Vec<GbModFile>) -> Vec<GbModFile> {
+    fn newest_matches(addon: &Addon, files: &[GbModFile]) -> Vec<GbModFile> {
         let mut picked: Vec<GbModFile> = Vec::new();
         for pattern in &addon.file_matches {
             let newest = files

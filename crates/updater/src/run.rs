@@ -1029,8 +1029,7 @@ fn restore_interrupted_backup(dst: &Path, relative: &str) {
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     name.push('.');
     name.push_str(suffix);
 

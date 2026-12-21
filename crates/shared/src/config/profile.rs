@@ -94,6 +94,7 @@ config_keys! {
         IgnoreChecksum => IGNORE_CHECKSUM,
         LaunchArgs => LAUNCH_ARGS,
         LauncherPath => LAUNCHER_PATH,
+        LinuxEpicLauncher => LINUX_EPIC_LAUNCHER,
         InjectedPlugins => INJECTED_PLUGINS,
     }
 }

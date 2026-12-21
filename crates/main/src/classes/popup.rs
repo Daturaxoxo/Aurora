@@ -9,6 +9,8 @@ use crate::classes::updater::UpdateHandler;
 use crate::runtime;
 use crate::{CheckboxItem, MainWindow};
 use shared::classes::gamebanana::api::game_page;
+#[cfg(target_os = "linux")]
+use shared::classes::games::launch::EpicFrontend;
 use slint::Model as _;
 pub struct PopupHandler;
 
@@ -55,6 +57,10 @@ impl PopupHandler {
                     }
                     crate::classes::launcherpick::POPUP_ID => {
                         crate::classes::launcherpick::browse(&w);
+                    }
+                    #[cfg(target_os = "linux")]
+                    crate::classes::heroicpick::POPUP_ID => {
+                        crate::classes::heroicpick::choose(&w, EpicFrontend::Heroic);
                     }
                     crate::classes::gamesnote::POPUP_ID => {
                         crate::classes::gamesnote::dismiss();
@@ -138,9 +144,23 @@ impl PopupHandler {
                 }
 
                 #[cfg(target_os = "linux")]
+                if id.as_str() == crate::classes::heroicpick::POPUP_ID {
+                    crate::classes::heroicpick::cancel();
+                }
+
+                #[cfg(target_os = "linux")]
                 if id.as_str() == crate::classes::desktop::POPUP_ID {
                     crate::classes::desktop::mark_prompted();
                 }
+            }
+        });
+
+        #[cfg(target_os = "linux")]
+        let w = window.clone();
+        #[cfg(target_os = "linux")]
+        window.unwrap().on_popup_alt_callback(move |id| {
+            if id.as_str() == crate::classes::heroicpick::POPUP_ID {
+                crate::classes::heroicpick::choose(&w, EpicFrontend::Epic);
             }
         });
     }

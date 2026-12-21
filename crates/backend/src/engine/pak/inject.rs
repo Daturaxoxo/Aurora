@@ -314,8 +314,14 @@ impl PakEngine {
         if let Some(uri) = &plan.uri {
             info!("Launching {game_name} via {uri}");
             #[cfg(target_os = "linux")]
-            if let Some(CompatRequirement::EpicLauncher { app }) = &plan.compatibility {
-                linux::prepare_epic_prefix(app, &plan.dll_overrides);
+            match &plan.compatibility {
+                Some(CompatRequirement::EpicLauncher { app }) => {
+                    linux::prepare_epic_prefix(app, &plan.dll_overrides);
+                }
+                Some(CompatRequirement::HeroicLauncher { app }) => {
+                    linux::prepare_heroic_prefix(app, &plan.dll_overrides);
+                }
+                _ => {}
             }
             return open_uri(uri).map_err(|e| anyhow!("Failed to launch {game_name}: {e}"));
         }
