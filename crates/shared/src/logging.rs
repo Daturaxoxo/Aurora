@@ -1,4 +1,11 @@
-use std::{collections::VecDeque, fs, hint::cold_path, io::Write, path::Path, sync::Mutex};
+use std::{
+    collections::VecDeque,
+    fs,
+    hint::cold_path,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
 use env_filter::{Builder, Filter};
 
@@ -159,6 +166,7 @@ pub fn for_each_log_since<F: FnMut(&LogEntry)>(cursor: u64, mut visit: F) -> u64
 struct Sink {
     console: Buffer,
     file: Option<fs::File>,
+    silent: bool,
 }
 
 pub struct Logger {
@@ -169,7 +177,7 @@ pub struct Logger {
 }
 
 impl Logger {
-    fn new() -> Self {
+    fn new(dir: Option<PathBuf>, silent: bool) -> Self {
         let mut builder = Builder::new();
         builder.filter_level(DEFAULT_LEVEL);
 
@@ -189,7 +197,8 @@ impl Logger {
             .timestamp()
             .to_string()
             .replace(":", "-");
-        let log_file_path = log_dir()
+        let log_file_path = dir
+            .unwrap_or_else(log_dir)
             .join(format!("aurora-{startup_timestamp}.log"))
             .display()
             .to_string();
@@ -218,13 +227,17 @@ impl Logger {
         Self {
             inner: builder.build(),
             writer,
-            sink: Mutex::new(Sink { console, file }),
+            sink: Mutex::new(Sink {
+                console,
+                file,
+                silent,
+            }),
             // error_tx: Some(spawn_error_worker()),
         }
     }
 
-    pub fn init() -> Result<(), SetLoggerError> {
-        let logger = Self::new();
+    pub fn init(dir: Option<PathBuf>, silent: bool) -> Result<(), SetLoggerError> {
+        let logger = Self::new(dir, silent);
 
         log::set_max_level(logger.inner.filter());
 
@@ -296,7 +309,9 @@ impl Log for Logger {
             let _ = sink.console.reset();
 
             let _ = writeln!(sink.console, "{}", record.args());
-            let _ = self.writer.print(&sink.console);
+            if !sink.silent {
+                let _ = self.writer.print(&sink.console);
+            }
 
             if let Some(file) = sink.file.as_mut() {
                 let _ = writeln!(file, "[{timestamp} {level} {module}] {}", record.args());

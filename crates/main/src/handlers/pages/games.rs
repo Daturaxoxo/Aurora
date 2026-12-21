@@ -135,7 +135,7 @@ fn load_art(window: slint::Weak<MainWindow>) {
 
 fn launch(window: slint::Weak<MainWindow>, engine: &'static dyn Engine, allow_mismatch: bool) {
     std::thread::spawn(move || {
-        match launcher::launch(engine, allow_mismatch) {
+        match launcher::launch(engine, false, allow_mismatch) {
             Ok(None) => {}
             Ok(Some(file)) => {
                 let file = file.display().to_string();

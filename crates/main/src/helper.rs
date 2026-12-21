@@ -1,5 +1,5 @@
 use crate::MainWindow;
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use slint::ComponentHandle;
 use std::os::windows::{
     ffi::OsStrExt,
@@ -44,6 +44,18 @@ fn run() -> Result<()> {
     ipc::supervise(pipe, unsafe {
         OwnedHandle::from_raw_handle(launch.hProcess)
     })
+}
+
+pub fn connect() -> Result<()> {
+    let helper = std::thread::spawn(run);
+    while ipc::ready().is_err() {
+        if helper.is_finished() {
+            helper.join().expect("AuroraHelper thread panicked")?;
+            bail!("AuroraHelper exited");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
 }
 
 pub fn register(window: &MainWindow) {

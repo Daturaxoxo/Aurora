@@ -1,11 +1,19 @@
-use crate::{Engine, Injected};
+use crate::Injected;
 use anyhow::{Context, Result};
 use ipc::{Action, Request};
 use std::path::Path;
 
 fn plan(id: &str, action: Action) -> Result<Request> {
-    let root = crate::get(id)
-        .and_then(Engine::install_dir)
+    let engine = crate::get(id).context("Unknown game")?;
+    let removed_from = match &action {
+        Action::RemoveFile(path) | Action::RemoveFolder(path) => path
+            .ancestors()
+            .find(|dir| engine.verified_bin(dir).is_some())
+            .map(Path::to_path_buf),
+        _ => None,
+    };
+    let root = removed_from
+        .or_else(|| engine.install_dir())
         .context("Missing game directory")?;
 
     Ok(Request {

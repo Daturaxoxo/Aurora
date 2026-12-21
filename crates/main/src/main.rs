@@ -1,8 +1,10 @@
+mod cli;
 mod handlers;
 #[cfg(windows)]
 mod helper;
 mod library;
 
+use clap::Parser;
 use handlers::pages::{addons, console, games, home, lua, modules, settings};
 use handlers::{
     colors, config, files, fonts, language, links, shortcuts, sounds, toasts, viewer, window,
@@ -14,7 +16,13 @@ use shared::logging::Logger;
 pub use ui::*;
 
 fn main() -> Result<(), slint::PlatformError> {
-    Logger::init().unwrap_or_else(|e| {
+    let cli = (std::env::args_os().len() > 1).then(cli::Cli::parse);
+    
+    let (silent, out) = cli
+        .as_ref()
+        .map(|cli| (cli.silent, cli.out.clone()))
+        .unwrap_or_default();
+    Logger::init(out, silent).unwrap_or_else(|e| {
         panic!("Logger failed to initialize: {e}");
     });
 
@@ -24,6 +32,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
     info!("Aurora build: {}", env!("AURORA_BUILD_ID"));
     shared::migrate::from_v2();
+    
+    if let Some(cli) = cli {
+        std::process::exit(cli.run());
+    }
+    
     if shared::config::get_or(&File::Settings, key::SOFTWARE_RENDERING, false) {
         use_software_renderer();
     }

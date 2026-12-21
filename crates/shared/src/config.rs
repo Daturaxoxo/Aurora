@@ -119,6 +119,7 @@ pub mod key {
 }
 
 static STORE: LazyLock<Mutex<HashMap<File, Entry>>> = LazyLock::new(Mutex::default);
+static OVERRIDES: LazyLock<Mutex<HashMap<(File, String), Value>>> = LazyLock::new(Mutex::default);
 static WRITING: Mutex<()> = Mutex::new(());
 static FROZEN: AtomicBool = AtomicBool::new(false);
 const RESET_FILES: &[&str] = &["settings.toml", "state.toml"];
@@ -202,7 +203,11 @@ pub fn preload(file: File) {
 }
 
 pub fn get<T: DeserializeOwned>(file: &File, key: &str) -> Option<T> {
-    let stored = with_entry(file, |entry| lookup(&entry.table, key).cloned());
+    // Prio overrides over normal config
+    let stored = overrides()
+        .get(&(file.clone(), key.to_string()))
+        .cloned()
+        .or_else(|| with_entry(file, |entry| lookup(&entry.table, key).cloned()));
     if let Some(value) = stored {
         match value.try_into() {
             Ok(value) => return Some(value),
@@ -275,6 +280,15 @@ pub fn set<T: Serialize>(file: &File, key: &str, value: T) {
     });
     if changed {
         schedule();
+    }
+}
+
+pub fn set_override<T: Serialize>(file: &File, key: &str, value: T) {
+    match Value::try_from(value) {
+        Ok(value) => {
+            overrides().insert((file.clone(), key.to_string()), value);
+        }
+        Err(e) => error!("could not override {key}: {e}"),
     }
 }
 
@@ -394,6 +408,10 @@ pub fn flush() {
 // [PRIVATE]
 fn store() -> MutexGuard<'static, HashMap<File, Entry>> {
     STORE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn overrides() -> MutexGuard<'static, HashMap<(File, String), Value>> {
+    OVERRIDES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn with_entry<R>(file: &File, f: impl FnOnce(&mut Entry) -> R) -> R {

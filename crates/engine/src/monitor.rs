@@ -58,6 +58,16 @@ pub fn status(engine: &dyn Engine) -> GameStatus {
         .unwrap_or_default()
 }
 
+pub fn is_running(engine: &dyn Engine) -> Result<bool> {
+    let launcher = engine
+        .launcher()
+        .with_context(|| format!("{engine} does not support launching"))?;
+    let mut system = System::new().map_err(|e| anyhow!("failed to read processes: {e}"))?;
+    refresh(&mut system);
+    let names = launcher.game_processes(region(engine));
+    Ok(matching(&system, &names).next().is_some())
+}
+
 pub fn stop(engine: &dyn Engine) -> Result<()> {
     let launcher = engine
         .launcher()

@@ -7,14 +7,18 @@ use log::*;
 use shared::config::{self, File, key};
 use std::path::PathBuf;
 
-pub fn launch(engine: &dyn Engine, allow_mismatch: bool) -> Result<Option<PathBuf>> {
+pub fn launch(
+    engine: &dyn Engine,
+    vanilla: bool,
+    allow_mismatch: bool,
+) -> Result<Option<PathBuf>> {
     let Some(launcher) = engine.launcher() else {
         return Err(anyhow!("{engine} does not support launching"));
     };
     if !monitor::begin_launch(engine) {
         return Err(anyhow!("{engine} is already {:?}", monitor::status(engine)));
     }
-    let result = run(engine, launcher, allow_mismatch);
+    let result = run(engine, launcher, vanilla, allow_mismatch);
     match &result {
         Ok(None) => monitor::launch_spawned(engine),
         _ => monitor::launch_failed(engine),
@@ -25,6 +29,7 @@ pub fn launch(engine: &dyn Engine, allow_mismatch: bool) -> Result<Option<PathBu
 fn run(
     engine: &dyn Engine,
     launcher: &dyn Launcher,
+    vanilla: bool,
     allow_mismatch: bool,
 ) -> Result<Option<PathBuf>> {
     #[cfg(windows)]
@@ -37,6 +42,18 @@ fn run(
         warn!("{e:#}");
     }
 
+    if !vanilla && let Some(file) = inject(engine, launcher, allow_mismatch)? {
+        return Ok(Some(file));
+    }
+    start(engine, launcher)?;
+    Ok(None)
+}
+
+fn inject(
+    engine: &dyn Engine,
+    launcher: &dyn Launcher,
+    allow_mismatch: bool,
+) -> Result<Option<PathBuf>> {
     package::download(engine)?;
 
     let wrapper = package::get_wrapper(engine)?;
@@ -82,24 +99,20 @@ fn run(
             format!("failed to copy {} to {}", wrapper.display(), dest.display())
         })?;
     }
-
-    let direct =
-        config::setting::<String>(engine.id(), key::START_METHOD).as_deref() == Some("direct");
-    #[cfg(windows)]
-    {
-        info!("Launching {engine} through AuroraHelper");
-        crate::deployment::request(engine.id(), ipc::Action::Launch { direct }, &[])?;
-    }
-    #[cfg(not(windows))]
-    start(engine, launcher, direct)?;
-    
     Ok(None)
 }
 
+#[cfg(windows)]
+fn start(engine: &dyn Engine, _: &dyn Launcher) -> Result<()> {
+    info!("Launching {engine} through AuroraHelper");
+    let direct = direct(engine);
+    crate::deployment::request(engine.id(), ipc::Action::Launch { direct }, &[])
+}
+
 #[cfg(not(windows))]
-fn start(engine: &dyn Engine, launcher: &dyn Launcher, direct: bool) -> Result<()> {
+fn start(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     let install = crate::install(engine).with_context(|| format!("{engine} is not installed"))?;
-    let method = if direct {
+    let method = if direct(engine) {
         StartMethod::Direct
     } else {
         StartMethod::Manual
@@ -165,4 +178,8 @@ pub(crate) fn injected(id: &str) -> Vec<Injected> {
 
 fn injected_key(id: &str) -> String {
     format!("{}.{id}", key::INJECTED)
+}
+
+fn direct(engine: &dyn Engine) -> bool {
+    config::setting::<String>(engine.id(), key::START_METHOD).as_deref() == Some("direct")
 }
