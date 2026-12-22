@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand};
 use engine::monitor::{self, GameStatus};
-use engine::{ENGINES, Engine, launcher};
+use engine::{ENGINES, Engine, RepairOptions, launcher};
 use log::*;
 use shared::config::{self, File, key};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,6 @@ use std::sync::mpsc;
 // - install / i <mod / mod link> (no backend for this yet)
 // - launch-arguments / args <args> (no backend for this yet)
 // - no-checksum / nc (no backend for this yet)
-// - repair / r (feature not implemented)
 // - troubleshoot / ts (feature not implemented)
 // - proton-version / p <folder> (linux not done yet)
 // - proton-launch-args / pargs <args> (linux not done yet)
@@ -129,7 +128,30 @@ impl Cli {
                 play(game, false)
             }
             Command::LaunchVanilla => play(game, true),
-            Command::Repair => bail!("repair is not implemented yet"),
+            Command::Repair => {
+                let launcher = game.launcher().context("Game doesn't support repairing")?;
+                let report = launcher.repair(
+                    RepairOptions {
+                        validate_files: true,
+                        clean_cache: false,
+                        remove_files: true,
+                    },
+                    || {
+                        ensure!(!monitor::is_running(game)?, "{game} is already running");
+                        #[cfg(windows)]
+                        crate::helper::connect()?;
+                        Ok(())
+                    },
+                )?;
+                for entry in report.done {
+                    println!("{entry}");
+                }
+                for warning in report.warnings {
+                    eprintln!("Warning: {warning}");
+                }
+                
+                Ok(())
+            }
             Command::Troubleshoot => bail!("troubleshoot is not implemented yet"),
         }
     }

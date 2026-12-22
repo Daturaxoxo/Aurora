@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use log::*;
 use serde::{Deserialize, Serialize};
 use shared::config::{self, File, key};
@@ -284,60 +284,147 @@ pub trait Launcher: Engine {
     }
 
     fn cleanup(&self) -> Result<()> {
-        let mut remaining = Vec::new();
-        let mut failures = Vec::new();
-        for entry in self.get_injected() {
-            if let Injected::File(file) = &entry {
-                match package::is_foreign_proxy(self.id(), file) {
-                    Ok(false) => {}
-                    Ok(true) => {
-                        warn!("Not touching {}, it's not Aurora's.", file.display());
-                        continue;
-                    }
-                    Err(e) => {
-                        failures.push(format!("{}: {e}", file.display()));
-                        remaining.push(entry);
-                        continue;
-                    }
-                }
+        cleanup_injected(self.id(), self.get_injected(), || Ok(())).map(|_| ())
+    }
+}
+
+fn cleanup_injected(
+    id: &str,
+    entries: Vec<Injected>,
+    before_remove: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
+    let mut before_remove = Some(before_remove);
+    let mut remaining = Vec::new();
+    let mut failures = Vec::new();
+    for entry in entries {
+        let path = match &entry {
+            Injected::File(path) | Injected::Folder(path) => path,
+        };
+        match path.try_exists() {
+            Ok(false) => continue,
+            Ok(true) => {}
+            Err(e) => {
+                failures.push(format!("{}: {e}", path.display()));
+                remaining.push(entry);
+                continue;
             }
-            #[cfg(windows)]
-            {
-                match deployment::remove(self.id(), &entry) {
-                    Ok(()) => info!("Cleaned injected {entry:?}"),
-                    Err(e) => {
-                        failures.push(format!("{entry:?}: {e:#}"));
-                        remaining.push(entry);
-                    }
+        }
+        if let Injected::File(file) = &entry {
+            match package::is_foreign_proxy(id, file) {
+                Ok(false) => {}
+                Ok(true) => {
+                    warn!("Not touching {}, it's not Aurora's.", file.display());
+                    continue;
                 }
-            }
-            #[cfg(not(windows))]
-            {
-                let (kind, path, removed) = match &entry {
-                    Injected::File(file) => ("file", file, std::fs::remove_file(file)),
-                    Injected::Folder(folder) => ("folder", folder, std::fs::remove_dir_all(folder)),
-                };
-                match removed {
-                    Ok(()) => info!("Cleaned injected {kind}: {}", path.display()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        info!("Injected {kind} already gone: {}", path.display())
-                    }
-                    Err(e) => {
-                        failures.push(format!("{}: {e}", path.display()));
-                        remaining.push(entry);
-                    }
+                Err(e) => {
+                    failures.push(format!("{}: {e}", file.display()));
+                    remaining.push(entry);
+                    continue;
                 }
             }
         }
-        launcher::set_injected(self.id(), remaining);
-        if failures.is_empty() {
-            return Ok(());
+        if let Some(prepare) = before_remove.take() {
+            prepare()?;
         }
-        Err(anyhow::anyhow!(
-            "failed to remove {} injected path(s):\n{}",
-            failures.len(),
-            failures.join("\n")
-        ))
+        #[cfg(windows)]
+        {
+            match deployment::remove(id, &entry) {
+                Ok(()) => info!("Cleaned injected {entry:?}"),
+                Err(e) => {
+                    failures.push(format!("{entry:?}: {e:#}"));
+                    remaining.push(entry);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let (kind, path, removed) = match &entry {
+                Injected::File(file) => ("file", file, std::fs::remove_file(file)),
+                Injected::Folder(folder) => ("folder", folder, std::fs::remove_dir_all(folder)),
+            };
+            match removed {
+                Ok(()) => info!("Cleaned injected {kind}: {}", path.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    info!("Injected {kind} already gone: {}", path.display())
+                }
+                Err(e) => {
+                    failures.push(format!("{}: {e}", path.display()));
+                    remaining.push(entry);
+                }
+            }
+        }
+    }
+    launcher::set_injected(id, remaining);
+    if failures.is_empty() {
+        return Ok(before_remove.is_none());
+    }
+    Err(anyhow::anyhow!(
+        "failed to remove {} injected path(s):\n{}",
+        failures.len(),
+        failures.join("\n")
+    ))
+}
+
+#[derive(Default)]
+pub struct RepairReport {
+    pub done: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+pub struct RepairOptions {
+    /// Option to validate and repair Aurora's own files
+    pub validate_files: bool,
+    /// Option to clean Aurora's cache
+    pub clean_cache: bool,
+    /// Option to perform a cleanup, for cases where there are injected files
+    /// left behind
+    pub remove_files: bool,
+}
+
+impl dyn Launcher {
+    pub fn repair(
+        &self,
+        RepairOptions {
+            validate_files,
+            clean_cache,
+            remove_files,
+        }: RepairOptions,
+        before_remove: impl FnOnce() -> Result<()>,
+    ) -> Result<RepairReport> {
+        let mut report = RepairReport::default();
+
+        if remove_files {
+            let mut entries = self.get_injected();
+            for entry in launcher::untracked_injections(self)? {
+                if !entries.contains(&entry) {
+                    entries.push(entry);
+                }
+            }
+            if cleanup_injected(self.id(), entries, before_remove)
+                .context("Cleanup failed while repairing")?
+            {
+                report
+                    .done
+                    .push("Cleaned up Aurora's injected files".to_owned());
+            } else {
+                report
+                    .done
+                    .push("No leftover injected files found".to_owned());
+            }
+        }
+
+        if clean_cache {
+            //TODO(IMPORTANT): make this when a cache exists
+        }
+
+        if validate_files {
+            package::validate_files(self).context("Failed to validate Aurora's package")?;
+            report
+                .done
+                .push("Validated Aurora's package files".to_owned());
+        }
+
+        Ok(report)
     }
 }
 

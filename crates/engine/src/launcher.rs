@@ -5,13 +5,10 @@ use crate::{LaunchInfo, StartMethod};
 use anyhow::{Context, Result, anyhow};
 use log::*;
 use shared::config::{self, File, key};
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-pub fn launch(
-    engine: &dyn Engine,
-    vanilla: bool,
-    allow_mismatch: bool,
-) -> Result<Option<PathBuf>> {
+pub fn launch(engine: &dyn Engine, vanilla: bool, allow_mismatch: bool) -> Result<Option<PathBuf>> {
     let Some(launcher) = engine.launcher() else {
         return Err(anyhow!("{engine} does not support launching"));
     };
@@ -153,6 +150,54 @@ fn start(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
             .map_err(|e| anyhow!("Failed to launch {}: {e}", engine.name()))?;
         Ok(())
     }
+}
+
+pub(crate) fn untracked_injections(launcher: &dyn Launcher) -> Result<Vec<Injected>> {
+    let Some(root) = launcher.install_dir() else {
+        return Ok(Vec::new());
+    };
+    let root = root.canonicalize()?;
+    let mut entries = Vec::new();
+    let wrappers = package::wrappers_dir(launcher.id());
+    for dir in launcher.get_inject_destinations().into_iter().flatten() {
+        for (proxy, _) in launcher.loaders().iter().flat_map(|loader| loader.proxies) {
+            let name = format!("{proxy}.dll");
+            let target = dir.join(&name);
+            if matches_source(&root, &target, &wrappers.join(name))? {
+                entries.push(Injected::File(target));
+            }
+        }
+    }
+
+    if let Some(target) = launcher.lua().and_then(|lua| lua.deploy_dir()) {
+        let runtime = lua::runtime_dir(launcher.id());
+        let source = runtime.join("ue4ss");
+        if source.is_dir() {
+            for entry in jwalk::WalkDir::new(&source).skip_hidden(false) {
+                let entry = entry?;
+                if entry.file_type().is_file() {
+                    let path = entry.path();
+                    let destination = target.join(path.strip_prefix(&runtime)?);
+                    if matches_source(&root, &destination, &path)? {
+                        entries.push(Injected::File(destination));
+                    }
+                }
+            }
+        }
+    }
+    Ok(entries)
+}
+
+fn matches_source(root: &Path, target: &Path, source: &Path) -> Result<bool> {
+    let regular_file = |path: &Path| match fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(metadata.is_file()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    };
+    Ok(regular_file(target)?
+        && regular_file(source)?
+        && target.canonicalize()?.starts_with(root)
+        && fs::read(target)? == fs::read(source)?)
 }
 
 pub(crate) fn add_injected(id: &str, entry: Injected) {
