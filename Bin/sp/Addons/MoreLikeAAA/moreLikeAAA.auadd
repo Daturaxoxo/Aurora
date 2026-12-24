@@ -3,5 +3,6 @@ AUTHOR|RanMewo
 VERSION|v1.2
 DESCRIPTION|Declutters the game, lets you sit anywhere and adds ragdoll physics to NPCs.
 LINK|https://gamebanana.com/mods/760151
+FILE_EXCLUDE|withsplocalcontent
 IMAGE|https://images.gamebanana.com/img/ss/mods/6b27c4358268a.jpg
 GET_VERSION_FROM_LINK|true

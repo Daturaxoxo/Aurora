@@ -193,16 +193,19 @@ struct Addon {
     name: String,
     author: String,
     version: String,
+    latest_version: String,
     description: String,
     variants: Vec<AddonVariant>,
     install_data: Vec<AddonData>,
     link: String,
     file_matches: Vec<String>,
+    file_excludes: Vec<String>,
     version_from_link: Option<bool>,
     image_url: String,
     installed: bool,
     enabled: bool,
     update_available: bool,
+    broken: bool,
 }
 
 pub struct AddonsHandler;
@@ -351,7 +354,8 @@ impl AddonsHandler {
         for (index, addon) in addons.iter_mut().enumerate() {
             if !addon.installed
                 || !addon.update_available
-                || !Self::auto_update_enabled(scope.game, &auto_updates, &addon.name)
+                || !(addon.broken
+                    || Self::auto_update_enabled(scope.game, &auto_updates, &addon.name))
                 || Self::is_unavailable(&scope, addon)
             {
                 continue;
@@ -368,6 +372,8 @@ impl AddonsHandler {
             match result {
                 Ok(()) => {
                     addon.update_available = false;
+                    addon.broken = false;
+                    addon.version.clone_from(&addon.latest_version);
                     info!("Auto-updated addon '{}'", addon.name);
                 }
                 Err(e) => {
@@ -439,8 +445,10 @@ impl AddonsHandler {
             .into_iter()
             .find(|local| local.folder == addon.folder && local.installed)
             .ok_or_else(|| anyhow::anyhow!("it was removed while its update was downloading"))?;
-        let installed = fs::read_to_string(addon.folder.join("addon.md5")).unwrap_or_default();
-        if installed.trim() == Self::combined_md5(&addon.install_data) {
+        let (installed, _) = Self::install_record(&addon.folder);
+        if installed == Self::combined_md5(&addon.install_data)
+            && !Self::has_nested_paks(&addon.folder)
+        {
             debug!("'{}' was already updated by hand", addon.name);
             return Ok(());
         }
@@ -448,7 +456,7 @@ impl AddonsHandler {
         if !local.enabled {
             Self::set_enabled(addon, true);
         }
-        let result = Self::install_files(addon, |index, _| {
+        let result = Self::install_files(scope.game, addon, |index, _| {
             let file = &files[index];
             let name = file.file_name().context("the download has no file name")?;
             let dest = addon.folder.join(name);
@@ -690,6 +698,7 @@ impl AddonsHandler {
                         row.installed = addon.installed;
                         row.enabled = addon.enabled;
                         if !is_toggle {
+                            row.version = addon.version.into();
                             row.update_available = addon.update_available;
                         }
                     }
@@ -713,7 +722,15 @@ impl AddonsHandler {
             return Err(anyhow::anyhow!("no version was selected"));
         }
 
-        Self::install(addon)
+        let was_disabled = addon.installed && !addon.enabled;
+        if was_disabled {
+            Self::set_enabled(addon, true);
+        }
+        let result = Self::install(game, addon);
+        if was_disabled {
+            Self::set_enabled(addon, false);
+        }
+        result
     }
 
     fn bind(window: &slint::Weak<MainWindow>) {
@@ -1013,6 +1030,7 @@ impl AddonsHandler {
                     },
                     "FILE" => file_urls.push(value.trim().to_string()),
                     "FILE_MATCH" => addon.file_matches.push(value.trim().to_ascii_lowercase()),
+                    "FILE_EXCLUDE" => addon.file_excludes.push(value.trim().to_ascii_lowercase()),
                     "VARIANT" => match value.split_once('|') {
                         Some((label, url)) => {
                             Self::add_variant_url(&mut addon.variants, label.trim(), url.trim());
@@ -1072,11 +1090,19 @@ impl AddonsHandler {
                 }
             }
 
+            addon.latest_version.clone_from(&addon.version);
             if addon.installed {
-                let local_hash = fs::read_to_string(folder.join("addon.md5")).unwrap_or_default();
+                let (local_hash, local_version) = Self::install_record(&folder);
                 let remote_hash = Self::combined_md5(&addon.install_data);
+                let has_excluded_files = !addon.file_excludes.is_empty()
+                    && local_hash.split(',').count() > addon.install_data.len();
+                addon.broken = !remote_hash.is_empty()
+                    && (has_excluded_files || Self::has_nested_paks(&folder));
                 addon.update_available =
-                    !remote_hash.is_empty() && local_hash.trim() != remote_hash;
+                    addon.broken || (!remote_hash.is_empty() && local_hash != remote_hash);
+                if !local_version.is_empty() {
+                    addon.version = local_version;
+                }
             }
 
             if config_key(scope.game, &addon.name).is_none() {
@@ -1115,6 +1141,35 @@ impl AddonsHandler {
                 scope.id()
             );
         }
+    }
+
+    fn install_record(folder: &Path) -> (String, String) {
+        let record = fs::read_to_string(folder.join("addon.md5")).unwrap_or_default();
+        let mut lines = record.lines().map(|line| line.trim().to_string());
+        (
+            lines.next().unwrap_or_default(),
+            lines.next().unwrap_or_default(),
+        )
+    }
+
+    fn has_nested_paks(folder: &Path) -> bool {
+        fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .any(|path| path.is_dir() && Self::has_paks(&path))
+    }
+
+    fn has_paks(folder: &Path) -> bool {
+        utils::read_dir_recursive(&folder.to_path_buf())
+            .iter()
+            .any(|entry| {
+                entry
+                    .path()
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("pak"))
+            })
     }
 
     fn combined_md5(install_data: &[AddonData]) -> String {
@@ -1160,12 +1215,22 @@ impl AddonsHandler {
                 );
                 (Vec::new(), None)
             },
-            |(files, version)| {
+            |(mut files, mut version)| {
+                files.retain(|f| {
+                    let name = f.name.to_ascii_lowercase();
+                    !addon.file_excludes.iter().any(|e| name.contains(e))
+                });
                 let files = if addon.file_matches.is_empty() {
                     files
                 } else {
                     Self::newest_matches(addon, &files)
                 };
+                if !addon.file_matches.is_empty() || !addon.file_excludes.is_empty() {
+                    version = files
+                        .iter()
+                        .find_map(|f| f.version.clone().filter(|v| !v.trim().is_empty()))
+                        .or(version);
+                }
                 let data = files
                     .into_iter()
                     .map(|f| AddonData::new(f.name, f.url, f.md5))
@@ -1240,13 +1305,14 @@ impl AddonsHandler {
         }
     }
 
-    fn install(addon: &Addon) -> Result<()> {
-        Self::install_files(addon, |_, data| {
+    fn install(game: &dyn Game, addon: &Addon) -> Result<()> {
+        Self::install_files(game, addon, |_, data| {
             Self::download_file(&data.file_name, &data.url, &addon.folder)
         })
     }
 
     fn install_files(
+        game: &dyn Game,
         addon: &Addon,
         fetch: impl Fn(usize, &AddonData) -> Result<PathBuf>,
     ) -> Result<()> {
@@ -1256,6 +1322,7 @@ impl AddonsHandler {
             ));
         }
 
+        let kept = Self::persisted_files(game, addon);
         let mut failures: Vec<String> = Vec::new();
         for (index, data) in addon.install_data.iter().enumerate() {
             debug!(
@@ -1269,7 +1336,9 @@ impl AddonsHandler {
                         .extension()
                         .is_some_and(|e| ARCHIVE_EXTENSIONS.contains(&e.to_str().unwrap_or("")))
                     {
-                        if let Err(e) = Self::unpack(&dest, &addon.folder) {
+                        let unpacked = Self::unpack(&dest, &addon.folder, kept);
+                        Self::remove_partial(&dest);
+                        if let Err(e) = unpacked {
                             error!(
                                 "Could not install addon: failed to extract '{}': {e}",
                                 dest.display()
@@ -1292,9 +1361,13 @@ impl AddonsHandler {
         }
 
         if failures.is_empty() {
+            Self::remove_leftovers(&addon.folder);
             let md5 = Self::combined_md5(&addon.install_data);
             if !md5.is_empty()
-                && let Err(e) = fs::write(addon.folder.join("addon.md5"), &md5)
+                && let Err(e) = fs::write(
+                    addon.folder.join("addon.md5"),
+                    format!("{md5}\n{}", addon.latest_version),
+                )
             {
                 warn!(
                     "Installed addon: could not record the hash for '{}': {e}",
@@ -1312,8 +1385,72 @@ impl AddonsHandler {
         }
     }
 
-    fn unpack(dest: &Path, folder: &Path) -> Result<()> {
-        extract_archive(dest, folder)?;
+    fn persisted_files(game: &dyn Game, addon: &Addon) -> &'static [&'static str] {
+        let Some(key) = config_key(game, &addon.name) else {
+            return &[];
+        };
+        game.addons()
+            .and_then(|a| a.overlay_addons().iter().find(|o| o.config_key == key))
+            .map_or(&[], |overlay| overlay.persist)
+    }
+
+    fn remove_leftovers(folder: &Path) {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let removed = if path.is_dir() {
+                if !Self::has_paks(&path) {
+                    continue;
+                }
+                fs::remove_dir_all(&path)
+            } else if path.extension().is_some_and(|ext| {
+                ARCHIVE_EXTENSIONS
+                    .iter()
+                    .any(|archive| ext.eq_ignore_ascii_case(archive))
+            }) {
+                fs::remove_file(&path)
+            } else {
+                continue;
+            };
+            if let Err(e) = removed {
+                warn!(
+                    "Installed addon: could not remove '{}': {e}",
+                    path.display()
+                );
+            }
+        }
+    }
+
+    fn unpack(archive: &Path, folder: &Path, kept: &[&str]) -> Result<()> {
+        let staging = std::env::temp_dir().join("Aurora/Unpack");
+        if staging.exists() {
+            fs::remove_dir_all(&staging)?;
+        }
+        fs::create_dir_all(&staging)?;
+
+        let result = extract_archive(archive, staging.as_path())
+            .and_then(|()| Self::tidy_unpacked(&staging))
+            .and_then(|()| Self::merge_unpacked(&staging, folder, kept));
+        if let Err(e) = fs::remove_dir_all(&staging) {
+            warn!("Could not remove '{}': {e}", staging.display());
+        }
+        result
+    }
+
+    fn merge_unpacked(staging: &Path, folder: &Path, kept: &[&str]) -> Result<()> {
+        for entry in fs::read_dir(staging)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let dest = folder.join(&name);
+            if dest.exists() && kept.iter().any(|k| name.eq_ignore_ascii_case(k)) {
+                info!("Installed addon: kept the existing '{}'", dest.display());
+                continue;
+            }
+            Self::merge_move(&entry.path(), &dest)?;
+        }
+        Ok(())
+    }
+
+    fn tidy_unpacked(folder: &Path) -> Result<()> {
         Self::flatten_wrapper_folders(folder)?;
 
         let files = fs::read_dir(folder)?.collect::<Vec<_>>();
@@ -1547,7 +1684,9 @@ impl AddonsHandler {
 
             if enable {
                 if let Some(stripped) = path_str.strip_suffix(".disabled") {
-                    if let Err(e) = std::fs::rename(&file, stripped) {
+                    if Path::new(stripped).exists() {
+                        Self::remove_partial(&file);
+                    } else if let Err(e) = std::fs::rename(&file, stripped) {
                         error!(
                             "Could not enable addon: failed to rename '{}': {e}",
                             file.display()

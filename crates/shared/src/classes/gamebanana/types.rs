@@ -27,6 +27,7 @@ pub struct GbModFile {
     pub md5: String,
     pub is_archived: bool,
     pub has_contents: bool,
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -121,6 +122,8 @@ pub struct ApiFile {
     pub is_archived: bool,
     #[serde(rename = "_bHasContents", default)]
     pub has_contents: bool,
+    #[serde(rename = "_sVersion", default)]
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Clone)]

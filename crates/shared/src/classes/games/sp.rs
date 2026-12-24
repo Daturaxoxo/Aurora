@@ -682,7 +682,7 @@ const PAK_ADDONS: &[PakAddon] = &[
     PakAddon {
         config_key: "readable_dialogue",
         folder: "ReadableDialogue",
-        base_names: &["ReadableText_99_P"],
+        base_names: &["ReadableText_99_P", "ReadableText_Table_P"],
     },
     PakAddon {
         config_key: "more_like_aaa",

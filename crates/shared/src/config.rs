@@ -57,6 +57,7 @@ pub mod key {
     pub const TRAFFIC_OVERHAUL: &str = "traffic_overhaul";
     pub const HUD_CONTROL: &str = "hud_control";
     pub const READABLE_DIALOGUE: &str = "readable_dialogue";
+    pub const MORE_LIKE_AAA: &str = "more_like_aaa";
     pub const DISCORD_RPC: &str = "discord_rpc";
     pub const EXPORT_CONSOLE: &str = "export_console";
     pub const UI_SCALING: &str = "ui_scaling";
@@ -122,6 +123,7 @@ pub fn default_value(k: &str) -> Value {
         | key::TRAFFIC_OVERHAUL
         | key::HUD_CONTROL
         | key::READABLE_DIALOGUE
+        | key::MORE_LIKE_AAA
         | key::GB_NSFW
         | key::QUICK_START_CREATED
         | key::DESKTOP_ENTRY

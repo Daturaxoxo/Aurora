@@ -10,8 +10,8 @@ mod session;
 mod state;
 mod validate;
 use super::contract::{
-    CommandTag, EngineInput, InjectedPluginRecord, LaunchInput, OperationOutcome, RecordChanges,
-    SanitizeInput, SessionHooks, ValidateInput, ValidationReport,
+    CommandTag, EngineInput, InjectedPluginRecord, LaunchInput, NotificationKind, OperationOutcome,
+    RecordChanges, SanitizeInput, SessionHooks, ValidateInput, ValidationReport,
 };
 use super::{ModEngine, ModSession};
 use anyhow::Result;
@@ -60,6 +60,13 @@ impl ModEngine for PakEngine {
         } else {
             self.launch_clean(request, &mut records)
         };
+        let warnings = std::mem::take(&mut self.last_addon_warnings);
+        if let Some(first) = warnings.first() {
+            hooks.events.notify(
+                NotificationKind::Warning,
+                format!("{} addon problem(s), see the logs. {first}", warnings.len()),
+            );
+        }
         let result =
             launched.map(|()| Box::new(PakSession::start(self, hooks)) as Box<dyn ModSession>);
         OperationOutcome::from_result(request.tag.clone(), result, records)

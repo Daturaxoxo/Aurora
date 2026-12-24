@@ -242,6 +242,7 @@ impl GameBananaApi {
                 md5: file.md5_checksum,
                 is_archived: file.is_archived,
                 has_contents: file.has_contents,
+                version: file.version,
             })
             .collect()
     }
