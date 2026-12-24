@@ -1,4 +1,5 @@
 use crate::bridge::Bridge;
+use crate::classes::dialog;
 use crate::classes::ingame;
 use crate::classes::pages::addons::AddonsHandler;
 use crate::runtime::{self, Admission, MutationGuard};
@@ -41,9 +42,11 @@ struct BetaPhaseResponse {
 }
 
 const UPDATE_ADMISSION_WAIT: Duration = Duration::from_secs(60);
+const QUICK_START_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const BACKGROUND_CHECK_INTERVAL: Duration = Duration::from_secs(180);
 const BACKGROUND_CHECK_JITTER_SECS: u64 = 30;
 static UPDATE_RUNNING: AtomicBool = AtomicBool::new(false);
+static UPDATE_ACCEPTED: AtomicBool = AtomicBool::new(false);
 static UI_LOCKED: AtomicBool = AtomicBool::new(false);
 static POST_UPDATE_PENDING: AtomicBool = AtomicBool::new(false);
 static STARTUP_GATE: Mutex<StartupGate> = Mutex::new(StartupGate {
@@ -334,6 +337,8 @@ impl UpdateHandler {
             return;
         }
 
+        let accepted = UPDATE_ACCEPTED.swap(false, Ordering::SeqCst);
+        let show_toast = show_toast || accepted;
         if show_toast {
             Bridge::show_toast(window, "Checking for updates...", "info");
         }
@@ -354,9 +359,88 @@ impl UpdateHandler {
                 }
             };
             if let Some(version) = prompt {
-                Self::show_update_popup(&w, &version);
+                if accepted {
+                    Self::start_update(&w);
+                } else {
+                    Self::show_update_popup(&w, &version);
+                }
             }
         });
+    }
+
+    pub fn quick_start_prompt() -> bool {
+        if cfg!(debug_assertions) {
+            return false;
+        }
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(Self::available_update()).ok());
+        let version = match rx.recv_timeout(QUICK_START_CHECK_TIMEOUT) {
+            Ok(Ok(Some(version))) => version,
+            Ok(Ok(None)) => {
+                info!("Quick start: no update available");
+                return false;
+            }
+            Ok(Err(e)) => {
+                warn!("Quick start: update check failed: {e:#}");
+                return false;
+            }
+            Err(_) => {
+                warn!("Quick start: update check took too long, skipping it");
+                return false;
+            }
+        };
+
+        let accepted = dialog::confirm(
+            &tr("dialog.quick-start-update").replace("{0}", &version),
+            &tr("dialog.update"),
+            &tr("dialog.dont-update"),
+        );
+        info!("Quick start: update {version} is available (accepted: {accepted})");
+        UPDATE_ACCEPTED.store(accepted, Ordering::SeqCst);
+        accepted
+    }
+
+    #[cfg(windows)]
+    fn available_update() -> Result<Option<String>> {
+        let root = ipc::install_root();
+        let manifest = Self::fetch_manifest()?;
+        let local = Self::load_local_manifest(&root, &manifest);
+        if manifest.update_delta(&root, &local).is_empty() {
+            return Ok(None);
+        }
+        Ok(Self::unless_downgrade(manifest.version))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn available_update() -> Result<Option<String>> {
+        let Some(appimage) = ipc::appimage_path() else {
+            return Ok(None);
+        };
+        let manifest = Self::fetch_linux_manifest()?;
+        let current = hash_file(&appimage)
+            .with_context(|| format!("failed to hash {}", appimage.display()))?;
+        if ipc::manifest::hash_eq(&current, &manifest.appimage.sha256) {
+            return Ok(None);
+        }
+        Ok(Self::unless_downgrade(manifest.version))
+    }
+
+    fn unless_downgrade(version: String) -> Option<String> {
+        let local = shared::utils::get_local_version();
+        (Self::update_kind(&local, &version) != UpdateKind::Downgrade).then_some(version)
+    }
+
+    #[cfg(windows)]
+    fn load_local_manifest(root: &Path, manifest: &Manifest) -> LocalManifest {
+        match LocalManifest::load(root) {
+            Ok(Some(local)) => local,
+            Ok(None) => LocalManifest::build_manifest_from_disk(root, manifest),
+            Err(e) => {
+                warn!("local manifest unreadable ({e}); rebuilding it from disk");
+                LocalManifest::build_manifest_from_disk(root, manifest)
+            }
+        }
     }
 
     #[cfg(windows)]
@@ -369,14 +453,7 @@ impl UpdateHandler {
 
         Self::self_update_updater(&root, &manifest)?;
 
-        let local = match LocalManifest::load(&root) {
-            Ok(Some(local)) => local,
-            Ok(None) => LocalManifest::build_manifest_from_disk(&root, &manifest),
-            Err(e) => {
-                warn!("local manifest unreadable ({e}); rebuilding it from disk");
-                LocalManifest::build_manifest_from_disk(&root, &manifest)
-            }
-        };
+        let local = Self::load_local_manifest(&root, &manifest);
 
         if manifest.update_delta(&root, &local).is_empty() {
             info!("no update available");
@@ -685,10 +762,16 @@ impl UpdateHandler {
                     Bridge::show_toast(window, "Update failed. Try again later.", "error");
                     return Ok(());
                 }
-                Ok(Ok(Message::OneClick { .. })) => {
+                Ok(Ok(
+                    Message::OneClick { .. }
+                    | Message::Focus
+                    | Message::TakeOver
+                    | Message::Stopping
+                    | Message::Busy,
+                )) => {
                     Self::abort_update_session(
                         window,
-                        "the updater sent a 1-click message",
+                        "the updater sent an unexpected message",
                         &mut child,
                     );
                     return Ok(());
@@ -1331,14 +1414,7 @@ impl UpdateHandler {
     fn update_available() -> Result<bool> {
         let root = ipc::install_root();
         let manifest = Self::fetch_manifest()?;
-        let local = match LocalManifest::load(&root) {
-            Ok(Some(local)) => local,
-            Ok(None) => LocalManifest::build_manifest_from_disk(&root, &manifest),
-            Err(e) => {
-                warn!("local manifest unreadable ({e}); rebuilding it from disk");
-                LocalManifest::build_manifest_from_disk(&root, &manifest)
-            }
-        };
+        let local = Self::load_local_manifest(&root, &manifest);
         Ok(!manifest.update_delta(&root, &local).is_empty())
     }
 

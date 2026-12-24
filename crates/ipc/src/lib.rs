@@ -31,6 +31,7 @@ pub const MANIFEST_URL_FALLBACK: &str = concat!(
 const MAIN_PIPE_BASE: &str = "aurora-updater";
 const INIT_PIPE_BASE: &str = "aurora-updater-init";
 const ONECLICK_PIPE_BASE: &str = "aurora-oneclick";
+const QUICK_START_PIPE_BASE: &str = "aurora-quickstart";
 
 pub fn software_rendering_arg() -> Option<&'static str> {
     std::env::args()
@@ -73,6 +74,10 @@ pub fn init_pipe_name() -> String {
 
 pub fn oneclick_pipe_name() -> String {
     format!("{ONECLICK_PIPE_BASE}-{}", install_id())
+}
+
+pub fn quick_start_pipe_name() -> String {
+    format!("{QUICK_START_PIPE_BASE}-{}", install_id())
 }
 
 #[cfg(windows)]

@@ -40,6 +40,10 @@ pub enum Message {
         model: String,
         item_id: u32,
     },
+    Focus,
+    TakeOver,
+    Stopping,
+    Busy,
 }
 
 pub fn write_message<W: Write>(writer: &mut W, msg: &Message) -> io::Result<()> {

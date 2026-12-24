@@ -140,6 +140,14 @@ impl OneClickHandler {
                                 break;
                             }
                         }
+                        Ok(Message::Focus) => {
+                            let window = window.clone();
+                            if slint::invoke_from_event_loop(move || Self::raise_window(&window))
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
                         Ok(other) => warn!("1-Click: ignored unexpected IPC message {other:?}"),
                         Err(e) => warn!("1-Click: rejected unreadable IPC request: {e}"),
                     }
