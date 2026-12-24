@@ -342,6 +342,14 @@ impl GameRuntime {
         })
     }
 
+    pub fn stop_session(&self) -> Result<()> {
+        let context = self
+            .snapshot()
+            .context
+            .ok_or_else(|| anyhow!("no game is configured"))?;
+        self.engine.send(EngineCommand::StopSession(context.tag()))
+    }
+
     pub fn submit(
         &self,
         operation: Operation,

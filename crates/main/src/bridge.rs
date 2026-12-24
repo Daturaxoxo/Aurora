@@ -8,9 +8,12 @@ use crate::classes::pages::settings::SettingsHandler;
 use crate::classes::theme::ThemeHandler;
 use crate::runtime::{self, GameContext, RuntimeEvent, SearchOutcome, TransitionKind, startup};
 use crate::translations::tr;
-use crate::{CheckboxItem, LaunchState, MainWindow, PopupDetail, classes::updater};
+use crate::{
+    CheckboxItem, LaunchState, MainWindow, PopupDetail,
+    classes::{instance, updater},
+};
 use anyhow::{Result, anyhow};
-use backend::engine::contract::{NotificationKind, Readiness};
+use backend::engine::contract::{NotificationKind, Readiness, SessionExit};
 use backend::handler::EngineEvent;
 use log::*;
 use shared::classes::games::{Game, identity::GameId};
@@ -131,6 +134,7 @@ impl Bridge {
         }
         info!("Quick start: engine ready for {}", context.tag());
         engine::launch(true)?;
+        instance::serve_quick_start();
         Self::quick_start_events(events)
     }
 
@@ -144,6 +148,13 @@ impl Bridge {
                     Ok(()) => info!("Quick start: launcher opened, waiting for the game to exit"),
                     Err(e) => return Err(anyhow!("Quick start launch failed: {e}")),
                 },
+                EngineEvent::SessionClosed(outcome)
+                    if matches!(outcome.result, Ok(SessionExit::Stopped)) =>
+                {
+                    info!("Quick start: stopped for another instance, cleaning up");
+                    engine::sanitize()?;
+                }
+                EngineEvent::Sanitized(outcome) => return outcome.result,
                 EngineEvent::SessionClosed(_) => {
                     info!("Quick start: game closed and clean-up finished, exiting");
                     return Ok(());
@@ -166,10 +177,8 @@ impl Bridge {
                          closed. Try switching engine methods in settings."
                     );
                 }
-                EngineEvent::Configured(_)
-                | EngineEvent::Validated(_)
-                | EngineEvent::Sanitized(_)
-                | EngineEvent::Killed(_) => {}
+                EngineEvent::Configured(_) | EngineEvent::Validated(_) | EngineEvent::Killed(_) => {
+                }
             }
         }
         Err(anyhow!("engine event channel closed unexpectedly"))

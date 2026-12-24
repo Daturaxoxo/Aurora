@@ -17,6 +17,7 @@ use bridge::Bridge;
 use classes::buttons::ButtonHandler;
 use classes::gamesnote;
 use classes::iconpack::IconPackHandler;
+use classes::instance;
 use classes::oneclick::OneClickHandler;
 use classes::pages::addons::AddonsHandler;
 use classes::pages::settings::SettingsHandler;
@@ -58,17 +59,27 @@ fn main() -> Result<()> {
 
     let oneclick_request = OneClickHandler::request_from_args();
 
-    let _instance_lock = match acquire_instance_lock() {
+    let quick_start = std::env::args().any(|arg| arg == ipc::QUICK_START_ARG);
+    let lock_path = ipc::instance_root().join(ipc::AURORA_LOCK_FILE);
+
+    let _instance_lock = match acquire_instance_lock(&lock_path) {
         Ok(Some(lock)) => lock,
         Ok(None) => {
+            info!("Another instance of Aurora is already running (quick start: {quick_start})");
             if let Some(request) = &oneclick_request {
-                if let Err(e) = OneClickHandler::forward(request) {
-                    error!("1-Click: could not forward request: {e:#}");
+                match OneClickHandler::forward(request) {
+                    Ok(()) => return Ok(()),
+                    Err(e) => warn!("1-Click: could not forward request: {e:#}"),
                 }
-            } else {
-                error!("Another instance of Aurora is already running; exiting.");
             }
-            return Ok(());
+            if relaunched() {
+                error!("The previous instance of Aurora did not exit in time; exiting.");
+                return Ok(());
+            }
+            match instance::resolve_blocked(&lock_path, oneclick_request.is_none()) {
+                Some(lock) => lock,
+                None => return Ok(()),
+            }
         }
         Err(e) => {
             error!("Could not acquire the instance lock: {e}; exiting.");
@@ -112,7 +123,7 @@ fn main() -> Result<()> {
         }
     }
 
-    if std::env::args().any(|arg| arg == ipc::QUICK_START_ARG) {
+    if quick_start && !UpdateHandler::quick_start_prompt() {
         info!("Quick start requested; running headless launch");
         if let Err(e) = Bridge::quick_start() {
             error!("Quick start failed: {e}");
@@ -326,19 +337,21 @@ fn set_window_icon(window: &MainWindow) {
     }
 }
 
-fn acquire_instance_lock() -> std::io::Result<Option<ipc::lock::SingletonLock>> {
-    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
-
-    let path = ipc::instance_root().join(ipc::AURORA_LOCK_FILE);
-
-    let relaunched = std::env::args().any(|arg| {
+fn relaunched() -> bool {
+    std::env::args().any(|arg| {
         matches!(
             arg.as_str(),
             ipc::RELAUNCH_ARG | ipc::POST_UPDATE_ARG | ipc::SKIP_UPDATE_CHECK_ARG
         )
-    });
+    })
+}
 
-    let attempts = if relaunched {
+fn acquire_instance_lock(
+    path: &std::path::Path,
+) -> std::io::Result<Option<ipc::lock::SingletonLock>> {
+    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
+
+    let attempts = if relaunched() {
         u32::try_from(ipc::RELAUNCH_LOCK_TIMEOUT.as_millis() / RETRY_DELAY.as_millis())
             .unwrap_or(u32::MAX)
             .max(1)
@@ -347,7 +360,7 @@ fn acquire_instance_lock() -> std::io::Result<Option<ipc::lock::SingletonLock>> 
     };
 
     for attempt in 0..attempts {
-        match ipc::lock::SingletonLock::acquire(&path)? {
+        match ipc::lock::SingletonLock::acquire(path)? {
             Some(lock) => {
                 if attempt > 0 {
                     info!("Acquired the instance lock after {attempt} retry(s)");

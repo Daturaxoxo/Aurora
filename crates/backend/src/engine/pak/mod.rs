@@ -16,6 +16,7 @@ use super::contract::{
 use super::{ModEngine, ModSession};
 use anyhow::Result;
 use log::*;
+pub use process::any_running;
 pub use session::PakSession;
 pub use state::PakEngine;
 

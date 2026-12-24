@@ -180,6 +180,10 @@ impl ProcessSnapshot {
     }
 }
 
+pub fn any_running(names: &[&str]) -> bool {
+    ProcessSnapshot::refresh().any_matching(names)
+}
+
 pub(super) fn kill_processes(processes: Vec<(Pid, &Process)>) -> Result<HashSet<Pid>> {
     let mut seen = HashSet::new();
     let mut killed = HashSet::new();

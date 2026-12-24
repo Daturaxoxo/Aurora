@@ -2,6 +2,7 @@ pub mod buttons;
 pub mod characters;
 #[cfg(target_os = "linux")]
 pub mod desktop;
+pub mod dialog;
 #[cfg(target_os = "windows")]
 pub mod filedrop;
 pub mod gamesnote;
@@ -9,6 +10,7 @@ pub mod gamesnote;
 pub mod heroicpick;
 pub mod iconpack;
 pub mod ingame;
+pub mod instance;
 pub mod launcherpick;
 pub mod logwindow;
 pub mod modicons;
