@@ -1,0 +1,316 @@
+import { Palette } from "../global.slint";
+
+export struct Snowflake {
+    x: float,
+    y: float,
+    size: length,
+    speed: float,
+    sway: length,
+    phase: float,
+    opacity: float,
+}
+
+export global Effects {
+    in property <bool> available: false;
+    in-out property <bool> enabled: true;
+    in property <float> time: 0;
+    in property <[Snowflake]> snowflakes: [];
+    in property <bool> string-lights: false;
+    in property <bool> snow-caps: false;
+    in property <bool> santa-hat: false;
+    callback enabled-changed(bool);
+}
+
+component Snow inherits Rectangle {
+    clip: true;
+
+    for flake in Effects.snowflakes: Rectangle {
+        x: flake.x * root.width + sin((Effects.time * 0.6 + flake.phase) * 1rad) * flake.sway;
+        y: Math.mod(flake.y + Effects.time * flake.speed, 1) * (root.height + 20px) - 10px;
+        width: flake.size;
+        height: flake.size;
+        border-radius: flake.size / 2;
+        background: #ffffff.with-alpha(flake.opacity);
+    }
+}
+
+component StringLights inherits Rectangle {
+    private property <int> count: Math.max(1, Math.round(root.width / 56px));
+    private property <length> gap: root.width / root.count;
+    private property <[color]> colors: [#ff5a4e, #ffcf6b, #4fd18b, #62b6ff];
+
+    for i in root.count: Rectangle {
+        private property <color> tint: root.colors[Math.mod(i, 4)];
+        private property <float> glow: 0.7 + 0.3 * sin((Effects.time * 1.6 + i * 2.1) * 1rad);
+
+        x: i * root.gap;
+        y: 0px;
+        width: root.gap;
+        height: 34px;
+
+        Path {
+            width: 100%;
+            height: 12px;
+            y: 0px;
+            viewbox-width: self.width / 1px;
+            viewbox-height: 12;
+            stroke: #24352c;
+            stroke-width: 1.5px;
+
+            MoveTo {
+                x: 0;
+                y: 0;
+            }
+
+            QuadraticTo {
+                x: root.gap / 1px;
+                y: 0;
+                control-x: root.gap / 2px;
+                control-y: 22;
+            }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 5px;
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            background: @radial-gradient(circle, tint.with-alpha(0.55 * glow) 0%, tint.with-alpha(0) 68%);
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 10px;
+            width: 5px;
+            height: 4px;
+            background: #24352c;
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 13px;
+            width: 8px;
+            height: 11px;
+            border-radius: 4px;
+            background: tint.mix(#ffffff, 0.6 + 0.4 * (1 - glow)).with-alpha(0.55 + 0.45 * glow);
+        }
+    }
+}
+
+export component SnowCap inherits Rectangle {
+    private property <float> w: root.width / 1px;
+
+    y: -6px;
+    height: 26px;
+
+    if Effects.snow-caps: Path {
+        x: -4.5px;
+        y: -0.5px;
+        width: root.width + 9px;
+        height: root.height + 1px;
+        viewbox-x: -4;
+        viewbox-width: root.w + 8;
+        viewbox-height: 26;
+        fill: @linear-gradient(180deg, #ffffff 0%, #ffffff 35%, #c9daea 75%);
+        stroke: #8fa9c266;
+        stroke-width: 1px;
+
+        MoveTo {
+            x: -1;
+            y: 19;
+        }
+
+        CubicTo {
+            control-1-x: -3;
+            control-1-y: 8;
+            control-2-x: 3;
+            control-2-y: 2;
+            x: root.w * 0.14;
+            y: 2;
+        }
+
+        CubicTo {
+            control-1-x: root.w * 0.3;
+            control-1-y: 0.5;
+            control-2-x: root.w * 0.4;
+            control-2-y: 4;
+            x: root.w * 0.55;
+            y: 3;
+        }
+
+        CubicTo {
+            control-1-x: root.w * 0.68;
+            control-1-y: 1;
+            control-2-x: root.w * 0.78;
+            control-2-y: 1;
+            x: root.w * 0.88;
+            y: 2;
+        }
+
+        CubicTo {
+            control-1-x: root.w - 3;
+            control-1-y: 2;
+            control-2-x: root.w + 3;
+            control-2-y: 8;
+            x: root.w + 1;
+            y: 19;
+        }
+
+        CubicTo {
+            control-1-x: root.w + 1;
+            control-1-y: 22;
+            control-2-x: root.w - 3;
+            control-2-y: 22;
+            x: root.w - 3.5;
+            y: 18;
+        }
+
+        CubicTo {
+            control-1-x: root.w - 4.5;
+            control-1-y: 12;
+            control-2-x: root.w * 0.93;
+            control-2-y: 8;
+            x: root.w * 0.88;
+            y: 8;
+        }
+
+        CubicTo {
+            control-1-x: (root.w * 0.88 + root.w * 0.78) / 2;
+            control-1-y: 8;
+            control-2-x: (root.w * 0.88 + root.w * 0.78) / 2;
+            control-2-y: 13;
+            x: root.w * 0.78;
+            y: 13;
+        }
+
+        CubicTo {
+            control-1-x: (root.w * 0.78 + root.w * 0.68) / 2;
+            control-1-y: 13;
+            control-2-x: (root.w * 0.78 + root.w * 0.68) / 2;
+            control-2-y: 8.5;
+            x: root.w * 0.68;
+            y: 8.5;
+        }
+
+        CubicTo {
+            control-1-x: (root.w * 0.68 + root.w * 0.56) / 2;
+            control-1-y: 8.5;
+            control-2-x: (root.w * 0.68 + root.w * 0.56) / 2;
+            control-2-y: 11;
+            x: root.w * 0.56;
+            y: 11;
+        }
+
+        CubicTo {
+            control-1-x: (root.w * 0.56 + root.w * 0.45) / 2;
+            control-1-y: 11;
+            control-2-x: (root.w * 0.56 + root.w * 0.45) / 2;
+            control-2-y: 8;
+            x: root.w * 0.45;
+            y: 8;
+        }
+
+        CubicTo {
+            control-1-x: (root.w * 0.45 + root.w * 0.31) / 2;
+            control-1-y: 8;
+            control-2-x: (root.w * 0.45 + root.w * 0.31) / 2;
+            control-2-y: 14;
+            x: root.w * 0.31;
+            y: 14;
+        }
+
+        CubicTo {
+            control-1-x: (root.w * 0.31 + root.w * 0.2) / 2;
+            control-1-y: 14;
+            control-2-x: (root.w * 0.31 + root.w * 0.2) / 2;
+            control-2-y: 8.5;
+            x: root.w * 0.2;
+            y: 8.5;
+        }
+
+        CubicTo {
+            control-1-x: (root.w * 0.2 + root.w * 0.1) / 2;
+            control-1-y: 8.5;
+            control-2-x: (root.w * 0.2 + root.w * 0.1) / 2;
+            control-2-y: 12;
+            x: root.w * 0.1;
+            y: 12;
+        }
+
+        CubicTo {
+            control-1-x: root.w * 0.06;
+            control-1-y: 12;
+            control-2-x: 4.5;
+            control-2-y: 12;
+            x: 3.5;
+            y: 18;
+        }
+
+        CubicTo {
+            control-1-x: 3;
+            control-1-y: 22;
+            control-2-x: -1;
+            control-2-y: 22;
+            x: -1;
+            y: 19;
+        }
+
+        Close { }
+    }
+}
+
+export component SantaHat inherits Rectangle {
+    width: 24px;
+    height: 18px;
+
+    if Effects.santa-hat: Rectangle {
+        width: 100%;
+        height: 100%;
+
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 24;
+            viewbox-height: 18;
+            fill: @linear-gradient(180deg, #f0483e 0%, #c4261f 100%);
+            commands: "M 3 14 C 4 6 9 1 14 1.5 C 19 2 21.5 6 21.5 11 C 19.5 8 17.5 7.5 16 8 L 17 14 Z";
+        }
+
+        Rectangle {
+            x: 1px;
+            y: 12px;
+            width: 18px;
+            height: 5px;
+            border-radius: 2.5px;
+            background: #ffffff;
+            border-width: 1px;
+            border-color: #9db3c8;
+        }
+
+        Rectangle {
+            x: 19px;
+            y: 9px;
+            width: 5px;
+            height: 5px;
+            border-radius: 2.5px;
+            background: #ffffff;
+            border-width: 1px;
+            border-color: #9db3c8;
+        }
+    }
+}
+
+export component EffectsLayer inherits Rectangle {
+    if Effects.snowflakes.length > 0: Snow {
+        width: 100%;
+        height: 100%;
+    }
+
+    if Effects.string-lights: StringLights {
+        x: 0px;
+        y: Palette.topbar-height;
+        width: 100%;
+        height: 34px;
+    }
+}

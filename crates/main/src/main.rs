@@ -15,6 +15,7 @@ use crate::classes::pages::screenshots::ScreenshotHandler;
 use anyhow::Result;
 use bridge::Bridge;
 use classes::buttons::ButtonHandler;
+use classes::effects::EffectsHandler;
 use classes::gamesnote;
 use classes::iconpack::IconPackHandler;
 use classes::instance;
@@ -145,11 +146,11 @@ fn main() -> Result<()> {
         }
     }
 
-    if ipc::software_rendering_arg().is_some()
+    let software_rendering = ipc::software_rendering_arg().is_some()
         || config::get(key::SOFTWARE_RENDERING)
             .as_bool()
-            .unwrap_or(false)
-    {
+            .unwrap_or(false);
+    if software_rendering {
         use_software_renderer();
     }
 
@@ -245,6 +246,7 @@ fn main() -> Result<()> {
     ToastHandler::setup(window.as_weak());
     ThemeHandler::setup(&window.as_weak());
     IconPackHandler::setup(&window.as_weak());
+    EffectsHandler::setup(&window.as_weak(), software_rendering);
     ButtonHandler::setup(&window.as_weak());
     SettingsHandler::setup(&window.as_weak());
     PopupHandler::setup(&window.as_weak());

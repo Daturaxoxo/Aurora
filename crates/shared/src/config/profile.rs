@@ -78,6 +78,7 @@ config_keys! {
         HudControl => HUD_CONTROL,
         ReadableDialogue => READABLE_DIALOGUE,
         MoreLikeAaa => MORE_LIKE_AAA,
+        SnowySp => SNOWY_SP,
         Reshade => RESHADE,
         Optiscaler => OPTISCALER,
         AddonAutoUpdates => ADDON_AUTO_UPDATES,

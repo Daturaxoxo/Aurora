@@ -5,6 +5,7 @@ import { Languages } from "../../languages.slint";
 import { Tr, TrKey } from "../../translations.slint";
 import { ScrollingTextInput } from "../textfield.slint";
 import { Slider } from "../slider.slint";
+import { Effects } from "../effects.slint";
 import { ChipButton } from "../chipbutton.slint";
 
 export struct ThemeChoice {
@@ -965,6 +966,7 @@ export component SettingsPage inherits Rectangle {
     private property <[SearchEntry]> search-index: [
         { title: Tr.values[TrKey.settings-theme-title], subtitle: root.theme-name, tab: 0, enabled: true },
         { title: Tr.values[TrKey.settings-icon-pack-title], subtitle: root.icon-pack-name, tab: 0, enabled: true },
+        { title: Tr.values[TrKey.settings-seasonal-effects-title], subtitle: Tr.values[TrKey.settings-seasonal-effects-subtitle], tab: 0, enabled: Effects.available },
         { title: Tr.values[TrKey.settings-language-title], subtitle: Tr.values[TrKey.settings-language-subtitle], tab: 0, enabled: true },
         { title: Tr.values[TrKey.settings-interface-minimization-title], subtitle: Tr.values[TrKey.settings-interface-minimization-subtitle], tab: 0, enabled: true },
         { title: Tr.values[TrKey.settings-remember-window-size-title], subtitle: Tr.values[TrKey.settings-remember-window-size-subtitle], tab: 0, enabled: true },
@@ -1403,6 +1405,17 @@ export component SettingsPage inherits Rectangle {
                                     }
 
                                     RowDivider { }
+
+                                    if Effects.available: SettingRow {
+                                        title: Tr.values[TrKey.settings-seasonal-effects-title];
+                                        subtitle: Tr.values[TrKey.settings-seasonal-effects-subtitle];
+                                        ToggleSwitch {
+                                            checked <=> Effects.enabled;
+                                            toggled => { Effects.enabled-changed(self.checked); }
+                                        }
+                                    }
+
+                                    if Effects.available: RowDivider { }
 
                                     SettingRow {
                                         title: Tr.values[TrKey.settings-language-title];

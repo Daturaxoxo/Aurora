@@ -3,6 +3,7 @@ pub mod characters;
 #[cfg(target_os = "linux")]
 pub mod desktop;
 pub mod dialog;
+pub mod effects;
 #[cfg(target_os = "windows")]
 pub mod filedrop;
 pub mod gamesnote;

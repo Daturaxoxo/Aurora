@@ -58,6 +58,7 @@ pub mod key {
     pub const HUD_CONTROL: &str = "hud_control";
     pub const READABLE_DIALOGUE: &str = "readable_dialogue";
     pub const MORE_LIKE_AAA: &str = "more_like_aaa";
+    pub const SNOWY_SP: &str = "snowy_sp";
     pub const DISCORD_RPC: &str = "discord_rpc";
     pub const EXPORT_CONSOLE: &str = "export_console";
     pub const UI_SCALING: &str = "ui_scaling";
@@ -96,6 +97,7 @@ pub mod key {
     pub const WINDOW_SIZE: &str = "window_size";
     pub const AUTO_PATHFINDING: &str = "auto_pathfinding";
     pub const SOFTWARE_RENDERING: &str = "software_rendering";
+    pub const SEASONAL_EFFECTS: &str = "seasonal_effects";
     pub const STARTUP_GAMES_WARNING: &str = "startup-games-warning";
 }
 
@@ -104,7 +106,8 @@ pub fn default_value(k: &str) -> Value {
         key::DISCORD_RPC
         | key::UI_MINIMIZATION
         | key::REMEMBER_WINDOW_SIZE
-        | key::AUTO_PATHFINDING => {
+        | key::AUTO_PATHFINDING
+        | key::SEASONAL_EFFECTS => {
             json!(true)
         }
 
@@ -124,6 +127,7 @@ pub fn default_value(k: &str) -> Value {
         | key::HUD_CONTROL
         | key::READABLE_DIALOGUE
         | key::MORE_LIKE_AAA
+        | key::SNOWY_SP
         | key::GB_NSFW
         | key::QUICK_START_CREATED
         | key::DESKTOP_ENTRY
@@ -136,7 +140,7 @@ pub fn default_value(k: &str) -> Value {
         }
 
         key::MODMNG_SORT => json!("folder"),
-        key::THEME => json!("aurora"),
+        key::THEME => json!("christmas-night"),
         key::ICON_PACK => json!("light"),
 
         key::GAME_PATH

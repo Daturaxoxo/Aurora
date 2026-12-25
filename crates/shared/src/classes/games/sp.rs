@@ -636,6 +636,11 @@ const SHIPPED_ADDONS: &[ShippedAddon] = &[
         legacy_names: &[],
     },
     ShippedAddon {
+        name: "Snowy Silver Palace",
+        config_key: "snowy_sp",
+        legacy_names: &[],
+    },
+    ShippedAddon {
         name: "Hide UID",
         config_key: "uid_rem",
         legacy_names: &[],
@@ -688,6 +693,11 @@ const PAK_ADDONS: &[PakAddon] = &[
         config_key: "more_like_aaa",
         folder: "MoreLikeAAA",
         base_names: &["MoreLikeAAA_99_P"],
+    },
+    PakAddon {
+        config_key: "snowy_sp",
+        folder: "SnowySP",
+        base_names: &["OSnowSP_99_P", "OSnowSP_Lua_99_P"],
     },
     PakAddon {
         config_key: "uid_rem",
