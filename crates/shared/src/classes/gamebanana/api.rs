@@ -1,6 +1,7 @@
 use super::cache::CacheManager;
 use super::types::{
-    ApiFile, ApiRecord, GbMod, GbModFile, ModProfile, ProfilePage, SearchResponse, SubfeedResponse,
+    ApiFile, ApiRecord, Character, CharacterCategory, GbMod, GbModFile, ModProfile, ProfilePage,
+    SearchResponse, SubfeedResponse,
 };
 use crate::classes::games::{
     Game, capabilities::GameBananaSupport, find_game, identity::GameId, registry,
@@ -518,6 +519,48 @@ impl GameBananaApi {
         }
 
         Ok(mods)
+    }
+
+    async fn fetch_icon(&self, url: &str) -> Vec<u8> {
+        if let Some(cached) = self.cache.get_icon_cache(url).await {
+            return cached;
+        }
+
+        let bytes = Self::fetch_thumbnail(&self.client, url).await;
+        if !bytes.is_empty() {
+            self.cache.save_icon_cache(url, &bytes).await;
+        }
+        bytes
+    }
+
+    pub async fn get_characters(&self, category_id: u32) -> Result<Vec<Character>> {
+        let url = format!("{BASE_URL}/apiv13/Mod/Categories");
+        let request = self.client.get(&url).query(&[
+            ("_idCategoryRow", category_id.to_string().as_str()),
+            ("_sSort", "a_to_z"),
+            ("_bShowEmpty", "true"),
+        ]);
+        let categories: Vec<CharacterCategory> = Self::fetch_json(
+            request,
+            &format!("the characters of category {category_id}"),
+        )
+        .await?;
+
+        Ok(stream::iter(categories)
+            .map(|category| async move {
+                let icon = match &category.icon_url {
+                    Some(url) => self.fetch_icon(url).await,
+                    None => Vec::new(),
+                };
+                Character {
+                    category: category.id,
+                    name: category.name,
+                    icon,
+                }
+            })
+            .buffered(FETCH_CONCURRENCY)
+            .collect()
+            .await)
     }
 
     pub async fn get_mod_files(&self, mod_id: u32) -> Option<Vec<GbModFile>> {

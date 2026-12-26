@@ -7,8 +7,8 @@ use anyhow::{Result, anyhow};
 use log::*;
 use once_cell::sync::Lazy;
 use shared::classes::gamebanana::api::{GameBananaApi, RemoteGame};
-use shared::classes::gamebanana::types::{GbMod, GbModFile, ModProfile};
-use shared::classes::games::{Game, capabilities::RemoteCharacter, identity::GameId};
+use shared::classes::gamebanana::types::{Character, GbMod, GbModFile, ModProfile};
+use shared::classes::games::{Game, identity::GameId};
 use shared::config::{self, key};
 use shared::utils::{
     format_bytes, get_gamebanana_download_dir, get_gamebanana_download_root, get_local_version,
@@ -57,10 +57,25 @@ impl GbScope {
         })
     }
 
-    fn characters(&self) -> &'static [RemoteCharacter] {
-        self.game
-            .gamebanana()
-            .map_or(&[][..], |support| support.characters())
+    async fn characters(&self) -> Vec<Character> {
+        let Some(support) = self.game.gamebanana() else {
+            return Vec::new();
+        };
+
+        API.get_characters(support.character_category())
+            .await
+            .unwrap_or_else(|e| {
+                warn!("GameBanana Browser Backend: could not fetch the characters, using the built-in list: {e:#}");
+                support
+                    .fallback_characters()
+                    .iter()
+                    .map(|character| Character {
+                        category: character.category,
+                        name: character.name.to_owned(),
+                        icon: Vec::new(),
+                    })
+                    .collect()
+            })
     }
 
     fn is_current(&self) -> bool {
@@ -138,6 +153,7 @@ struct GbState {
     files_mod: PickedMod,
     preview: Option<PreviewState>,
     scope: Option<GbScope>,
+    characters: Vec<Character>,
 }
 
 impl Default for GbState {
@@ -154,6 +170,7 @@ impl Default for GbState {
             files_mod: PickedMod::default(),
             preview: None,
             scope: None,
+            characters: Vec::new(),
         }
     }
 }
@@ -250,29 +267,55 @@ impl GbBrowserHandler {
         info!("GameBanana Browser Backend: setup() complete");
     }
 
-    fn character_model(scope: Option<&GbScope>) -> ModelRc<GbCharacter> {
-        let icons = scope.and_then(|scope| characters::of(scope.game));
-        let characters: Vec<GbCharacter> = scope
-            .map_or(&[][..], GbScope::characters)
+    fn character_model(scope: &GbScope, characters: &[Character]) -> ModelRc<GbCharacter> {
+        let icons = characters::of(scope.game);
+        let characters: Vec<GbCharacter> = characters
             .iter()
             .map(|character| {
-                let icon = icons
-                    .and_then(|icons| icons.icon_for(character.name))
+                let icon = decode_thumb(&character.icon)
+                    .map(|(raw, width, height)| {
+                        slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
+                            &raw, width, height,
+                        ))
+                    })
+                    .or_else(|| icons.and_then(|icons| icons.icon_for(&character.name)))
                     .unwrap_or_else(|| {
                         warn!(
-                            "GameBanana Browser Backend: no character icon matches '{}'",
+                            "GameBanana Browser Backend: no icon for character '{}'",
                             character.name
                         );
                         slint::Image::default()
                     });
                 GbCharacter {
-                    name: character.name.into(),
+                    name: character.name.as_str().into(),
                     icon,
                 }
             })
             .collect();
 
         Rc::new(VecModel::from(characters)).into()
+    }
+
+    fn load_characters(window: &slint::Weak<MainWindow>, scope: GbScope) {
+        let ww = window.clone();
+        RUNTIME.spawn(async move {
+            let characters = scope.characters().await;
+            let _ = slint::invoke_from_event_loop(move || {
+                let Some(win) = ww.upgrade() else { return };
+                let mut state = STATE.lock().unwrap();
+                let same_game = state
+                    .scope
+                    .as_ref()
+                    .is_some_and(|current| current.remote == scope.remote);
+                if !same_game || !state.characters.is_empty() {
+                    return;
+                }
+                let model = Self::character_model(&scope, &characters);
+                state.characters = characters;
+                drop(state);
+                win.set_gb_characters(model);
+            });
+        });
     }
 
     fn push_row(w: &MainWindow, item: GbModItem) {
@@ -1177,7 +1220,7 @@ impl GbBrowserHandler {
             if scope.is_none() {
                 warn!("GameBanana Browser Backend: the selected game has no GameBanana page");
             }
-            win.set_gb_characters(Self::character_model(scope.as_ref()));
+            win.set_gb_characters(ModelRc::default());
             win.set_gb_show_nsfw(show_nsfw());
             win.set_gb_search_text("".into());
             win.set_gb_selected_character(-1);
@@ -1187,7 +1230,11 @@ impl GbBrowserHandler {
                 let mut state = STATE.lock().unwrap();
                 state.mode = Mode::Feed;
                 state.preview = None;
-                state.scope = scope;
+                state.scope.clone_from(&scope);
+                state.characters.clear();
+            }
+            if let Some(scope) = scope {
+                Self::load_characters(&ww, scope);
             }
             Self::load(&ww, true);
         });
@@ -1207,15 +1254,9 @@ impl GbBrowserHandler {
 
         let ww = window.clone();
         w.on_gb_character_selected(move |index| {
-            let characters = STATE
-                .lock()
-                .unwrap()
-                .scope
-                .as_ref()
-                .map_or(&[][..], GbScope::characters);
             let mode = usize::try_from(index)
                 .ok()
-                .and_then(|i| characters.get(i))
+                .and_then(|i| STATE.lock().unwrap().characters.get(i).cloned())
                 .map_or(Mode::Feed, |character| {
                     trace!(
                         "GameBanana Browser Backend: filtering by character '{}'",

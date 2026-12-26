@@ -54,6 +54,7 @@ const EPIC: &str = "epic";
 const EPIC_MARKER: &str = "EOSSDK-Win64-Shipping.dll";
 const EPIC_APP: &str = "2a4ea9858dfc4c838604d7539c0f468a";
 const GAMEBANANA_ID: u32 = 24145;
+const CHARACTER_CATEGORY: u32 = 52707;
 
 const MARKERS: &[&str] = &[CLIENT_EXE, PAKS];
 const ENGINE_DIR: &str = "Everlight";
@@ -813,7 +814,11 @@ impl GameBananaSupport for SilverPalace {
         GAMEBANANA_ID
     }
 
-    fn characters(&self) -> &[RemoteCharacter] {
+    fn character_category(&self) -> u32 {
+        CHARACTER_CATEGORY
+    }
+
+    fn fallback_characters(&self) -> &[RemoteCharacter] {
         REMOTE_CHARACTERS
     }
 }

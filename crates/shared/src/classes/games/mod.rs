@@ -502,15 +502,18 @@ fn check_capabilities(game: &dyn Game) -> Result<()> {
         if gamebanana.remote_game_id() == 0 {
             return Err(anyhow!("{id}: gamebanana remote game id is 0"));
         }
+        if gamebanana.character_category() == 0 {
+            return Err(anyhow!("{id}: gamebanana character category is 0"));
+        }
         if game.mod_manager().is_none() {
             return Err(anyhow!(
                 "{id}: gamebanana needs a mod manager to install into"
             ));
         }
-        let characters = gamebanana.characters();
+        let characters = gamebanana.fallback_characters();
         check_list(
             &id,
-            "gamebanana.characters",
+            "gamebanana.fallback_characters",
             characters.iter().map(|c| c.name),
         )?;
         if let Some(c) = characters.iter().find(|c| c.category == 0) {

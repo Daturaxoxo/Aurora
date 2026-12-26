@@ -234,6 +234,24 @@ impl CacheManager {
         .await;
     }
 
+    fn icon_path(&self, url: &str) -> PathBuf {
+        self.base_dir
+            .join("icons")
+            .join(format!("{:x}.png", md5::compute(url.as_bytes())))
+    }
+
+    pub async fn get_icon_cache(&self, url: &str) -> Option<Vec<u8>> {
+        fs::read(self.icon_path(url)).await.ok()
+    }
+
+    pub async fn save_icon_cache(&self, url: &str, bytes: &[u8]) {
+        let path = self.icon_path(url);
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent).await;
+        }
+        let _ = fs::write(path, bytes).await;
+    }
+
     pub async fn clear(&self) -> std::io::Result<()> {
         if !self.base_dir.exists() {
             return Ok(());

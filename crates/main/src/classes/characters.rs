@@ -208,7 +208,7 @@ mod tests {
             let remote = game
                 .gamebanana()
                 .expect("the game browses GameBanana")
-                .characters();
+                .fallback_characters();
             assert!(!remote.is_empty());
             for character in remote {
                 assert!(

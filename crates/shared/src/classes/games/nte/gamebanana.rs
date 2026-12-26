@@ -2,6 +2,7 @@ use super::Nte;
 use crate::classes::games::capabilities::{GameBananaSupport, RemoteCharacter};
 
 const GAMEBANANA_ID: u32 = 23012;
+const CHARACTER_CATEGORY: u32 = 37906;
 
 const fn remote(name: &'static str, category: u32) -> RemoteCharacter {
     RemoteCharacter { name, category }
@@ -45,7 +46,11 @@ impl GameBananaSupport for Nte {
         GAMEBANANA_ID
     }
 
-    fn characters(&self) -> &[RemoteCharacter] {
+    fn character_category(&self) -> u32 {
+        CHARACTER_CATEGORY
+    }
+
+    fn fallback_characters(&self) -> &[RemoteCharacter] {
         REMOTE_CHARACTERS
     }
 }
