@@ -45,7 +45,18 @@ impl GamesHandler {
             })
             .collect();
 
+        let name = snapshot
+            .as_ref()
+            .map_or("", |s| s.game.descriptor().display_name);
+
         w.set_games_busy(busy);
+        w.set_current_game_name(name.into());
+        w.set_current_game_image(
+            selected
+                .as_ref()
+                .and_then(|id| Self::tile(&format!("{id}-icon")))
+                .unwrap_or_default(),
+        );
         w.set_game_choices(Rc::new(VecModel::from(choices)).into());
     }
 

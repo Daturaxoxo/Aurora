@@ -1,11 +1,22 @@
 import { Icons } from "icons.slint";
 export { Icons }
-import { SettingsPage, ThemeChoice, IconPackChoice, SearchEntry } from "components/pages/settings.slint";
+import {
+    SettingsPage,
+    ThemeChoice,
+    IconPackChoice,
+    SearchEntry,
+} from "components/pages/settings.slint";
 import { Tr, TrKey } from "translations.slint";
-export { Tr, TrKey }from "translations.slint";
+export { Tr, TrKey } from "translations.slint";
 import { Palette } from "global.slint";
 export { Palette }
-import { Effects, Snowflake, EffectsLayer, SnowCap, SantaHat } from "components/effects.slint";
+import {
+    Effects,
+    Snowflake,
+    EffectsLayer,
+    SnowCap,
+    SantaHat,
+} from "components/effects.slint";
 export { Effects, Snowflake }
 import { WindowToast } from "components/toast.slint";
 import { PopupDialog, CheckboxItem, PopupDetail } from "components/popup.slint";
@@ -38,7 +49,7 @@ import {
     ScreenshotsPage,
     ScreenshotItem,
 } from "components/pages/menus/screenshots.slint";
-export { LogWindow, LogLine }from "components/logwindow.slint";
+export { LogWindow, LogLine } from "components/logwindow.slint";
 export enum LaunchState {
     launch,
     launching,
@@ -137,6 +148,8 @@ export component MainWindow inherits Window {
     // Game selector
     in property <[GameChoice]> game-choices: [];
     in property <bool> games-busy: false;
+    in property <string> current-game-name: "";
+    in property <image> current-game-image;
     callback game-selected(string /* id */);
 
     // Support Menu Properties
@@ -480,7 +493,7 @@ export component MainWindow inherits Window {
                         if (self.pressed) {
                             if (!self.drag-started &&
                                 (abs(self.mouse-x - self.pressed-x) >= 4px ||
-                                 abs(self.mouse-y - self.pressed-y) >= 4px)) {
+                                abs(self.mouse-y - self.pressed-y) >= 4px)) {
                                 self.drag-started = true;
                                 root.window-drag-started();
                             }
@@ -531,6 +544,33 @@ export component MainWindow inherits Window {
                                         root.show-settings = false;
                                         root.show-games = !root.show-games;
                                     }
+                                }
+
+                                if root.current-game-image.width > 0: VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 24px;
+                                        height: 24px;
+                                        border-radius: 5px;
+                                        clip: true;
+
+                                        Image {
+                                            width: 100%;
+                                            height: 100%;
+                                            source: root.current-game-image;
+                                            image-fit: cover;
+                                            image-rendering: smooth;
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: root.current-game-name;
+                                    font-weight: FontWeight.bold;
+                                    color: Palette.text-primary;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
                                 }
                             }
                         }
@@ -814,6 +854,13 @@ export component MainWindow inherits Window {
                                 color: root.launch-disabled ? Palette.fg-66 : Palette.text-primary;
                                 font-size: 15px;
                                 font-weight: 700;
+                            }
+
+                            Text {
+                                text: root.current-game-name;
+                                color: Palette.fg-66;
+                                font-size: 11px;
+                                overflow: elide;
                             }
                         }
                     }
