@@ -1,4 +1,4 @@
-use crate::handlers::language;
+use crate::handlers::{language, window as app_window};
 use crate::{MainWindow, ModelViewer, ModelViewerWindow, OutfitPart, Strings};
 use anyhow::{Context, Result, anyhow};
 use backend::retoc::AesKeys;
@@ -7,7 +7,8 @@ use log::{error, info};
 use model_viewer::{Game, GlPreview, OrbitCamera, Outfit, Outfits, PreviewModel, Vfs, glow};
 use slint::{
     BorrowedOpenGLTextureBuilder, BorrowedOpenGLTextureOrigin, CloseRequestResponse,
-    ComponentHandle, GraphicsAPI, Image, Model, ModelRc, RenderingState, SharedString, VecModel,
+    ComponentHandle, GraphicsAPI, Image, LogicalSize, Model, ModelRc, RenderingState, SharedString,
+    VecModel,
 };
 
 use std::cell::{Cell, RefCell};
@@ -17,6 +18,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const NO_WINDOW: u64 = 0;
+const WINDOW_SIZE: f32 = 600.0;
 
 static VFS: Mutex<Option<(Game, Vfs)>> = Mutex::new(None);
 static OPEN_WINDOW: AtomicU64 = AtomicU64::new(NO_WINDOW);
@@ -56,14 +58,17 @@ struct View {
 }
 
 pub fn register(main_window: &MainWindow) {
-    main_window.global::<ModelViewer>().on_open(|| {
-        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-            open(dir);
+    let weak = main_window.as_weak();
+    main_window.global::<ModelViewer>().on_open(move || {
+        if let Some(dir) = rfd::FileDialog::new().pick_folder()
+            && let Some(w) = weak.upgrade()
+        {
+            open(&w, dir);
         }
     });
 }
 
-pub fn open(dir: PathBuf) {
+pub fn open(main_window: &MainWindow, dir: PathBuf) {
     let window = match ModelViewerWindow::new() {
         Ok(w) => w,
         Err(e) => {
@@ -121,6 +126,11 @@ pub fn open(dir: PathBuf) {
     if let Err(e) = attach_renderer(&window, view.clone()) {
         window.set_status(format!("{e}").into());
     }
+    app_window::center_over(
+        window.window(),
+        main_window.window(),
+        LogicalSize::new(WINDOW_SIZE, WINDOW_SIZE),
+    );
     if let Err(e) = window.show() {
         error!("failed to show the model viewer window: {e}");
         return;

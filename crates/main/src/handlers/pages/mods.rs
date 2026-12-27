@@ -382,7 +382,7 @@ fn bind_details(w: &MainWindow) {
         }
     }));
     mods.on_view_3d(handler!(w, |index| if let Some(path) = folder(w, index) {
-        viewer::open(path)
+        viewer::open(w, path)
     }));
 }
 
