@@ -3,8 +3,8 @@ mod mods;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    CompatInfo, CompatLayer, Distribution, Engine, InstallInfo, LaunchInfo, Launcher, ModelViewer,
-    ProcessLaunch, Region, StartMethod, pathfind,
+    CompatInfo, CompatLayer, Distribution, Engine, InstallInfo, LaunchInfo, Launcher, ModManager,
+    ModelViewer, ProcessLaunch, Region, StartMethod, pathfind,
 };
 use anyhow::{Context, Result, bail};
 use shared::config::{self, File, key};
@@ -245,6 +245,9 @@ impl Engine for Sp {
         Some(self)
     }
 
+    fn mod_manager(&self) -> Option<&dyn ModManager> {
+        Some(self)
+    }
     fn model_viewer(&self) -> Option<&dyn ModelViewer> {
         Some(self)
     }

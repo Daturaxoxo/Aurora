@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const AURORA_MOD_DIR: &str = "AuroraMods";
 const ID_FILE: &str = ".aurora-id";
+const KEPT_FILES: &[&str] = &[ID_FILE, "icon.png"];
 const V2_GROUP_PREFIX: &str = "AU GRP - ";
 
 #[derive(Serialize, Deserialize)]
@@ -126,6 +127,93 @@ impl PakMods {
     }
 }
 
+pub fn install_download(
+    manager: &dyn ModManager,
+    file: &Path,
+    replace: Option<&Path>,
+) -> Result<(String, PathBuf)> {
+    let naming = manager.naming();
+    let dirs = manager.mod_dirs().context("no mod folders")?;
+    let dir = dirs.first().context("no mod folders")?;
+    let stem = file.file_stem().context("invalid file name")?;
+    let target = match replace {
+        Some(old) => old.to_path_buf(),
+        None => free_target(dir, &stem.to_string_lossy()),
+    };
+
+    let staging = dir.with_file_name(format!("AuroraInstalling-{}", name(&target)));
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
+    }
+    fs::create_dir_all(dir)?;
+
+    let result = fill(&staging, &[file.to_path_buf()], &naming).and_then(|()| match replace {
+        Some(old) => swap(&staging, old, &naming),
+        None => fs::rename(&staging, &target).context("could not move the mod into place"),
+    });
+    if let Err(e) = result {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+
+    info!("installed {}", target.display());
+    Ok((unique_id(&target, &mut HashSet::new()), target))
+}
+
+fn swap(staging: &Path, target: &Path, naming: &ModNaming) -> Result<()> {
+    if is_enabled(target, naming) == Some(false) {
+        disable(staging, naming)?;
+    }
+    for file in KEPT_FILES {
+        let (old, new) = (target.join(file), staging.join(file));
+        if old.is_file() && !new.exists() {
+            fs::copy(old, new)?;
+        }
+    }
+
+    let backup = staging.with_file_name(format!("AuroraReplacing-{}", name(target)));
+    if backup.exists() {
+        fs::remove_dir_all(&backup)?;
+    }
+    fs::rename(target, &backup).context("could not replace the mod, is the game running?")?;
+    if let Err(e) = fs::rename(staging, target) {
+        fs::rename(&backup, target).context("could not restore the mod after a failed update")?;
+        return Err(e).context("could not move the update into place");
+    }
+    if let Err(e) = fs::remove_dir_all(&backup) {
+        warn!("could not remove {}: {e}", backup.display());
+    }
+    Ok(())
+}
+
+fn disable(path: &Path, naming: &ModNaming) -> Result<()> {
+    for entry in WalkDir::new(path) {
+        let file = entry?.path();
+        let lower = name(&file).to_lowercase();
+        if file.is_file()
+            && naming
+                .toggle_extensions
+                .iter()
+                .any(|ext| lower.ends_with(&format!(".{ext}")))
+        {
+            let disabled = format!("{}{}", name(&file), naming.disabled_suffix);
+            fs::rename(&file, file.with_file_name(disabled))?;
+        }
+    }
+    Ok(())
+}
+
+fn free_target(dir: &Path, base: &str) -> PathBuf {
+    let mut target = dir.join(base);
+    for n in 2.. {
+        if !target.exists() {
+            break;
+        }
+        target = dir.join(format!("{base} ({n})"));
+    }
+    target
+}
+
 fn install_mod(manager: &dyn ModManager, files: &[PathBuf]) -> Result<PathBuf> {
     let dirs = manager.mod_dirs().context("no mod folders")?;
     
@@ -186,7 +274,7 @@ fn is_mod_file(path: &Path, naming: &ModNaming) -> bool {
         .any(|ext| file.ends_with(&format!(".{ext}")))
 }
 
-fn scan(manager: &dyn ModManager) -> Result<Vec<Mod>> {
+pub fn scan(manager: &dyn ModManager) -> Result<Vec<Mod>> {
     let naming = manager.naming();
     let mut ids = HashSet::new();
     Ok(manager
@@ -289,14 +377,7 @@ pub fn migrate_v2(game: &str, manager: &dyn ModManager) -> Result<()> {
             };
             let mut moved = Vec::new();
             for source in folders(&folder) {
-                let base = name(&source);
-                let mut target = dir.join(&base);
-                for n in 2.. {
-                    if !target.exists() {
-                        break;
-                    }
-                    target = dir.join(format!("{base} ({n})"));
-                }
+                let target = free_target(&dir, &name(&source));
                 match fs::rename(&source, &target) {
                     Ok(()) => moved.push(target),
                     Err(e) => warn!("could not move {}: {e}", source.display()),
