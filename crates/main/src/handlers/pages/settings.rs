@@ -1,7 +1,10 @@
-use crate::{AppWindow, LaunchConfig, LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind, SearchEntry, SettingsSearch};
+use crate::{
+    AppWindow, LaunchConfig, LaunchKey, LaunchOption, LaunchOptions, MainWindow, OptionKind,
+    SearchEntry, SettingsSearch,
+};
+use log::*;
 use shared::config::{self, File, Table, Value, key};
 use shared::migrate;
-use log::*;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 
@@ -15,11 +18,13 @@ pub fn register(main_window: &MainWindow) {
     });
 
     let weak = main_window.as_weak();
-    main_window.global::<SettingsSearch>().on_search(move |query| {
-        if let Some(w) = weak.upgrade() {
-            search(&w, query.as_str());
-        }
-    });
+    main_window
+        .global::<SettingsSearch>()
+        .on_search(move |query| {
+            if let Some(w) = weak.upgrade() {
+                search(&w, query.as_str());
+            }
+        });
 
     let options = main_window.global::<LaunchOptions>();
     let draft: Rc<VecModel<LaunchOption>> = Rc::new(VecModel::default());
@@ -47,7 +52,13 @@ pub fn register(main_window: &MainWindow) {
     let model = draft.clone();
     options.on_add(move |index| {
         let Some(w) = weak.upgrade() else { return };
-        let Some(key) = w.global::<LaunchOptions>().get_catalog().row_data(index as usize) else { return };
+        let Some(key) = w
+            .global::<LaunchOptions>()
+            .get_catalog()
+            .row_data(index as usize)
+        else {
+            return;
+        };
         if model.iter().any(|option| option.key == key.key) {
             return;
         }
@@ -118,7 +129,9 @@ pub fn register(main_window: &MainWindow) {
     options.on_save(move || {
         let Some(w) = weak.upgrade() else { return };
         let options = w.global::<LaunchOptions>();
-        options.set_saved(ModelRc::new(VecModel::from(model.iter().collect::<Vec<_>>())));
+        options.set_saved(ModelRc::new(VecModel::from(
+            model.iter().collect::<Vec<_>>(),
+        )));
         options.set_dirty(false);
         options.set_open(false);
         save_launch(&w);
@@ -134,10 +147,18 @@ pub fn register(main_window: &MainWindow) {
 
     let model = draft.clone();
     options.on_export(move || {
-        let text = to_lines(model.iter()).join("
-");
+        let text = to_lines(model.iter()).join(
+            "
+",
+        );
         std::thread::spawn(move || {
-            let Some(path) = rfd::FileDialog::new().add_filter("Launch options", &["txt"]).set_file_name("launch-options.txt").save_file() else { return };
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("Launch options", &["txt"])
+                .set_file_name("launch-options.txt")
+                .save_file()
+            else {
+                return;
+            };
             if let Err(e) = std::fs::write(&path, text) {
                 warn!("failed to export launch options to {}: {e}", path.display());
             }
@@ -148,7 +169,12 @@ pub fn register(main_window: &MainWindow) {
     options.on_import(move || {
         let weak = weak.clone();
         std::thread::spawn(move || {
-            let Some(path) = rfd::FileDialog::new().add_filter("Launch options", &["txt"]).pick_file() else { return };
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("Launch options", &["txt"])
+                .pick_file()
+            else {
+                return;
+            };
             let text = match std::fs::read_to_string(&path) {
                 Ok(text) => text,
                 Err(e) => {
@@ -159,7 +185,9 @@ pub fn register(main_window: &MainWindow) {
             let _ = weak.upgrade_in_event_loop(move |w| {
                 let options = w.global::<LaunchOptions>();
                 let draft = options.get_draft();
-                let Some(model) = draft.as_any().downcast_ref::<VecModel<LaunchOption>>() else { return };
+                let Some(model) = draft.as_any().downcast_ref::<VecModel<LaunchOption>>() else {
+                    return;
+                };
                 let catalog: Vec<LaunchKey> = options.get_catalog().iter().collect();
                 model.set_vec(from_text(&text, &catalog));
                 refresh(&w, model, true);
@@ -195,27 +223,63 @@ pub fn register(main_window: &MainWindow) {
         if query.is_empty() {
             return true;
         }
-        let Some(w) = weak.upgrade() else { return false };
+        let Some(w) = weak.upgrade() else {
+            return false;
+        };
         w.global::<LaunchOptions>()
             .get_catalog()
             .row_data(index as usize)
-            .is_some_and(|key| key.key.to_lowercase().contains(&query) || key.description.to_lowercase().contains(&query))
+            .is_some_and(|key| {
+                key.key.to_lowercase().contains(&query)
+                    || key.description.to_lowercase().contains(&query)
+            })
     });
 
-    load_launch(main_window);
+    load_launch(main_window, read_launch(launch_file()));
 }
 
-pub fn load_launch(main_window: &MainWindow) {
+pub(super) struct LaunchData {
+    lines: String,
+    profiles: Vec<Table>,
+}
+
+pub(super) fn read_launch(file: Option<File>) -> LaunchData {
+    let lines: Vec<String> = file
+        .as_ref()
+        .and_then(|file| config::get(file, key::LAUNCH_OPTIONS))
+        .unwrap_or_default();
+    let profiles = file
+        .as_ref()
+        .and_then(|file| config::get(file, key::LAUNCH_PROFILES))
+        .unwrap_or_default();
+
+    LaunchData {
+        lines: lines.join("\n"),
+        profiles,
+    }
+}
+
+pub(super) fn load_launch(main_window: &MainWindow, data: LaunchData) {
     let options = main_window.global::<LaunchOptions>();
     let catalog: Vec<LaunchKey> = options.get_catalog().iter().collect();
-    let file = launch_file();
-    let lines: Vec<String> = file.as_ref().and_then(|file| config::get(file, key::LAUNCH_OPTIONS)).unwrap_or_default();
-    options.set_saved(ModelRc::new(VecModel::from(from_text(&lines.join("\n"), &catalog))));
+    options.set_saved(ModelRc::new(VecModel::from(from_text(
+        &data.lines,
+        &catalog,
+    ))));
 
-    let stored: Vec<Table> = file.as_ref().and_then(|file| config::get(file, key::LAUNCH_PROFILES)).unwrap_or_default();
-    if let Some(model) = options.get_profiles().as_any().downcast_ref::<VecModel<LaunchConfig>>() {
-        model.set_vec(stored.iter().map(|profile| profile_from(profile, &catalog)).collect::<Vec<_>>());
+    if let Some(model) = options
+        .get_profiles()
+        .as_any()
+        .downcast_ref::<VecModel<LaunchConfig>>()
+    {
+        model.set_vec(
+            data.profiles
+                .iter()
+                .map(|profile| profile_from(profile, &catalog))
+                .collect::<Vec<_>>(),
+        );
     }
+
     options.set_revision(options.get_revision() + 1);
     options.invoke_load();
 }
@@ -236,15 +300,32 @@ fn search(main_window: &MainWindow, query: &str) {
     if !words.is_empty() {
         for (order, entry) in search.get_index().iter().enumerate() {
             let title = entry.title.to_lowercase();
-            let haystack = format!("{} {} {} {}", title, entry.description.to_lowercase(), entry.keywords.to_lowercase(), entry.section.to_lowercase());
+            let haystack = format!(
+                "{} {} {} {}",
+                title,
+                entry.description.to_lowercase(),
+                entry.keywords.to_lowercase(),
+                entry.section.to_lowercase()
+            );
             if !words.iter().all(|word| haystack.contains(word.as_str())) {
                 continue;
             }
-            let score = words.iter().map(|word| if title.starts_with(word.as_str()) { 3 } else if title.contains(word.as_str()) { 2 } else { 0 }).sum::<i32>();
+            let score = words
+                .iter()
+                .map(|word| {
+                    if title.starts_with(word.as_str()) {
+                        3
+                    } else if title.contains(word.as_str()) {
+                        2
+                    } else {
+                        0
+                    }
+                })
+                .sum::<i32>();
             found.push((entry.tab, -score, order, entry));
         }
     }
-    found.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    found.sort_by_key(|a| (a.0, a.1, a.2));
     let mut counts = vec![0; 10];
     for (tab, ..) in &found {
         if let Some(count) = counts.get_mut(*tab as usize) {
@@ -264,8 +345,20 @@ fn launch_file() -> Option<File> {
 fn save_launch(main_window: &MainWindow) {
     let Some(file) = launch_file() else { return };
     let options = main_window.global::<LaunchOptions>();
-    config::set(&file, key::LAUNCH_OPTIONS, to_lines(options.get_saved().iter()));
-    config::set(&file, key::LAUNCH_PROFILES, options.get_profiles().iter().map(|profile| profile_to(&profile)).collect::<Vec<_>>());
+    config::set(
+        &file,
+        key::LAUNCH_OPTIONS,
+        to_lines(options.get_saved().iter()),
+    );
+    config::set(
+        &file,
+        key::LAUNCH_PROFILES,
+        options
+            .get_profiles()
+            .iter()
+            .map(|profile| profile_to(&profile))
+            .collect::<Vec<_>>(),
+    );
 }
 
 fn profile_to(profile: &LaunchConfig) -> Value {
@@ -273,21 +366,41 @@ fn profile_to(profile: &LaunchConfig) -> Value {
     table.insert("id".into(), Value::String(profile.id.to_string()));
     table.insert("name".into(), Value::String(profile.name.to_string()));
     table.insert("author".into(), Value::String(profile.author.to_string()));
-    table.insert("description".into(), Value::String(profile.description.to_string()));
+    table.insert(
+        "description".into(),
+        Value::String(profile.description.to_string()),
+    );
     table.insert("verified".into(), Value::Boolean(profile.verified));
-    table.insert("options".into(), Value::Array(to_lines(profile.options.iter()).into_iter().map(Value::String).collect()));
+    table.insert(
+        "options".into(),
+        Value::Array(
+            to_lines(profile.options.iter())
+                .into_iter()
+                .map(Value::String)
+                .collect(),
+        ),
+    );
     Value::Table(table)
 }
 
 fn profile_from(table: &Table, catalog: &[LaunchKey]) -> LaunchConfig {
-    let text = |name: &str| SharedString::from(table.get(name).and_then(Value::as_str).unwrap_or_default());
-    let lines: Vec<&str> = table.get("options").and_then(Value::as_array).map(|lines| lines.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let text = |name: &str| {
+        SharedString::from(table.get(name).and_then(Value::as_str).unwrap_or_default())
+    };
+    let lines: Vec<&str> = table
+        .get("options")
+        .and_then(Value::as_array)
+        .map(|lines| lines.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
     LaunchConfig {
         id: text("id"),
         name: text("name"),
         author: text("author"),
         description: text("description"),
-        verified: table.get("verified").and_then(Value::as_bool).unwrap_or(false),
+        verified: table
+            .get("verified")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         options: ModelRc::new(VecModel::from(from_text(&lines.join("\n"), catalog))),
     }
 }
@@ -299,7 +412,11 @@ fn to_lines(options: impl Iterator<Item = LaunchOption>) -> Vec<String> {
                 OptionKind::Flag => option.key.to_string(),
                 _ => format!("{}={}", option.key, option.value),
             };
-            if option.enabled { line } else { format!("# {line}") }
+            if option.enabled {
+                line
+            } else {
+                format!("# {line}")
+            }
         })
         .collect()
 }
@@ -313,7 +430,9 @@ fn from_text(text: &str, catalog: &[LaunchKey]) -> Vec<LaunchOption> {
         if line.is_empty() {
             continue;
         }
-        let (key, value) = line.split_once('=').map_or((line, ""), |(k, v)| (k.trim(), v.trim().trim_matches('"')));
+        let (key, value) = line
+            .split_once('=')
+            .map_or((line, ""), |(k, v)| (k.trim(), v.trim().trim_matches('"')));
         if options.iter().any(|option| option.key == key) {
             continue;
         }
@@ -335,7 +454,15 @@ fn limit(kind: OptionKind, value: &str) -> String {
     match kind {
         OptionKind::Number => {
             let digits: String = value.chars().filter(char::is_ascii_digit).take(7).collect();
-            if digits.is_empty() { digits } else { digits.parse::<u32>().unwrap_or(0).min(1_000_000).to_string() }
+            if digits.is_empty() {
+                digits
+            } else {
+                digits
+                    .parse::<u32>()
+                    .unwrap_or(0)
+                    .min(1_000_000)
+                    .to_string()
+            }
         }
         OptionKind::Text => value.chars().take(256).collect(),
         _ => value.to_string(),

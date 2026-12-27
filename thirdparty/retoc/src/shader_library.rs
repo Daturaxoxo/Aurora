@@ -1517,9 +1517,7 @@ pub fn write_io_store_library(
     ) as i64;
     info!(
         "Shader Library {} statistics: Shader Groups: {}, Shader Maps: {}, Uncompressed Size: {}MB, Original Compressed Size: {}MB, Total Group Compressed Size: {}MB, Recompression Ratio: {}%, Total Compression Ratio: {}%",
-        UEPath::new(shader_library_path)
-            .file_stem()
-            .unwrap(),
+        UEPath::new(shader_library_path).file_stem().unwrap(),
         io_store_library_header.shader_group_entries.len(),
         io_store_library_header.shader_map_entries.len(),
         total_library_uncompressed_size / 1024 / 1024,

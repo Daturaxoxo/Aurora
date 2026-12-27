@@ -71,7 +71,8 @@ fn generate_hash_deprecated(string: &str) -> u32 {
     for c in string.to_ascii_uppercase().encode_utf16() {
         crc = ((crc >> 8) & 0xffffff) ^ CRC_TABLE_DEPRECATED[((crc ^ (c as u32)) & 0xff) as usize];
         if c > 0xff {
-            crc = ((crc >> 8) & 0xffffff) ^ CRC_TABLE_DEPRECATED[((crc ^ (c as u32 >> 8)) & 0xff) as usize];
+            crc = ((crc >> 8) & 0xffffff)
+                ^ CRC_TABLE_DEPRECATED[((crc ^ (c as u32 >> 8)) & 0xff) as usize];
         }
     }
     crc

@@ -17,6 +17,7 @@ pub mod key {
     pub const ALWAYS_ON_TOP: &str = "application.always_on_top";
     pub const WINDOW_RESIZING: &str = "application.window_resizing";
     pub const SAVE_WINDOW_SIZE: &str = "application.save_window_size";
+    pub const SOFTWARE_RENDERING: &str = "application.software_rendering";
     pub const TRAY_ON_CLOSE: &str = "application.tray_on_close";
     pub const EXIT_AFTER_GAME: &str = "application.exit_after_game";
     pub const CONFIRM_CLOSE_PLAYING: &str = "application.confirm_close_playing";
@@ -106,6 +107,7 @@ pub mod key {
 
     pub const GAME_DIRECTORY: &str = "path";
     pub const LUA_ENABLED: &str = "lua.enabled";
+    pub const MODS_LAYOUT: &str = "mods.layout";
     pub const MODULES_ENABLED: &str = "modules.enabled";
     pub const MODULES_FILES: &str = "modules.files";
     pub const ADDONS_INSTALLED: &str = "addons.installed";
@@ -117,6 +119,7 @@ pub mod key {
 }
 
 static STORE: LazyLock<Mutex<HashMap<File, Entry>>> = LazyLock::new(Mutex::default);
+static OVERRIDES: LazyLock<Mutex<HashMap<(File, String), Value>>> = LazyLock::new(Mutex::default);
 static WRITING: Mutex<()> = Mutex::new(());
 static FROZEN: AtomicBool = AtomicBool::new(false);
 const RESET_FILES: &[&str] = &["settings.toml", "state.toml"];
@@ -178,40 +181,74 @@ pub fn root() -> PathBuf {
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
         base.unwrap_or_else(|| {
             warn!("could not find the config folder, using the app folder instead");
-            std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).unwrap_or_default()
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(Path::to_path_buf))
+                .unwrap_or_default()
         })
         .join("Aurora")
     })
     .clone()
 }
 
+pub fn preload(file: File) {
+    if store().contains_key(&file) {
+        return;
+    }
+    let table = load(&file.path());
+    store().entry(file).or_insert(Entry {
+        table,
+        dirty: false,
+    });
+}
+
 pub fn get<T: DeserializeOwned>(file: &File, key: &str) -> Option<T> {
-    let stored = with_entry(file, |entry| lookup(&entry.table, key).cloned());
+    // Prio overrides over normal config
+    let stored = overrides()
+        .get(&(file.clone(), key.to_string()))
+        .cloned()
+        .or_else(|| with_entry(file, |entry| lookup(&entry.table, key).cloned()));
     if let Some(value) = stored {
         match value.try_into() {
             Ok(value) => return Some(value),
-            Err(e) => warn!("{key} in {} has the wrong type, using the default: {e}", file.path().display()),
+            Err(e) => warn!(
+                "{key} in {} has the wrong type, using the default: {e}",
+                file.path().display()
+            ),
         }
     }
-    lookup(defaults(file), key).cloned().and_then(|value| value.try_into().ok())
+    lookup(defaults(file), key)
+        .cloned()
+        .and_then(|value| value.try_into().ok())
 }
 
 pub fn default<T: DeserializeOwned>(file: &File, key: &str) -> Option<T> {
-    lookup(defaults(file), key).cloned().and_then(|value| value.try_into().ok())
+    lookup(defaults(file), key)
+        .cloned()
+        .and_then(|value| value.try_into().ok())
 }
 
 pub fn options(file: &File, key: &str, by: Option<&str>) -> Option<Vec<String>> {
-    let options = lookup(&bundled(file).schema, key)?.as_table()?.get("options")?;
+    let options = lookup(&bundled(file).schema, key)?
+        .as_table()?
+        .get("options")?;
     let list = match (options, by) {
         (Value::Table(lists), Some(by)) => lists.get(by)?,
         (Value::Table(_), None) => return None,
         (list, _) => list,
     };
-    list.as_array()?.iter().map(|name| name.as_str().map(String::from)).collect()
+    list.as_array()?
+        .iter()
+        .map(|name| name.as_str().map(String::from))
+        .collect()
 }
 
 pub fn per_game(key: &str) -> bool {
-    lookup(&bundled(&File::Settings).schema, key).and_then(Value::as_table).and_then(|entry| entry.get("per_game")).and_then(Value::as_bool).unwrap_or(false)
+    lookup(&bundled(&File::Settings).schema, key)
+        .and_then(Value::as_table)
+        .and_then(|entry| entry.get("per_game"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 pub fn setting<T: DeserializeOwned>(game: &str, key: &str) -> Option<T> {
@@ -246,6 +283,15 @@ pub fn set<T: Serialize>(file: &File, key: &str, value: T) {
     }
 }
 
+pub fn set_override<T: Serialize>(file: &File, key: &str, value: T) {
+    match Value::try_from(value) {
+        Ok(value) => {
+            overrides().insert((file.clone(), key.to_string()), value);
+        }
+        Err(e) => error!("could not override {key}: {e}"),
+    }
+}
+
 pub fn remove(file: &File, key: &str) {
     let changed = with_entry(file, |entry| {
         let removed = take(&mut entry.table, key);
@@ -260,7 +306,9 @@ pub fn remove(file: &File, key: &str) {
 pub fn reset(file: &File) {
     with_entry(file, |entry| {
         entry.table.clear();
-        entry.table.insert("version".into(), Value::Integer(VERSION));
+        entry
+            .table
+            .insert("version".into(), Value::Integer(VERSION));
         entry.dirty = true;
     });
     schedule();
@@ -280,7 +328,10 @@ pub fn replace(file: &File, mut table: Table) {
 }
 
 pub fn reset_data(keep: &[&str]) -> bool {
-    let kept: Vec<(&str, Value)> = keep.iter().filter_map(|key| Some((*key, get::<Value>(&File::State, key)?))).collect();
+    let kept: Vec<(&str, Value)> = keep
+        .iter()
+        .filter_map(|key| Some((*key, get::<Value>(&File::State, key)?)))
+        .collect();
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     FROZEN.store(true, Ordering::SeqCst);
     store().clear();
@@ -288,24 +339,39 @@ pub fn reset_data(keep: &[&str]) -> bool {
     let root = root();
     let mut ok = true;
     let mut delete = |path: PathBuf| {
-        let result = if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
-        if let Err(e) = result.or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) }) {
+        let result = if path.is_dir() {
+            fs::remove_dir_all(&path)
+        } else {
+            fs::remove_file(&path)
+        };
+        if let Err(e) = result.or_else(|e| {
+            if e.kind() == ErrorKind::NotFound {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        }) {
             error!("reset: could not delete {}: {e}", path.display());
             ok = false;
         }
     };
     RESET_FILES.iter().for_each(|name| delete(root.join(name)));
-    RESET_FOLDERS.iter().for_each(|name| delete(root.join(name)));
+    RESET_FOLDERS
+        .iter()
+        .for_each(|name| delete(root.join(name)));
     if let Ok(games) = fs::read_dir(root.join("games")) {
         for game in games.flatten().filter(|entry| entry.path().is_dir()) {
-            RESET_GAME_FILES.iter().for_each(|name| delete(game.path().join(name)));
+            RESET_GAME_FILES
+                .iter()
+                .for_each(|name| delete(game.path().join(name)));
         }
     }
 
     if !kept.is_empty() {
         let mut table = Table::new();
         table.insert("version".into(), Value::Integer(VERSION));
-        kept.into_iter().for_each(|(key, value)| insert(&mut table, key, value));
+        kept.into_iter()
+            .for_each(|(key, value)| insert(&mut table, key, value));
         if let Err(e) = write(&File::State.path(), &table) {
             error!("reset: could not keep {keep:?}: {e}");
             ok = false;
@@ -344,9 +410,16 @@ fn store() -> MutexGuard<'static, HashMap<File, Entry>> {
     STORE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn overrides() -> MutexGuard<'static, HashMap<(File, String), Value>> {
+    OVERRIDES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn with_entry<R>(file: &File, f: impl FnOnce(&mut Entry) -> R) -> R {
     let mut store = store();
-    let entry = store.entry(file.clone()).or_insert_with(|| Entry { table: load(&file.path()), dirty: false });
+    let entry = store.entry(file.clone()).or_insert_with(|| Entry {
+        table: load(&file.path()),
+        dirty: false,
+    });
     f(entry)
 }
 
@@ -375,7 +448,9 @@ fn bundled(file: &File) -> &'static Bundled {
 }
 
 fn parse_bundled(name: &str, text: &str) -> Bundled {
-    let schema: Table = text.parse().unwrap_or_else(|e| panic!("crates/shared/defaults/{name}.toml is not valid TOML: {e}"));
+    let schema: Table = text
+        .parse()
+        .unwrap_or_else(|e| panic!("crates/shared/defaults/{name}.toml is not valid TOML: {e}"));
     let defaults = plain(&schema);
     Bundled { schema, defaults }
 }
@@ -395,15 +470,24 @@ fn plain(table: &Table) -> Table {
 }
 
 fn folder(id: &str) -> String {
-    let clean: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-    if clean.is_empty() { "unknown".into() } else { clean }
+    let clean: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if clean.is_empty() {
+        "unknown".into()
+    } else {
+        clean
+    }
 }
 
 fn load(path: &Path) -> Table {
     let mut table = match fs::read(path) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
-            let text = text.trim_start_matches('\u{feff}').trim_matches(|c: char| c.is_whitespace() || c == '\0');
+            let text = text
+                .trim_start_matches('\u{feff}')
+                .trim_matches(|c: char| c.is_whitespace() || c == '\0');
             match text.parse::<Table>() {
                 Ok(table) => table,
                 Err(e) => {
@@ -423,9 +507,15 @@ fn load(path: &Path) -> Table {
 }
 
 fn upgrade(path: &Path, table: &mut Table) {
-    let version = table.get("version").and_then(Value::as_integer).unwrap_or(0);
+    let version = table
+        .get("version")
+        .and_then(Value::as_integer)
+        .unwrap_or(0);
     if version > VERSION {
-        warn!("{} was written by a newer Aurora (version {version}), unknown values are kept as they are", path.display());
+        warn!(
+            "{} was written by a newer Aurora (version {version}), unknown values are kept as they are",
+            path.display()
+        );
         return;
     }
     if version < VERSION {
@@ -434,12 +524,21 @@ fn upgrade(path: &Path, table: &mut Table) {
 }
 
 fn quarantine(path: &Path, cause: &str) {
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let backup = path.with_file_name(format!("{stem}.corrupt-{stamp}.toml"));
     match fs::rename(path, &backup) {
-        Ok(()) => warn!("{} is broken ({cause}), kept a copy at {} and started from defaults", path.display(), backup.display()),
-        Err(e) => warn!("{} is broken ({cause}) and could not be moved aside: {e}", path.display()),
+        Ok(()) => warn!(
+            "{} is broken ({cause}), kept a copy at {} and started from defaults",
+            path.display(),
+            backup.display()
+        ),
+        Err(e) => warn!(
+            "{} is broken ({cause}) and could not be moved aside: {e}",
+            path.display()
+        ),
     }
 }
 
@@ -464,12 +563,14 @@ fn schedule() {
     static SAVER: OnceLock<mpsc::Sender<()>> = OnceLock::new();
     let sender = SAVER.get_or_init(|| {
         let (sender, receiver) = mpsc::channel::<()>();
-        let spawned = std::thread::Builder::new().name("config".into()).spawn(move || {
-            while receiver.recv().is_ok() {
-                while receiver.recv_timeout(SAVE_DELAY).is_ok() {}
-                flush();
-            }
-        });
+        let spawned = std::thread::Builder::new()
+            .name("config".into())
+            .spawn(move || {
+                while receiver.recv().is_ok() {
+                    while receiver.recv_timeout(SAVE_DELAY).is_ok() {}
+                    flush();
+                }
+            });
         if let Err(e) = spawned {
             error!("could not start the config saver, changes are saved on exit only: {e}");
         }
@@ -491,7 +592,9 @@ fn insert(table: &mut Table, key: &str, value: Value) {
     let (parents, last) = split(key);
     let mut current = table;
     for part in parents {
-        let slot = current.entry(part).or_insert_with(|| Value::Table(Table::new()));
+        let slot = current
+            .entry(part)
+            .or_insert_with(|| Value::Table(Table::new()));
         if !slot.is_table() {
             warn!("replacing the value at {part} with a section so {key} can be stored");
             *slot = Value::Table(Table::new());

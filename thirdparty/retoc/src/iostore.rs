@@ -67,7 +67,7 @@ pub fn open<P: AsRef<Path>>(path: P, config: Arc<Config>) -> Result<Box<dyn IoSt
 
 /// Return an object that can be sorted by to achieve container priority.
 /// Higher priority should Cmp higher
-fn sort_container_name(full_name: &str) -> (bool, u32, &str) {
+pub fn sort_container_name(full_name: &str) -> (bool, u32, &str) {
     let mut base_name = full_name;
 
     let mut chunk_version = 0;

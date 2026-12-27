@@ -2,3 +2,13 @@
 name = "helper"
 version = "0.0.0"
 edition = "2024"
+
+[[bin]]
+name = "AuroraHelper"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+ipc = { path = "../ipc" }
+engine = { path = "../engine" }
+anyhow.workspace = true
+windows-sys.workspace = true

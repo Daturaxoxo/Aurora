@@ -1,8 +1,10 @@
 use crate::handlers::toasts;
-use shared::downloads;
 use crate::{Lua, LuaEdit, LuaScript, MainWindow, Strings, Theme, ToastKind, ToastStyle};
+use engine::LuaScripting;
+use engine::lua::{runtime_dir, scripts_dir, standalone};
 use log::*;
 use shared::config::{File, key};
+use shared::downloads;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -10,12 +12,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-const SOURCES: &[(&str, &str)] = &[("nte", "https://host.getaurora.moe/files/addons/lua/core.zip")];
-const MARKER: &str = "ue4ss/UE4SS.dll";
 const RESERVED: &[&str] = &["keybinds", "shared"];
 const INDENT: &str = "    ";
 const TEMPLATE: &str = "-- Scripts use the UE4SS Lua API: https://docs.ue4ss.com/lua-api.html\n-- Aurora adds its own on top: Aurora.Log, Aurora.Config, Aurora.OnKey, Aurora.Every, Aurora.After\n\n";
-const API: &str = include_str!("../../../../shared/lua/Aurora.lua");
 
 struct Script {
     name: String,
@@ -96,12 +95,21 @@ pub fn register(main_window: &MainWindow) {
 
 pub fn refresh(main_window: &MainWindow) {
     let lua = main_window.global::<Lua>();
-    let Some(id) = engine::active_id() else { return };
+    let Some(id) = engine::active_id() else {
+        return;
+    };
     let busy = INSTALLING.with_borrow(|installing| installing.as_deref() == Some(id));
-    let installed = runtime_dir(id).join(MARKER).exists();
+    let installed =
+        scripting(id).is_some_and(|scripting| runtime_dir(id).join(scripting.marker()).exists());
     lua.set_installed(installed);
     lua.set_location(short(&runtime_dir(id)).into());
-    lua.set_size(SIZES.with_borrow(|sizes| sizes.get(id).copied().flatten()).map(megabytes).unwrap_or_default().into());
+    lua.set_size(
+        SIZES
+            .with_borrow(|sizes| sizes.get(id).copied().flatten())
+            .map(megabytes)
+            .unwrap_or_default()
+            .into(),
+    );
     if !installed {
         fetch_size(main_window, id);
     }
@@ -115,17 +123,11 @@ pub fn refresh(main_window: &MainWindow) {
     }
 }
 
-pub fn runtime_dir(game: &str) -> PathBuf {
-    File::game(game).path().with_file_name("lua")
-}
-
-pub fn scripts_dir(game: &str) -> PathBuf {
-    File::game(game).path().with_file_name("scripts")
-}
-
 // [PRIVATE]
 fn fetch_size(main_window: &MainWindow, id: &str) {
-    let Some(url) = source(id) else { return };
+    let Some(url) = scripting(id).map(LuaScripting::runtime_url) else {
+        return;
+    };
     if !downloads::online() || SIZES.with_borrow(|sizes| sizes.contains_key(id)) {
         return;
     }
@@ -149,8 +151,8 @@ fn fetch_size(main_window: &MainWindow, id: &str) {
     });
 }
 
-fn source(id: &str) -> Option<&'static str> {
-    SOURCES.iter().find(|(game, _)| *game == id).map(|(_, url)| *url)
+fn scripting(id: &str) -> Option<&'static dyn LuaScripting> {
+    engine::get(id)?.lua()
 }
 
 fn short(path: &Path) -> String {
@@ -162,17 +164,27 @@ fn short(path: &Path) -> String {
 }
 
 fn install(main_window: &MainWindow) {
-    let Some(id) = engine::active_id() else { return };
+    let Some(id) = engine::active_id() else {
+        return;
+    };
     if INSTALLING.with_borrow(Option::is_some) {
         return;
     }
     let strings = main_window.global::<Strings>();
     if !downloads::online() {
-        toasts::show(main_window, ToastKind::Warning, ToastStyle::Card, &strings.get_lua_offline(), &strings.get_lua_offline_hint());
+        toasts::show(
+            main_window,
+            ToastKind::Warning,
+            ToastStyle::Card,
+            &strings.get_lua_offline(),
+            &strings.get_lua_offline_hint(),
+        );
         return;
     }
     let lua = main_window.global::<Lua>();
-    let Some(url) = source(&id) else {
+    let Some((url, marker)) =
+        scripting(id).map(|scripting| (scripting.runtime_url(), scripting.marker()))
+    else {
         lua.set_error(strings.get_lua_unavailable());
         return;
     };
@@ -187,12 +199,18 @@ fn install(main_window: &MainWindow) {
     let weak = main_window.as_weak();
     let of = strings.get_lua_of().to_string();
     std::thread::spawn(move || {
-        let result = download(url, &id, &weak, &of);
-        let _ = slint::invoke_from_event_loop(move || finish(&weak, &id, result));
+        let result = download(url, marker, id, &weak, &of);
+        let _ = slint::invoke_from_event_loop(move || finish(&weak, id, result));
     });
 }
 
-fn download(url: &str, id: &str, weak: &Weak<MainWindow>, of: &str) -> std::io::Result<()> {
+fn download(
+    url: &str,
+    marker: &str,
+    id: &str,
+    weak: &Weak<MainWindow>,
+    of: &str,
+) -> std::io::Result<()> {
     let target = runtime_dir(id);
     let parent = target.parent().map(PathBuf::from).unwrap_or_default();
     let archive = parent.join("lua.zip.part");
@@ -216,9 +234,11 @@ fn download(url: &str, id: &str, weak: &Weak<MainWindow>, of: &str) -> std::io::
     let extracted = downloads::extract(&archive, &staging);
     let _ = fs::remove_file(&archive);
     extracted?;
-    if !staging.join(MARKER).exists() {
+    if !staging.join(marker).exists() {
         let _ = fs::remove_dir_all(&staging);
-        return Err(std::io::Error::other(format!("the download has no {MARKER}")));
+        return Err(std::io::Error::other(format!(
+            "the download has no {marker}"
+        )));
     }
     let _ = fs::remove_dir_all(&target);
     fs::rename(&staging, &target)
@@ -232,12 +252,19 @@ fn finish(weak: &Weak<MainWindow>, id: &str, result: std::io::Result<()>) {
     match result {
         Ok(()) => {
             info!("installed the Lua runtime for {id}");
-            toasts::show(&w, ToastKind::Success, ToastStyle::Card, &strings.get_lua_installed(), &strings.get_lua_installed_hint());
+            toasts::show(
+                &w,
+                ToastKind::Success,
+                ToastStyle::Card,
+                &strings.get_lua_installed(),
+                &strings.get_lua_installed_hint(),
+            );
         }
         Err(e) => {
             error!("could not install the Lua runtime for {id}: {e}");
             if engine::active_id() == Some(id) {
-                w.global::<Lua>().set_error(format!("{}: {e}", strings.get_lua_failed()).into());
+                w.global::<Lua>()
+                    .set_error(format!("{}: {e}", strings.get_lua_failed()).into());
             }
         }
     }
@@ -282,11 +309,20 @@ fn load_scripts(main_window: &MainWindow, id: &str) {
         .flatten()
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lua")))
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("lua"))
+        })
         .filter_map(|path| {
             let name = path.file_stem()?.to_string_lossy().into_owned();
             let saved = String::from_utf8_lossy(&fs::read(&path).ok()?).into_owned();
-            Some(Script { name, saved, draft: None })
+            Some(Script {
+                name,
+                saved,
+                draft: None,
+            })
         })
         .collect();
     found.sort_by_key(|script| script.name.to_lowercase());
@@ -294,7 +330,11 @@ fn load_scripts(main_window: &MainWindow, id: &str) {
     let enabled = enabled(id);
     SCRIPTS.with_borrow_mut(|scripts| {
         let same = scripts.game == id;
-        let selected = scripts.selected.filter(|_| same).and_then(|index| scripts.list.get(index)).map(|script| script.name.clone());
+        let selected = scripts
+            .selected
+            .filter(|_| same)
+            .and_then(|index| scripts.list.get(index))
+            .map(|script| script.name.clone());
         if same {
             for script in &mut found {
                 if let Some(old) = scripts.list.iter_mut().find(|old| old.name == script.name) {
@@ -306,8 +346,14 @@ fn load_scripts(main_window: &MainWindow, id: &str) {
         }
         scripts.game = id.to_string();
         scripts.list = found;
-        scripts.selected = selected.and_then(|name| scripts.list.iter().position(|script| script.name == name)).or((!scripts.list.is_empty()).then_some(0));
-        let rows: Vec<LuaScript> = scripts.list.iter().map(|script| row(script, &enabled, &scripts.query)).collect();
+        scripts.selected = selected
+            .and_then(|name| scripts.list.iter().position(|script| script.name == name))
+            .or((!scripts.list.is_empty()).then_some(0));
+        let rows: Vec<LuaScript> = scripts
+            .list
+            .iter()
+            .map(|script| row(script, &enabled, &scripts.query))
+            .collect();
         scripts.model.set_vec(rows);
     });
     main_window.global::<Lua>().set_renaming(-1);
@@ -317,7 +363,7 @@ fn load_scripts(main_window: &MainWindow, id: &str) {
 fn row(script: &Script, enabled: &[String], query: &str) -> LuaScript {
     LuaScript {
         name: script.name.as_str().into(),
-        enabled: enabled.iter().any(|name| *name == script.name),
+        enabled: enabled.contains(&script.name),
         size: kilobytes(script.draft.as_deref().unwrap_or(&script.saved).len()).into(),
         edited: script.draft.is_some(),
         shown: query.is_empty() || script.name.to_lowercase().contains(query),
@@ -335,9 +381,18 @@ fn update_row(index: usize, change: impl FnOnce(&mut LuaScript)) {
 
 fn show(main_window: &MainWindow) {
     let lua = main_window.global::<Lua>();
-    let (selected, text, edited) = SCRIPTS.with_borrow(|scripts| match scripts.selected.and_then(|index| scripts.list.get(index).map(|script| (index, script))) {
-        Some((index, script)) => (index as i32, script.draft.clone().unwrap_or_else(|| script.saved.clone()), script.draft.is_some()),
-        None => (-1, String::new(), false),
+    let (selected, text, edited) = SCRIPTS.with_borrow(|scripts| {
+        match scripts
+            .selected
+            .and_then(|index| scripts.list.get(index).map(|script| (index, script)))
+        {
+            Some((index, script)) => (
+                index as i32,
+                script.draft.clone().unwrap_or_else(|| script.saved.clone()),
+                script.draft.is_some(),
+            ),
+            None => (-1, String::new(), false),
+        }
     });
     lua.set_selected(selected);
     lua.set_edited(edited);
@@ -348,16 +403,21 @@ fn show(main_window: &MainWindow) {
 
 fn set_lines(main_window: &MainWindow, text: &str, force: bool) {
     let count = text.matches('\n').count() + 1;
-    let changed = SCRIPTS.with_borrow_mut(|scripts| std::mem::replace(&mut scripts.lines, count) != count);
+    let changed =
+        SCRIPTS.with_borrow_mut(|scripts| std::mem::replace(&mut scripts.lines, count) != count);
     if changed || force {
         let numbers: Vec<String> = (1..=count).map(|line| line.to_string()).collect();
-        main_window.global::<Lua>().set_line_numbers(numbers.join("\n").into());
+        main_window
+            .global::<Lua>()
+            .set_line_numbers(numbers.join("\n").into());
         main_window.global::<Lua>().set_lines(count as i32);
     }
 }
 
 fn select(main_window: &MainWindow, index: Option<usize>) {
-    SCRIPTS.with_borrow_mut(|scripts| scripts.selected = index.filter(|index| *index < scripts.list.len()));
+    SCRIPTS.with_borrow_mut(|scripts| {
+        scripts.selected = index.filter(|index| *index < scripts.list.len())
+    });
     show(main_window);
 }
 
@@ -368,8 +428,15 @@ fn changed_text(main_window: &MainWindow, text: SharedString) {
         script.draft = (script.saved != text.as_str()).then(|| text.to_string());
         Some((index, script.draft.is_some(), kilobytes(text.len())))
     });
-    let Some((index, edited, size)) = update else { return };
-    let changed = SCRIPTS.with_borrow(|scripts| scripts.model.row_data(index).is_some_and(|row| row.edited != edited || row.size != size.as_str()));
+    let Some((index, edited, size)) = update else {
+        return;
+    };
+    let changed = SCRIPTS.with_borrow(|scripts| {
+        scripts
+            .model
+            .row_data(index)
+            .is_some_and(|row| row.edited != edited || row.size != size.as_str())
+    });
     if changed {
         update_row(index, |row| {
             row.edited = edited;
@@ -392,7 +459,11 @@ fn save(main_window: &MainWindow) {
     let game = SCRIPTS.with_borrow(|scripts| scripts.game.clone());
     if let Err(e) = fs::write(script_path(&game, &name), &text) {
         error!("could not save the Lua script {name}: {e}");
-        warn_toast(main_window, &main_window.global::<Strings>().get_lua_save_failed(), &e.to_string());
+        warn_toast(
+            main_window,
+            &main_window.global::<Strings>().get_lua_save_failed(),
+            &e.to_string(),
+        );
         return;
     }
     SCRIPTS.with_borrow_mut(|scripts| {
@@ -407,29 +478,49 @@ fn save(main_window: &MainWindow) {
 
 fn revert(main_window: &MainWindow) {
     SCRIPTS.with_borrow_mut(|scripts| {
-        if let Some(script) = scripts.selected.and_then(|index| scripts.list.get_mut(index)) {
+        if let Some(script) = scripts
+            .selected
+            .and_then(|index| scripts.list.get_mut(index))
+        {
             script.draft = None;
         }
     });
     if let Some(index) = SCRIPTS.with_borrow(|scripts| scripts.selected) {
         let enabled = enabled(&current_game());
-        SCRIPTS.with_borrow(|scripts| scripts.model.set_row_data(index, row(&scripts.list[index], &enabled, &scripts.query)));
+        SCRIPTS.with_borrow(|scripts| {
+            scripts
+                .model
+                .set_row_data(index, row(&scripts.list[index], &enabled, &scripts.query))
+        });
     }
     show(main_window);
 }
 
 fn create(main_window: &MainWindow) {
     let game = current_game();
-    let base = main_window.global::<Strings>().get_lua_new_name().to_string();
+    let base = main_window
+        .global::<Strings>()
+        .get_lua_new_name()
+        .to_string();
     let name = unique(&game, &base);
-    if let Err(e) = fs::create_dir_all(scripts_dir(&game)).and_then(|()| fs::write(script_path(&game, &name), TEMPLATE)) {
+    if let Err(e) = fs::create_dir_all(scripts_dir(&game))
+        .and_then(|()| fs::write(script_path(&game, &name), TEMPLATE))
+    {
         error!("could not create the Lua script {name}: {e}");
-        warn_toast(main_window, &main_window.global::<Strings>().get_lua_save_failed(), &e.to_string());
+        warn_toast(
+            main_window,
+            &main_window.global::<Strings>().get_lua_save_failed(),
+            &e.to_string(),
+        );
         return;
     }
     let enabled = enabled(&game);
     let index = SCRIPTS.with_borrow_mut(|scripts| {
-        let script = Script { name, saved: TEMPLATE.to_string(), draft: None };
+        let script = Script {
+            name,
+            saved: TEMPLATE.to_string(),
+            draft: None,
+        };
         scripts.model.push(row(&script, &enabled, ""));
         scripts.list.push(script);
         scripts.list.len() - 1
@@ -444,24 +535,41 @@ fn create(main_window: &MainWindow) {
 fn import(main_window: &MainWindow) {
     let weak = main_window.as_weak();
     std::thread::spawn(move || {
-        let Some(paths) = rfd::FileDialog::new().add_filter("Lua", &["lua"]).pick_files() else { return };
+        let Some(paths) = rfd::FileDialog::new()
+            .add_filter("Lua", &["lua"])
+            .pick_files()
+        else {
+            return;
+        };
         let _ = weak.upgrade_in_event_loop(move |w| {
             let game = current_game();
             let mut last = None;
             for path in paths {
-                let base = path.file_stem().map(|stem| clean(&stem.to_string_lossy())).filter(|name| !name.is_empty()).unwrap_or_else(|| "Script".into());
+                let base = path
+                    .file_stem()
+                    .map(|stem| clean(&stem.to_string_lossy()))
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| "Script".into());
                 let name = unique(&game, &base);
-                match fs::create_dir_all(scripts_dir(&game)).and_then(|()| fs::copy(&path, script_path(&game, &name))) {
+                match fs::create_dir_all(scripts_dir(&game))
+                    .and_then(|()| fs::copy(&path, script_path(&game, &name)))
+                {
                     Ok(_) => last = Some(name),
                     Err(e) => {
                         error!("could not import {}: {e}", path.display());
-                        warn_toast(&w, &w.global::<Strings>().get_lua_import_failed(), &e.to_string());
+                        warn_toast(
+                            &w,
+                            &w.global::<Strings>().get_lua_import_failed(),
+                            &e.to_string(),
+                        );
                     }
                 }
             }
             load_scripts(&w, &game);
             if let Some(name) = last {
-                let index = SCRIPTS.with_borrow(|scripts| scripts.list.iter().position(|script| script.name == name));
+                let index = SCRIPTS.with_borrow(|scripts| {
+                    scripts.list.iter().position(|script| script.name == name)
+                });
                 select(&w, index);
             }
         });
@@ -470,7 +578,11 @@ fn import(main_window: &MainWindow) {
 
 fn toggle(_main_window: &MainWindow, index: usize) {
     let game = current_game();
-    let Some(name) = SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| script.name.clone())) else { return };
+    let Some(name) =
+        SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| script.name.clone()))
+    else {
+        return;
+    };
     let mut list = enabled(&game);
     let on = !list.contains(&name);
     if on {
@@ -485,27 +597,53 @@ fn toggle(_main_window: &MainWindow, index: usize) {
 fn rename(main_window: &MainWindow, index: usize, name: &str) {
     main_window.global::<Lua>().set_renaming(-1);
     let game = current_game();
-    let Some(old) = SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| script.name.clone())) else { return };
+    let Some(old) =
+        SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| script.name.clone()))
+    else {
+        return;
+    };
     if name == old || name.is_empty() {
         return;
     }
     let strings = main_window.global::<Strings>();
     if clean(name) != name {
-        warn_toast(main_window, &strings.get_lua_name_invalid(), &strings.get_lua_name_invalid_hint());
+        warn_toast(
+            main_window,
+            &strings.get_lua_name_invalid(),
+            &strings.get_lua_name_invalid_hint(),
+        );
         return;
     }
     if RESERVED.contains(&name.to_lowercase().as_str()) {
-        warn_toast(main_window, &strings.get_lua_name_reserved(), &strings.get_lua_name_reserved_hint());
+        warn_toast(
+            main_window,
+            &strings.get_lua_name_reserved(),
+            &strings.get_lua_name_reserved_hint(),
+        );
         return;
     }
-    let taken = SCRIPTS.with_borrow(|scripts| scripts.list.iter().enumerate().any(|(other, script)| other != index && script.name.eq_ignore_ascii_case(name)));
+    let taken = SCRIPTS.with_borrow(|scripts| {
+        scripts
+            .list
+            .iter()
+            .enumerate()
+            .any(|(other, script)| other != index && script.name.eq_ignore_ascii_case(name))
+    });
     if taken {
-        warn_toast(main_window, &strings.get_lua_name_taken(), &strings.get_lua_name_taken_hint());
+        warn_toast(
+            main_window,
+            &strings.get_lua_name_taken(),
+            &strings.get_lua_name_taken_hint(),
+        );
         return;
     }
     if let Err(e) = fs::rename(script_path(&game, &old), script_path(&game, name)) {
         error!("could not rename the Lua script {old} to {name}: {e}");
-        warn_toast(main_window, &strings.get_lua_rename_failed(), &e.to_string());
+        warn_toast(
+            main_window,
+            &strings.get_lua_rename_failed(),
+            &e.to_string(),
+        );
         return;
     }
     let mut list = enabled(&game);
@@ -523,10 +661,18 @@ fn rename(main_window: &MainWindow, index: usize, name: &str) {
 
 fn delete(main_window: &MainWindow, index: usize) {
     let game = current_game();
-    let Some(name) = SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| script.name.clone())) else { return };
+    let Some(name) =
+        SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| script.name.clone()))
+    else {
+        return;
+    };
     if let Err(e) = fs::remove_file(script_path(&game, &name)) {
         error!("could not delete the Lua script {name}: {e}");
-        warn_toast(main_window, &main_window.global::<Strings>().get_lua_delete_failed(), &e.to_string());
+        warn_toast(
+            main_window,
+            &main_window.global::<Strings>().get_lua_delete_failed(),
+            &e.to_string(),
+        );
         return;
     }
     let mut list = enabled(&game);
@@ -538,36 +684,65 @@ fn delete(main_window: &MainWindow, index: usize) {
         scripts.list.remove(index);
         scripts.model.remove(index);
         let count = scripts.list.len();
-        scripts.selected.map(|selected| if selected > index || selected == count { selected.saturating_sub(1) } else { selected }).filter(|_| count > 0)
+        scripts
+            .selected
+            .map(|selected| {
+                if selected > index || selected == count {
+                    selected.saturating_sub(1)
+                } else {
+                    selected
+                }
+            })
+            .filter(|_| count > 0)
     });
     select(main_window, selected);
 }
 
-fn standalone(script: &str) -> String {
-    let api = API.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ");
-    format!("local Aurora = (function() {api} end)(); {}", script.trim_start_matches('\u{feff}'))
-}
-
 fn export(main_window: &MainWindow, index: usize, ue4ss: bool) {
-    let Some((name, text)) = SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| (script.name.clone(), script.saved.clone()))) else { return };
+    let Some((name, text)) = SCRIPTS.with_borrow(|scripts| {
+        scripts
+            .list
+            .get(index)
+            .map(|script| (script.name.clone(), script.saved.clone()))
+    }) else {
+        return;
+    };
     let text = if ue4ss { standalone(&text) } else { text };
     let weak = main_window.as_weak();
     std::thread::spawn(move || {
-        let Some(path) = rfd::FileDialog::new().add_filter("Lua", &["lua"]).set_file_name(format!("{name}.lua")).save_file() else { return };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Lua", &["lua"])
+            .set_file_name(format!("{name}.lua"))
+            .save_file()
+        else {
+            return;
+        };
         if let Err(e) = fs::write(&path, text) {
-            error!("could not export the Lua script {name} to {}: {e}", path.display());
+            error!(
+                "could not export the Lua script {name} to {}: {e}",
+                path.display()
+            );
             let message = e.to_string();
-            let _ = weak.upgrade_in_event_loop(move |w| warn_toast(&w, &w.global::<Strings>().get_lua_export_failed(), &message));
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                warn_toast(&w, &w.global::<Strings>().get_lua_export_failed(), &message)
+            });
         }
     });
 }
 
 fn reveal(_main_window: &MainWindow, index: usize) {
     let game = current_game();
-    let Some(name) = SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| script.name.clone())) else { return };
+    let Some(name) =
+        SCRIPTS.with_borrow(|scripts| scripts.list.get(index).map(|script| script.name.clone()))
+    else {
+        return;
+    };
     let path = script_path(&game, &name);
     #[cfg(windows)]
-    let result = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn().map(drop);
+    let result = std::process::Command::new("explorer")
+        .arg(format!("/select,{}", path.display()))
+        .spawn()
+        .map(drop);
     #[cfg(not(windows))]
     let result = open::that_detached(scripts_dir(&game));
     if let Err(e) = result {
@@ -577,7 +752,14 @@ fn reveal(_main_window: &MainWindow, index: usize) {
 
 fn open_external(_main_window: &MainWindow) {
     let game = current_game();
-    let Some(name) = SCRIPTS.with_borrow(|scripts| scripts.selected.and_then(|index| scripts.list.get(index)).map(|script| script.name.clone())) else { return };
+    let Some(name) = SCRIPTS.with_borrow(|scripts| {
+        scripts
+            .selected
+            .and_then(|index| scripts.list.get(index))
+            .map(|script| script.name.clone())
+    }) else {
+        return;
+    };
     let path = script_path(&game, &name);
     if let Err(e) = open::that_detached(&path) {
         warn!("could not open {}: {e}", path.display());
@@ -590,7 +772,11 @@ fn search(_main_window: &MainWindow, query: &str) {
         scripts.query = query.clone();
         for (index, script) in scripts.list.iter().enumerate() {
             let shown = query.is_empty() || script.name.to_lowercase().contains(&query);
-            if let Some(mut row) = scripts.model.row_data(index).filter(|row| row.shown != shown) {
+            if let Some(mut row) = scripts
+                .model
+                .row_data(index)
+                .filter(|row| row.shown != shown)
+            {
                 row.shown = shown;
                 scripts.model.set_row_data(index, row);
             }
@@ -613,22 +799,53 @@ fn script_path(game: &str, name: &str) -> PathBuf {
 fn unique(game: &str, base: &str) -> String {
     let taken = |name: &str| {
         RESERVED.contains(&name.to_lowercase().as_str())
-            || SCRIPTS.with_borrow(|scripts| scripts.list.iter().any(|script| script.name.eq_ignore_ascii_case(name)))
+            || SCRIPTS.with_borrow(|scripts| {
+                scripts
+                    .list
+                    .iter()
+                    .any(|script| script.name.eq_ignore_ascii_case(name))
+            })
             || script_path(game, name).exists()
     };
-    (1..).map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") }).find(|name| !taken(name)).unwrap_or_default()
+    (1..)
+        .map(|n| {
+            if n == 1 {
+                base.to_string()
+            } else {
+                format!("{base} {n}")
+            }
+        })
+        .find(|name| !taken(name))
+        .unwrap_or_default()
 }
 
 fn clean(name: &str) -> String {
-    name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '(' | ')' | '.')).collect::<String>().trim().trim_end_matches('.').chars().take(64).collect()
+    name.chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '(' | ')' | '.'))
+        .collect::<String>()
+        .trim()
+        .trim_end_matches('.')
+        .chars()
+        .take(64)
+        .collect()
 }
 
 fn kilobytes(bytes: usize) -> String {
-    if bytes < 1024 { format!("{bytes} B") } else { format!("{} KB", bytes.div_ceil(1024)) }
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else {
+        format!("{} KB", bytes.div_ceil(1024))
+    }
 }
 
 fn warn_toast(main_window: &MainWindow, title: &str, message: &str) {
-    toasts::show(main_window, ToastKind::Warning, ToastStyle::Card, title, message);
+    toasts::show(
+        main_window,
+        ToastKind::Warning,
+        ToastStyle::Card,
+        title,
+        message,
+    );
 }
 
 fn offset(text: &str, value: i32) -> usize {
@@ -644,7 +861,11 @@ fn line_start(text: &str, at: usize) -> usize {
 }
 
 fn edit(text: String, anchor: usize, cursor: usize) -> LuaEdit {
-    LuaEdit { text: text.into(), anchor: anchor as i32, cursor: cursor as i32 }
+    LuaEdit {
+        text: text.into(),
+        anchor: anchor as i32,
+        cursor: cursor as i32,
+    }
 }
 
 fn indent(text: &str, anchor: i32, cursor: i32, outdent: bool) -> LuaEdit {
@@ -659,8 +880,14 @@ fn indent(text: &str, anchor: i32, cursor: i32, outdent: bool) -> LuaEdit {
     }
 
     let first = line_start(text, start);
-    let last = if end > start && line_start(text, end) == end { end - 1 } else { end };
-    let block_end = text[last..].find('\n').map_or(text.len(), |found| last + found);
+    let last = if end > start && line_start(text, end) == end {
+        end - 1
+    } else {
+        end
+    };
+    let block_end = text[last..]
+        .find('\n')
+        .map_or(text.len(), |found| last + found);
     let mut block = String::new();
     let mut shift_start = 0isize;
     for (index, line) in text[first..block_end].split('\n').enumerate() {
@@ -668,7 +895,12 @@ fn indent(text: &str, anchor: i32, cursor: i32, outdent: bool) -> LuaEdit {
             block.push('\n');
         }
         if outdent {
-            let removed = if line.starts_with('\t') { 1 } else { line.len() - line.trim_start_matches(' ').len() }.min(INDENT.len());
+            let removed = if line.starts_with('\t') {
+                1
+            } else {
+                line.len() - line.trim_start_matches(' ').len()
+            }
+            .min(INDENT.len());
             if index == 0 {
                 shift_start = -(removed.min(start - first) as isize);
             }
@@ -689,7 +921,11 @@ fn indent(text: &str, anchor: i32, cursor: i32, outdent: bool) -> LuaEdit {
     }
     let new_start = (start as isize + shift_start).max(first as isize) as usize;
     let new_end = (end as isize + grown).max(new_start as isize) as usize;
-    if anchor <= cursor { edit(out, new_start, new_end) } else { edit(out, new_end, new_start) }
+    if anchor <= cursor {
+        edit(out, new_start, new_end)
+    } else {
+        edit(out, new_end, new_start)
+    }
 }
 
 fn newline(text: &str, anchor: i32, cursor: i32) -> LuaEdit {
@@ -699,7 +935,9 @@ fn newline(text: &str, anchor: i32, cursor: i32) -> LuaEdit {
     let mut insert = String::from("\n");
     insert.push_str(&line[..line.len() - line.trim_start().len()]);
     let trimmed = line.trim_end();
-    let opens = ["then", "do", "else", "repeat", "{", "("].iter().any(|word| trimmed.ends_with(word))
+    let opens = ["then", "do", "else", "repeat", "{", "("]
+        .iter()
+        .any(|word| trimmed.ends_with(word))
         || (trimmed.ends_with(')') && trimmed.contains("function"));
     if opens {
         insert.push_str(INDENT);
@@ -710,7 +948,10 @@ fn newline(text: &str, anchor: i32, cursor: i32) -> LuaEdit {
 }
 
 const MARGIN: usize = 40;
-const KEYWORDS: &[&str] = &["and", "break", "do", "else", "elseif", "end", "for", "function", "goto", "if", "in", "local", "not", "or", "repeat", "return", "then", "until", "while"];
+const KEYWORDS: &[&str] = &[
+    "and", "break", "do", "else", "elseif", "end", "for", "function", "goto", "if", "in", "local",
+    "not", "or", "repeat", "return", "then", "until", "while",
+];
 const CONSTANTS: &[&str] = &["nil", "true", "false", "self"];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -726,7 +967,15 @@ enum Token {
 
 fn highlight(main_window: &MainWindow, text: &str) {
     let theme = main_window.global::<Theme>();
-    let hex = |color: slint::Color| format!("#{:02x}{:02x}{:02x}{:02x}", color.red(), color.green(), color.blue(), color.alpha());
+    let hex = |color: slint::Color| {
+        format!(
+            "#{:02x}{:02x}{:02x}{:02x}",
+            color.red(),
+            color.green(),
+            color.blue(),
+            color.alpha()
+        )
+    };
     let colors = [
         String::new(),
         hex(theme.get_code_keyword()),
@@ -794,8 +1043,12 @@ fn tokens(text: &str) -> Vec<(Token, &str)> {
         } else if let Some(level) = long_bracket(&text[at..]) {
             at = close_long(text, at, level);
             Token::String
-        } else if c.is_ascii_digit() || (c == b'.' && bytes.get(at + 1).is_some_and(u8::is_ascii_digit)) {
-            while at < bytes.len() && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'.' || bytes[at] == b'_') {
+        } else if c.is_ascii_digit()
+            || (c == b'.' && bytes.get(at + 1).is_some_and(u8::is_ascii_digit))
+        {
+            while at < bytes.len()
+                && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'.' || bytes[at] == b'_')
+            {
                 at += 1;
             }
             Token::Number
@@ -819,7 +1072,9 @@ fn tokens(text: &str) -> Vec<(Token, &str)> {
             Token::Plain
         };
         match out.last_mut() {
-            Some((last, slice)) if *last == token && token == Token::Plain => *slice = &text[start - slice.len()..at],
+            Some((last, slice)) if *last == token && token == Token::Plain => {
+                *slice = &text[start - slice.len()..at]
+            }
             _ => out.push((token, &text[start..at])),
         }
     }
@@ -835,7 +1090,9 @@ fn long_bracket(text: &str) -> Option<usize> {
 fn close_long(text: &str, at: usize, level: usize) -> usize {
     let close = format!("]{}]", "=".repeat(level));
     let open = level + 2;
-    text[at + open..].find(&close).map_or(text.len(), |found| at + open + found + close.len())
+    text[at + open..]
+        .find(&close)
+        .map_or(text.len(), |found| at + open + found + close.len())
 }
 
 fn markup(tokens: &[(Token, &str)], colors: &[String], start: usize, end: usize) -> String {
@@ -897,4 +1154,3 @@ fn markup(tokens: &[(Token, &str)], colors: &[String], start: usize, end: usize)
     }
     out
 }
-

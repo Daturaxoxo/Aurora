@@ -1,11 +1,16 @@
+use crate::handlers::{language, shortcuts, sounds, window};
+use crate::{
+    Console, ConsoleWindow, LogLevel, LogRow, MainWindow, Menu, MenuOption, Preferences, Sounds,
+    Strings, Theme,
+};
+use log::{Level, error};
+use shared::logging::{LOG_BUFFER_CAPACITY, LogEntry, for_each_log_since};
+use slint::{
+    CloseRequestResponse, ComponentHandle, FilterModel, Model, ModelRc, Timer, TimerMode, VecModel,
+};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-use crate::handlers::{language, shortcuts, sounds, window};
-use crate::{Console, ConsoleWindow, LogLevel, LogRow, MainWindow, Menu, MenuOption, Preferences, Sounds, Strings, Theme};
-use log::{Level, error};
-use shared::logging::{LOG_BUFFER_CAPACITY, LogEntry, for_each_log_since};
-use slint::{CloseRequestResponse, ComponentHandle, FilterModel, Model, ModelRc, Timer, TimerMode, VecModel};
 type Shown = FilterModel<Rc<VecModel<LogRow>>, Box<dyn Fn(&LogRow) -> bool>>;
 const LABELS: [&str; 5] = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"];
 
@@ -29,7 +34,15 @@ fn row(entry: &LogEntry, clock_24h: bool) -> LogRow {
     };
 
     LogRow {
-        time: entry.local.strftime(if clock_24h { "%H:%M:%S" } else { "%-I:%M:%S %p" }).to_string().into(),
+        time: entry
+            .local
+            .strftime(if clock_24h {
+                "%H:%M:%S"
+            } else {
+                "%-I:%M:%S %p"
+            })
+            .to_string()
+            .into(),
         level,
         source: entry.module.as_str().into(),
         message: entry.message.lines().collect::<Vec<_>>().join("  ").into(),
@@ -46,7 +59,10 @@ struct Filter {
 impl Filter {
     fn accepts(&self, row: &LogRow) -> bool {
         self.levels[index(row.level)]
-            && self.source.as_deref().is_none_or(|source| row.source == source)
+            && self
+                .source
+                .as_deref()
+                .is_none_or(|source| row.source == source)
             && (self.query.is_empty()
                 || row.message.to_lowercase().contains(&self.query)
                 || row.source.to_lowercase().contains(&self.query))
@@ -108,7 +124,10 @@ struct State {
     language: Cell<i32>,
 }
 
-fn bind(state: &Rc<State>, action: impl Fn(&Rc<State>, &MainWindow) + 'static) -> impl Fn() + 'static {
+fn bind(
+    state: &Rc<State>,
+    action: impl Fn(&Rc<State>, &MainWindow) + 'static,
+) -> impl Fn() + 'static {
     let weak = Rc::downgrade(state);
     move || {
         if let Some(state) = weak.upgrade()
@@ -122,7 +141,11 @@ fn bind(state: &Rc<State>, action: impl Fn(&Rc<State>, &MainWindow) + 'static) -
 impl State {
     fn new(main: &MainWindow) -> Rc<Self> {
         let rows = Rc::new(VecModel::<LogRow>::default());
-        let filter = Rc::new(RefCell::new(Filter { query: String::new(), levels: [true; 5], source: None }));
+        let filter = Rc::new(RefCell::new(Filter {
+            query: String::new(),
+            levels: [true; 5],
+            source: None,
+        }));
         let rule = filter.clone();
         let accepts: Box<dyn Fn(&LogRow) -> bool> = Box::new(move |row| rule.borrow().accepts(row));
 
@@ -149,7 +172,11 @@ impl State {
             .and_then(|index| index.checked_sub(1))
             .and_then(|index| self.names.borrow().get(index).cloned());
 
-        *self.filter.borrow_mut() = Filter { query: console.get_query().to_lowercase(), levels, source };
+        *self.filter.borrow_mut() = Filter {
+            query: console.get_query().to_lowercase(),
+            levels,
+            source,
+        };
         self.shown.reset();
     }
 
@@ -161,11 +188,22 @@ impl State {
 
     fn refresh_sources(&self, main: &MainWindow) {
         let names = self.names.borrow();
-        let all = MenuOption { text: main.global::<Strings>().get_console_all_sources(), ..Default::default() };
-        let options = std::iter::once(all).chain(names.iter().map(|name| MenuOption { text: name.as_str().into(), ..Default::default() }));
+        let all = MenuOption {
+            text: main.global::<Strings>().get_console_all_sources(),
+            ..Default::default()
+        };
+        let options = std::iter::once(all).chain(names.iter().map(|name| MenuOption {
+            text: name.as_str().into(),
+            ..Default::default()
+        }));
         self.sources.set_vec(options.collect::<Vec<_>>());
 
-        let selected = self.filter.borrow().source.as_ref().and_then(|source| names.iter().position(|name| name == source));
+        let selected = self
+            .filter
+            .borrow()
+            .source
+            .as_ref()
+            .and_then(|source| names.iter().position(|name| name == source));
         let index = selected.map_or(0, |index| index as i32 + 1);
         main.global::<Console>().set_source(index);
         if let Some(window) = self.window.borrow().as_ref() {
@@ -181,13 +219,23 @@ impl State {
         let text = self
             .shown
             .iter()
-            .map(|row| format!("[{} {:<5} {}] {}", row.time, LABELS[index(row.level)], row.source, row.full))
+            .map(|row| {
+                format!(
+                    "[{} {:<5} {}] {}",
+                    row.time,
+                    LABELS[index(row.level)],
+                    row.source,
+                    row.full
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n");
 
         let mut clipboard = self.clipboard.borrow_mut();
         if clipboard.is_none() {
-            *clipboard = arboard::Clipboard::new().inspect_err(|e| error!("Failed to open the clipboard: {e}")).ok();
+            *clipboard = arboard::Clipboard::new()
+                .inspect_err(|e| error!("Failed to open the clipboard: {e}"))
+                .ok();
         }
         if let Some(clipboard) = clipboard.as_mut()
             && let Err(e) = clipboard.set_text(text)
@@ -212,7 +260,8 @@ impl State {
         self.rows.extend(fresh);
         let overflow = self.rows.row_count().saturating_sub(LOG_BUFFER_CAPACITY);
         if overflow > 0 {
-            self.rows.set_vec(self.rows.iter().skip(overflow).collect::<Vec<_>>());
+            self.rows
+                .set_vec(self.rows.iter().skip(overflow).collect::<Vec<_>>());
         }
     }
 
@@ -272,7 +321,9 @@ impl State {
     }
 
     fn create(self: &Rc<Self>, main: &MainWindow) -> Option<ConsoleWindow> {
-        let window = ConsoleWindow::new().inspect_err(|e| error!("Failed to create the console window: {e}")).ok()?;
+        let window = ConsoleWindow::new()
+            .inspect_err(|e| error!("Failed to create the console window: {e}"))
+            .ok()?;
         window.global::<Preferences>().set_language(-1);
         let console = window.global::<Console>();
         console.set_rows(ModelRc::from(self.shown.clone()));
@@ -281,7 +332,9 @@ impl State {
         console.on_copy(bind(self, |state, _| state.copy()));
         console.on_filter_changed(bind(self, |state, _| state.apply_detached()));
         console.on_close(bind(self, |state, main| state.close(main)));
-        window.global::<Sounds>().on_play(sounds::player_for(main.as_weak()));
+        window
+            .global::<Sounds>()
+            .on_play(sounds::player_for(main.as_weak()));
 
         let close = bind(self, |state, main| state.close(main));
         window.window().on_close_requested(move || {
@@ -290,7 +343,10 @@ impl State {
         });
 
         let own = window.as_weak();
-        shortcuts::listen(window.window(), main.as_weak(), move |_| own.upgrade().is_some_and(|w| !w.global::<Menu>().get_open()));
+        shortcuts::listen(window.window(), main.as_weak(), move |_| {
+            own.upgrade()
+                .is_some_and(|w| !w.global::<Menu>().get_open())
+        });
 
         Some(window)
     }
@@ -332,7 +388,9 @@ pub fn register(main_window: &MainWindow) -> Timer {
 
     console.on_clear(bind(&state, |state, _| state.clear()));
     console.on_copy(bind(&state, |state, _| state.copy()));
-    console.on_filter_changed(bind(&state, |state, main| state.apply(&main.global::<Console>())));
+    console.on_filter_changed(bind(&state, |state, main| {
+        state.apply(&main.global::<Console>())
+    }));
     console.on_toggle(bind(&state, |state, main| state.toggle(main)));
     console.on_close(bind(&state, |state, main| state.close(main)));
     console.on_pop_out(bind(&state, |state, main| state.detach(main)));

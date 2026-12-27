@@ -1,10 +1,8 @@
 // Ported from CUE4Parse (Apache-2.0):
-// https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Objects/Engine/FStripDataFlags.cs
-// https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Objects/RenderCore/FPackedNormal.cs
-// https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Objects/RenderCore/FPackedRGBA16N.cs
+// https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Objects/Engine/
+// https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Objects/RenderCore/
 // https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Objects/Meshes/FColorVertexBuffer.cs
 // https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Assets/Exports/StaticMesh/FRawStaticIndexBuffer.cs
-// https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Objects/Engine/SkeletalMeshSampling.cs
 // https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Readers/FArchive.cs
 
 use anyhow::{Context, Result, ensure};
@@ -90,14 +88,15 @@ pub fn packed_rgba16n(r: &mut Reader) -> Result<[f32; 4]> {
 }
 
 pub fn half_to_f32(h: u16) -> f32 {
-    let sign = if h & 0x8000 != 0 { -1.0f32 } else { 1.0 };
-    let exp = i32::from((h >> 10) & 0x1f);
-    let mant = f32::from(h & 0x3ff);
+    const TWO_POW_MINUS_24: f32 = f32::from_bits(0x3380_0000);
+    let sign = u32::from(h & 0x8000) << 16;
+    let exp = u32::from((h >> 10) & 0x1f);
+    let mant = u32::from(h & 0x3ff);
     match exp {
-        0 => sign * mant * 2f32.powi(-24),
-        31 if mant == 0.0 => sign * f32::INFINITY,
+        0 => f32::from_bits((mant as f32 * TWO_POW_MINUS_24).to_bits() | sign),
+        31 if mant == 0 => f32::from_bits(f32::INFINITY.to_bits() | sign),
         31 => f32::NAN,
-        _ => sign * (1.0 + mant / 1024.0) * 2f32.powi(exp - 15),
+        _ => f32::from_bits(sign | ((exp + 112) << 23) | (mant << 13)),
     }
 }
 
@@ -147,6 +146,14 @@ pub fn index_buffer(r: &mut Reader) -> Result<Vec<u32>> {
             .map(|c| u32::from(u16::from_le_bytes(*c)))
             .collect()
     })
+}
+
+pub fn skip_index_buffer(r: &mut Reader) -> Result<()> {
+    let _is_32bit = r.bool32()?;
+    let (_, len) = bulk_array_header(r, Some(1))?;
+    r.skip(len)?;
+    let _should_expand_to_32bit = r.bool32()?;
+    Ok(())
 }
 
 pub fn skip_weighted_random_sampler(r: &mut Reader) -> Result<()> {

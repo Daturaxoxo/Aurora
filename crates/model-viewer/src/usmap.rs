@@ -74,7 +74,13 @@ struct NameIndex {
 }
 
 impl NameIndex {
-    fn insert(&mut self, name: &str, offset: u32, replace: bool, names_equal: impl Fn(u32) -> bool) {
+    fn insert(
+        &mut self,
+        name: &str,
+        offset: u32,
+        replace: bool,
+        names_equal: impl Fn(u32) -> bool,
+    ) {
         let hash = name_hash(name);
         match self.by_hash.get(&hash) {
             None => {
@@ -182,11 +188,20 @@ impl Usmap {
         let mut enums = NameIndex::default();
         for _ in 0..enum_count {
             let offset = r.pos() as u32;
-            let enum_name = map.name_in(&data, &mut r)?.context("usmap enum without name")?;
+            let enum_name = map
+                .name_in(&data, &mut r)?
+                .context("usmap enum without name")?;
             let n = map.enum_len(&mut r)?;
-            r.skip(n * (4 + if version >= VERSION_EXPLICIT_ENUM_VALUES { 8 } else { 0 }))?;
+            r.skip(
+                n * (4 + if version >= VERSION_EXPLICIT_ENUM_VALUES {
+                    8
+                } else {
+                    0
+                }),
+            )?;
             enums.insert(&enum_name, offset, false, |other| {
-                map.name_at_offset(&data, other).is_some_and(|o| o.eq_ignore_ascii_case(&enum_name))
+                map.name_at_offset(&data, other)
+                    .is_some_and(|o| o.eq_ignore_ascii_case(&enum_name))
             });
         }
 
@@ -198,7 +213,9 @@ impl Usmap {
         let mut structs = NameIndex::default();
         for _ in 0..struct_count {
             let offset = r.pos() as u32;
-            let struct_name = map.name_in(&data, &mut r)?.context("usmap struct without name")?;
+            let struct_name = map
+                .name_in(&data, &mut r)?
+                .context("usmap struct without name")?;
             r.skip(4 + 2)?;
             let serializable = r.u16()? as usize;
             for _ in 0..serializable {
@@ -206,7 +223,8 @@ impl Usmap {
                 skip_type(&mut r, 0)?;
             }
             structs.insert(&struct_name, offset, true, |other| {
-                map.name_at_offset(&data, other).is_some_and(|o| o.eq_ignore_ascii_case(&struct_name))
+                map.name_at_offset(&data, other)
+                    .is_some_and(|o| o.eq_ignore_ascii_case(&struct_name))
             });
         }
         enums.by_hash.shrink_to_fit();
@@ -289,7 +307,9 @@ impl Usmap {
                 r.skip(4)?;
                 if i >= first && i < first + array_dim {
                     let mut nr = Reader::at(&self.payload, name_pos)?;
-                    let name = self.name_in(&self.payload, &mut nr)?.context("usmap property without name")?;
+                    let name = self
+                        .name_in(&self.payload, &mut nr)?
+                        .context("usmap property without name")?;
                     found = Some(MappedProperty {
                         name: name.into_owned(),
                         array_index: (i - first) as u32,

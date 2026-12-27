@@ -27,9 +27,10 @@ pub struct ObjectRef {
 
 impl Package {
     pub fn parse(raw: RawPackage) -> Result<Self> {
-        let header = backend::retoc::parse_legacy_header(&raw.uasset)
+        let header = backend::retoc::parse_legacy_header(&raw.uasset, raw.game.engine_version())
             .with_context(|| format!("{}: invalid package header", raw.path))?;
         let versions = Versions::from_package(
+            raw.game,
             header.file_version_ue5,
             header.is_unversioned,
             &header.custom_versions,
@@ -146,31 +147,49 @@ impl Package {
     }
 
     pub fn export_class(&self, export_index: usize) -> String {
+        self.class_name(export_index).to_string()
+    }
+
+    fn class_name(&self, export_index: usize) -> &str {
         self.header
             .exports
             .get(export_index)
-            .and_then(|e| self.resolve(e.class_index))
-            .map(|o| o.name)
-            .unwrap_or_else(|| "Class".to_string())
+            .and_then(|e| self.object_name(e.class_index))
+            .unwrap_or("Class")
     }
 
-    pub fn find_export(&self, classes: &[&str]) -> Result<usize> {
+    fn object_name(&self, index: i32) -> Option<&str> {
+        if index < 0 {
+            let imp = self.header.imports.get((-(index as i64) - 1) as usize)?;
+            Some(&imp.object_name)
+        } else {
+            let exp = self.header.exports.get((index as usize).checked_sub(1)?)?;
+            Some(&exp.object_name)
+        }
+    }
+
+    pub(crate) fn export_of_class(&self, classes: &[&str]) -> Option<usize> {
         let main_name = self.path.rsplit('/').next().unwrap_or_default();
         let candidates: Vec<usize> = (0..self.header.exports.len())
             .filter(|&i| {
                 classes
                     .iter()
-                    .any(|c| self.export_class(i).eq_ignore_ascii_case(c))
+                    .any(|c| self.class_name(i).eq_ignore_ascii_case(c))
             })
             .collect();
-        if let Some(&i) = candidates.iter().find(|&&i| {
-            self.header.exports[i]
-                .object_name
-                .eq_ignore_ascii_case(main_name)
-        }) {
-            return Ok(i);
-        }
-        if let Some(&i) = candidates.first() {
+        candidates
+            .iter()
+            .find(|&&i| {
+                self.header.exports[i]
+                    .object_name
+                    .eq_ignore_ascii_case(main_name)
+            })
+            .or(candidates.first())
+            .copied()
+    }
+
+    pub fn find_export(&self, classes: &[&str]) -> Result<usize> {
+        if let Some(i) = self.export_of_class(classes) {
             return Ok(i);
         }
         let found: Vec<String> = (0..self.header.exports.len())

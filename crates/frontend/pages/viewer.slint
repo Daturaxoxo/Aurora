@@ -6,12 +6,102 @@ export global ModelViewer {
     callback open();
 }
 
+export struct OutfitPart {
+    index: int,
+    count: int,
+}
+
+component SwitchButton inherits Rectangle {
+    in property <angle> turn;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    opacity: root.enabled ? 1 : 0.4;
+    background: touch.pressed ? #ffffff24 : touch.has-hover ? #ffffff14 : transparent;
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    Image {
+        width: 14px;
+        height: 14px;
+        source: Icons.shared-chevron;
+        colorize: #d0d0d8;
+        transform-rotation: root.turn;
+    }
+}
+
+component Switcher inherits Rectangle {
+    in property <string> name;
+    in property <int> count;
+    in property <int> index;
+    in property <bool> enabled: true;
+    callback select(int);
+
+    height: 36px;
+    border-radius: 10px;
+    background: #24242ce6;
+
+    TouchArea { }
+
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 8px;
+
+        SwitchButton {
+            turn: 90deg;
+            enabled: root.enabled;
+            clicked => { root.select(root.index > 0 ? root.index - 1 : root.count - 1); }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.name;
+            color: #d0d0d8;
+            font-size: 12px;
+            font-weight: 600;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: "\{root.index + 1} / \{root.count}";
+            color: #9090a0;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+
+        SwitchButton {
+            turn: -90deg;
+            enabled: root.enabled;
+            clicked => { root.select(root.index + 1 < root.count ? root.index + 1 : 0); }
+        }
+    }
+}
+
 export component ModelViewerWindow inherits Window {
     in property <image> frame;
     in property <string> status;
+    in property <[string]> paks;
+    in property <int> pak-index;
+    in property <[string]> outfits;
+    in property <int> outfit-index;
+    in property <[OutfitPart]> parts;
+    in property <bool> busy;
     callback rotate(length, length);
     callback zoom(length);
     callback pan(float, float);
+    callback select-pak(int);
+    callback select-outfit(int);
+    callback select-part(int, int);
 
     title: Strings.viewer-window-title;
     icon: Icons.logo;
@@ -67,5 +157,41 @@ export component ModelViewerWindow inherits Window {
         horizontal-alignment: center;
         vertical-alignment: center;
         wrap: word-wrap;
+    }
+
+    if root.parts.length > 0: VerticalLayout {
+        x: 16px;
+        y: parent.height - self.height - (root.paks.length > 1 ? 60px : 16px);
+        width: 190px;
+        height: self.preferred-height;
+        spacing: 8px;
+
+        for part[i] in root.parts: Switcher {
+            name: "\{Strings.viewer-part} \{i + 1}";
+            count: part.count;
+            index: part.index;
+            enabled: !root.busy;
+            select(index) => { root.select-part(i, index); }
+        }
+    }
+
+    if root.parts.length == 0 && root.outfits.length > 1: Switcher {
+        y: parent.height - self.height - (root.paks.length > 1 ? 60px : 16px);
+        width: min(parent.width - 32px, 360px);
+        name: root.outfits[root.outfit-index];
+        count: root.outfits.length;
+        index: root.outfit-index;
+        enabled: !root.busy;
+        select(index) => { root.select-outfit(index); }
+    }
+
+    if root.paks.length > 1: Switcher {
+        y: parent.height - self.height - 16px;
+        width: min(parent.width - 32px, 360px);
+        name: root.paks[root.pak-index];
+        count: root.paks.length;
+        index: root.pak-index;
+        enabled: !root.busy;
+        select(index) => { root.select-pak(index); }
     }
 }

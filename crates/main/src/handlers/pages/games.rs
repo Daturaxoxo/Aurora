@@ -1,11 +1,15 @@
 use crate::handlers::config;
-use crate::{Confirm, ConfirmKind, Game, GameState, Games, LaunchState, MainWindow, Strings};
+use crate::{
+    Confirm, ConfirmKind, Game, GameState, Games, LaunchState, MainWindow, Navigation, Page,
+    Strings,
+};
 use engine::monitor::{self, GameStatus};
 use engine::{Engine, launcher};
 use log::*;
 use shared::config::{File, key};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) {
@@ -13,6 +17,7 @@ pub fn register(main_window: &MainWindow) {
     let model: Rc<VecModel<Game>> = Rc::new(games.get_supported().iter().collect());
     games.set_supported(ModelRc::from(model.clone()));
     sync(main_window, &model);
+    load_art(main_window.as_weak());
 
     let weak = main_window.as_weak();
     monitor::start(move |id, status| {
@@ -21,7 +26,7 @@ pub fn register(main_window: &MainWindow) {
 
     let weak = main_window.as_weak();
     games.on_switch(move |index| {
-        let Some(w) = weak.upgrade() else { return };
+        static REQUEST: AtomicUsize = AtomicUsize::new(0);
         let Some(game) = model.row_data(index as usize) else {
             return;
         };
@@ -32,21 +37,52 @@ pub fn register(main_window: &MainWindow) {
             );
             return;
         }
-        info!("UI: Trying to switch to game: {}", game.name);
-        config::save(&w);
-        engine::set_active(&game.id);
-        w.global::<Games>().set_active(index);
-        config::reload(&w);
-        super::settings::load_launch(&w);
-        super::lua::refresh(&w);
-        super::modules::refresh(&w);
-        super::addons::refresh(&w);
-        heads_up(&w, &game.id);
+        let request = REQUEST.fetch_add(1, Ordering::Relaxed) + 1;
+        let id = game.id.to_string();
+        if engine::active_id() == Some(id.as_str()) {
+            return;
+        }
+        let weak = weak.clone();
+        std::thread::spawn(move || {
+            let file = File::game(&id);
+            let first_run = !file.path().exists();
+            shared::config::preload(file);
+            let launch = File::launch(&id);
+            shared::config::preload(launch.clone());
+            let data = super::settings::read_launch(Some(launch));
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                if REQUEST.load(Ordering::Relaxed) != request {
+                    return;
+                }
+                config::save(&w, true);
+                engine::set_active(&id);
+                w.global::<Games>().set_active(index);
+                config::reload_game(&w);
+                super::settings::load_launch(&w, data);
+
+                match w.global::<Navigation>().get_current() {
+                    Page::LuaScripting => super::lua::refresh(&w),
+                    Page::ThirdPartyModules => super::modules::refresh(&w),
+                    Page::Addons => super::addons::refresh(&w),
+                    _ => {}
+                }
+                if first_run {
+                    heads_up(&w, &id);
+                }
+            });
+        });
     });
 
-    games.on_launch(|id| {
+    let weak = main_window.as_weak();
+    games.on_launch(move |id| {
         if let Some(engine) = engine::get(&id) {
-            launch(engine);
+            launch(weak.clone(), engine, false);
+        }
+    });
+    let weak = main_window.as_weak();
+    games.on_launch_anyway(move |id| {
+        if let Some(engine) = engine::get(&id) {
+            launch(weak.clone(), engine, true);
         }
     });
     games.on_stop(|id| {
@@ -54,9 +90,10 @@ pub fn register(main_window: &MainWindow) {
             stop(engine);
         }
     });
-    main_window.on_launch(|| {
+    let weak = main_window.as_weak();
+    main_window.on_launch(move || {
         if let Some(engine) = engine::active() {
-            launch(engine);
+            launch(weak.clone(), engine, false);
         }
     });
     main_window.on_stop(|| {
@@ -67,13 +104,61 @@ pub fn register(main_window: &MainWindow) {
 }
 
 // [PRIVATE]
-fn launch(engine: &'static dyn Engine) {
+fn load_art(window: slint::Weak<MainWindow>) {
     std::thread::spawn(move || {
-        if let Err(e) = launcher::launch(engine) {
+        let decode = |bytes: &[u8], set: fn(&MainWindow, slint::Image)| {
+            let image = match image::load_from_memory(bytes) {
+                Ok(image) => image.into_rgb8(),
+                Err(e) => {
+                    warn!("Could not decode game background: {e}");
+                    return;
+                }
+            };
+            let pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
+                image.as_raw(),
+                image.width(),
+                image.height(),
+            );
+            let _ = window.upgrade_in_event_loop(move |w| set(&w, slint::Image::from_rgb8(pixels)));
+        };
+        
+        decode(
+            include_bytes!("../../../../frontend/assets/backgrounds/nte/background.jpg"),
+            |w, art| w.global::<Games>().set_nte_art(art),
+        );
+        decode(
+            include_bytes!("../../../../frontend/assets/backgrounds/sp/background.jpg"),
+            |w, art| w.global::<Games>().set_sp_art(art),
+        );
+    });
+}
+
+fn launch(window: slint::Weak<MainWindow>, engine: &'static dyn Engine, allow_mismatch: bool) {
+    std::thread::spawn(move || {
+        match launcher::launch(engine, false, allow_mismatch) {
+            Ok(None) => {}
+            Ok(Some(file)) => {
+                let file = file.display().to_string();
+                let _ = window.upgrade_in_event_loop(move |w| ask_mismatch(&w, engine.id(), &file));
+            }
             // @daturas display a nice toast error here plz
-            error!("Failed to launch: {e:#}");
+            Err(e) => error!("Failed to launch: {e:#}"),
         }
     });
+}
+
+fn ask_mismatch(main_window: &MainWindow, id: &str, file: &str) {
+    let strings = main_window.global::<Strings>();
+    let confirm = main_window.global::<Confirm>();
+    main_window.global::<Games>().set_mismatched(id.into());
+    confirm.invoke_ask(
+        51,
+        ConfirmKind::Warning,
+        strings.get_confirm_mismatch(),
+        strings.get_confirm_mismatch_text(),
+        strings.get_confirm_mismatch_button(),
+    );
+    confirm.set_note(file.into());
 }
 
 fn stop(engine: &'static dyn Engine) {
@@ -108,7 +193,7 @@ fn apply_status(main_window: &MainWindow, id: &str, status: GameStatus) {
 fn heads_up(main_window: &MainWindow, id: &str) {
     let mut seen: Vec<String> =
         shared::config::get(&File::State, key::GAMES_SEEN).unwrap_or_default();
-    if seen.iter().any(|game| game == id) || File::game(id).path().exists() {
+    if seen.iter().any(|game| game == id) {
         return;
     }
     seen.push(id.to_string());
@@ -147,7 +232,7 @@ fn sync(main_window: &MainWindow, model: &Rc<VecModel<Game>>) {
         && Some(game.id.as_str()) != stored
     {
         engine::set_active(&game.id);
-        config::reload(main_window);
+        config::reload_game(main_window);
     }
     games.set_active(index.map_or(-1, |i| i as i32));
 }

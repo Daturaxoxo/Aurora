@@ -55,14 +55,15 @@ component StatusLine inherits HorizontalLayout {
 component HeroArt inherits Rectangle {
     in property <Game> game;
 
-    if root.game.art.width > 0: Image {
-        property <float> scale: max(root.width / (max(1, root.game.art.width) * 1px), root.height / (max(1, root.game.art.height) * 1px));
+    property <image> art: root.game.id == "nte" ? Games.nte-art : root.game.id == "sp" ? Games.sp-art : @image-url("");
+    if root.art.width > 0: Image {
+        property <float> scale: max(root.width / (max(1, root.art.width) * 1px), root.height / (max(1, root.art.height) * 1px));
 
-        width: ceil(root.game.art.width * 1px * self.scale / 1phx) * 1phx;
-        height: ceil(root.game.art.height * 1px * self.scale / 1phx) * 1phx;
+        width: ceil(root.art.width * 1px * self.scale / 1phx) * 1phx;
+        height: ceil(root.art.height * 1px * self.scale / 1phx) * 1phx;
         x: round((root.width - self.width) / 2 / 1phx) * 1phx;
         y: round((root.height - self.height) * clamp(root.game.art-y, 0, 1) / 1phx) * 1phx;
-        source: root.game.art;
+        source: root.art;
         image-fit: fill;
     }
 }

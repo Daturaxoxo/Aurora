@@ -43,13 +43,29 @@ pub fn start(listener: impl Fn(&'static str, GameStatus) + Send + 'static) {
     *slot = Some(Box::new(listener));
     drop(slot);
 
-    if let Err(e) = thread::Builder::new().name("game-monitor".into()).spawn(watch) {
+    if let Err(e) = thread::Builder::new()
+        .name("game-monitor".into())
+        .spawn(watch)
+    {
         error!("Failed to start the game monitor: {e}");
     }
 }
 
 pub fn status(engine: &dyn Engine) -> GameStatus {
-    tracked().get(engine.id()).map(|t| t.status).unwrap_or_default()
+    tracked()
+        .get(engine.id())
+        .map(|t| t.status)
+        .unwrap_or_default()
+}
+
+pub fn is_running(engine: &dyn Engine) -> Result<bool> {
+    let launcher = engine
+        .launcher()
+        .with_context(|| format!("{engine} does not support launching"))?;
+    let mut system = System::new().map_err(|e| anyhow!("failed to read processes: {e}"))?;
+    refresh(&mut system);
+    let names = launcher.game_processes(region(engine));
+    Ok(matching(&system, &names).next().is_some())
 }
 
 pub fn stop(engine: &dyn Engine) -> Result<()> {
@@ -69,6 +85,21 @@ pub fn stop(engine: &dyn Engine) -> Result<()> {
     let mut system = System::new().map_err(|e| anyhow!("failed to read processes: {e}"))?;
     refresh(&mut system);
     let names = launcher.game_processes(region(engine));
+    #[cfg(windows)]
+    {
+        let pids = matching(&system, &names)
+            .map(|p| p.pid().as_u32())
+            .collect();
+
+        if let Err(e) = crate::deployment::request(engine.id(), ipc::Action::Stop(pids), &[]) {
+            update(engine.id(), |t| {
+                (t.status == GameStatus::Stopping).then_some(GameStatus::Running)
+            });
+            return Err(e);
+        }
+    }
+
+    #[cfg(not(windows))]
     for process in matching(&system, &names) {
         let name = process.name().to_string_lossy();
         if process.kill() {
@@ -206,7 +237,11 @@ fn update(id: &'static str, change: impl FnOnce(&mut Tracked) -> Option<GameStat
         return false;
     };
     debug!("{id} is now {status:?}");
-    if let Some(listener) = LISTENER.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+    if let Some(listener) = LISTENER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+    {
         listener(id, status);
     }
     true

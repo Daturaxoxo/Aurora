@@ -7,7 +7,12 @@ const CHARACTERS: &str = "../frontend/assets/characters";
 
 fn build_id() -> String {
     let mut hasher = RandomState::new().build_hasher();
-    hasher.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
+    hasher.write_u128(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    );
     hasher.write_u32(std::process::id());
     let mut bits = hasher.finish();
     (0..10)
@@ -52,13 +57,27 @@ fn main() {
         .expect("failed to read METADATA.toml")
         .parse()
         .expect("failed to parse METADATA.toml");
-    let app = |key: &str| metadata.get("app").and_then(|app| app.get(key)).and_then(toml::Value::as_str).map(str::to_string);
+    let app = |key: &str| {
+        metadata
+            .get("app")
+            .and_then(|app| app.get(key))
+            .and_then(toml::Value::as_str)
+            .map(str::to_string)
+    };
     let version = app("version").expect("METADATA.toml needs [app] version");
     println!("cargo:rustc-env=AURORA_VERSION={version}");
-    let channel = std::env::var("AURORA_CHANNEL").ok().or_else(|| app("build")).unwrap_or_else(|| "nightly".into());
-    println!("cargo:rustc-env=AURORA_NIGHTLY={}", !channel.eq_ignore_ascii_case("stable"));
+    let channel = std::env::var("AURORA_CHANNEL")
+        .ok()
+        .or_else(|| app("build"))
+        .unwrap_or_else(|| "nightly".into());
+    println!(
+        "cargo:rustc-env=AURORA_NIGHTLY={}",
+        !channel.eq_ignore_ascii_case("stable")
+    );
 
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+        println!("cargo:rustc-link-arg-bins=/EXPORT:NvOptimusEnablement,DATA");
+        println!("cargo:rustc-link-arg-bins=/EXPORT:AmdPowerXpressRequestHighPerformance,DATA");
     }
 }

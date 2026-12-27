@@ -21,6 +21,12 @@ impl Aabb {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MeshDetail {
+    Full,
+    Preview,
+}
+
 #[derive(Debug, Clone)]
 pub struct MeshData {
     pub name: String,

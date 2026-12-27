@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use log::*;
 use serde::{Deserialize, Serialize};
 use shared::config::{self, File, key};
@@ -7,7 +7,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
+pub mod cfg;
+#[cfg(windows)]
+mod deployment;
 pub mod launcher;
+pub mod lua;
+pub mod mods;
+pub mod modules;
 pub mod monitor;
 pub mod nte;
 pub mod package;
@@ -123,7 +129,12 @@ pub enum StartMethod {
     Manual,
 }
 
-pub struct LaunchInfo {
+pub enum LaunchInfo {
+    Uri(&'static str),
+    Process(ProcessLaunch),
+}
+
+pub struct ProcessLaunch {
     pub executable_path: PathBuf,
     pub working_directory: PathBuf,
     pub environment: Vec<(String, String)>,
@@ -131,13 +142,66 @@ pub struct LaunchInfo {
     pub compat: CompatInfo,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModNaming {
+    /// Allowed extensions for mods
+    pub extensions: &'static [&'static str],
+
+    /// Extensions that need to change for a mod to be disabled
+    pub toggle_extensions: &'static [&'static str],
+
+    /// The suffix that is appended when a mod is disabled
+    pub disabled_suffix: &'static str,
+
+    /// Suffixes that are ignored when displaying a mod
+    pub ignored_suffixes: &'static [&'static str],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ProxyKind {
+    Recommended,
+    Crash,
+    Audio,
+    Network,
+    Display,
+    Fallback,
+    Legacy,
+}
+
+pub struct Loader {
+    pub id: &'static str,
+    pub proxies: &'static [(&'static str, ProxyKind)],
+}
+
 pub trait Engine: Send + Sync + 'static {
+    fn loaders(&self) -> &'static [Loader];
+
+    fn selected_loader(&self) -> (&'static Loader, &'static str) {
+        let file = File::game(self.id());
+        let provider = config::get::<String>(&file, key::LOADER_PROVIDER);
+        let proxy = config::get::<String>(&file, key::LOADER_PROXY);
+        let loaders = self.loaders();
+        let loader = loaders
+            .iter()
+            .find(|l| Some(l.id) == provider.as_deref())
+            .unwrap_or(&loaders[0]);
+        let proxy = loader
+            .proxies
+            .iter()
+            .copied()
+            .find(|p| Some(p.0) == proxy.as_deref())
+            .unwrap_or(loader.proxies[0]);
+        (loader, proxy.0)
+    }
+
     // Basic functionality that every Game should implement
     fn id(&self) -> &'static str;
     fn name(&self) -> &'static str;
     fn folder_names(&self) -> &[&'static str];
     fn install_dir(&self) -> Option<PathBuf>;
     fn package_install_dir(&self) -> Option<PathBuf>;
+    #[cfg(windows)]
+    fn verified_bin(&self, root: &Path) -> Option<PathBuf>;
     fn bin_dir(&self) -> PathBuf {
         #[cfg(not(debug_assertions))]
         return std::env::current_exe()
@@ -183,6 +247,9 @@ pub trait Engine: Send + Sync + 'static {
     fn gamebanana(&self) -> Option<&dyn GameBanana> {
         None
     }
+    fn lua(&self) -> Option<&dyn LuaScripting> {
+        None
+    }
 }
 
 impl std::fmt::Display for dyn Engine {
@@ -198,12 +265,7 @@ pub enum Injected {
 }
 
 pub trait Launcher: Engine {
-    fn launch(
-        &self,
-        distribution: Distribution,
-        region: Region,
-        start_method: StartMethod,
-    ) -> Result<LaunchInfo>;
+    fn launch(&self, install: &InstallInfo, start_method: StartMethod) -> Result<LaunchInfo>;
     fn game_processes(&self, region: Region) -> Vec<&'static str>;
     fn after_game_stopped(&self) -> Result<()>;
 
@@ -222,9 +284,60 @@ pub trait Launcher: Engine {
     }
 
     fn cleanup(&self) -> Result<()> {
-        let mut remaining = Vec::new();
-        let mut failures = Vec::new();
-        for entry in self.get_injected() {
+        cleanup_injected(self.id(), self.get_injected(), || Ok(())).map(|_| ())
+    }
+}
+
+fn cleanup_injected(
+    id: &str,
+    entries: Vec<Injected>,
+    before_remove: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
+    let mut before_remove = Some(before_remove);
+    let mut remaining = Vec::new();
+    let mut failures = Vec::new();
+    for entry in entries {
+        let path = match &entry {
+            Injected::File(path) | Injected::Folder(path) => path,
+        };
+        match path.try_exists() {
+            Ok(false) => continue,
+            Ok(true) => {}
+            Err(e) => {
+                failures.push(format!("{}: {e}", path.display()));
+                remaining.push(entry);
+                continue;
+            }
+        }
+        if let Injected::File(file) = &entry {
+            match package::is_foreign_proxy(id, file) {
+                Ok(false) => {}
+                Ok(true) => {
+                    warn!("Not touching {}, it's not Aurora's.", file.display());
+                    continue;
+                }
+                Err(e) => {
+                    failures.push(format!("{}: {e}", file.display()));
+                    remaining.push(entry);
+                    continue;
+                }
+            }
+        }
+        if let Some(prepare) = before_remove.take() {
+            prepare()?;
+        }
+        #[cfg(windows)]
+        {
+            match deployment::remove(id, &entry) {
+                Ok(()) => info!("Cleaned injected {entry:?}"),
+                Err(e) => {
+                    failures.push(format!("{entry:?}: {e:#}"));
+                    remaining.push(entry);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
             let (kind, path, removed) = match &entry {
                 Injected::File(file) => ("file", file, std::fs::remove_file(file)),
                 Injected::Folder(folder) => ("folder", folder, std::fs::remove_dir_all(folder)),
@@ -240,19 +353,87 @@ pub trait Launcher: Engine {
                 }
             }
         }
-        launcher::set_injected(self.id(), remaining);
-        if failures.is_empty() {
-            return Ok(());
+    }
+    launcher::set_injected(id, remaining);
+    if failures.is_empty() {
+        return Ok(before_remove.is_none());
+    }
+    Err(anyhow::anyhow!(
+        "failed to remove {} injected path(s):\n{}",
+        failures.len(),
+        failures.join("\n")
+    ))
+}
+
+#[derive(Default)]
+pub struct RepairReport {
+    pub done: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+pub struct RepairOptions {
+    /// Option to validate and repair Aurora's own files
+    pub validate_files: bool,
+    /// Option to clean Aurora's cache
+    pub clean_cache: bool,
+    /// Option to perform a cleanup, for cases where there are injected files
+    /// left behind
+    pub remove_files: bool,
+}
+
+impl dyn Launcher {
+    pub fn repair(
+        &self,
+        RepairOptions {
+            validate_files,
+            clean_cache,
+            remove_files,
+        }: RepairOptions,
+        before_remove: impl FnOnce() -> Result<()>,
+    ) -> Result<RepairReport> {
+        let mut report = RepairReport::default();
+
+        if remove_files {
+            let mut entries = self.get_injected();
+            for entry in launcher::untracked_injections(self)? {
+                if !entries.contains(&entry) {
+                    entries.push(entry);
+                }
+            }
+            if cleanup_injected(self.id(), entries, before_remove)
+                .context("Cleanup failed while repairing")?
+            {
+                report
+                    .done
+                    .push("Cleaned up Aurora's injected files".to_owned());
+            } else {
+                report
+                    .done
+                    .push("No leftover injected files found".to_owned());
+            }
         }
-        Err(anyhow::anyhow!(
-            "failed to remove {} injected path(s):\n{}",
-            failures.len(),
-            failures.join("\n")
-        ))
+
+        if clean_cache {
+            //TODO(IMPORTANT): make this when a cache exists
+        }
+
+        if validate_files {
+            package::validate_files(self).context("Failed to validate Aurora's package")?;
+            report
+                .done
+                .push("Validated Aurora's package files".to_owned());
+        }
+
+        Ok(report)
     }
 }
+
 pub trait ModManager {
-    fn mods_dir(&self) -> PathBuf; /* install, toggle, list… */
+    fn mod_dirs(&self) -> Option<Vec<PathBuf>>;
+    fn layout_backup(&self) -> Option<PathBuf>;
+    fn naming(&self) -> ModNaming;
+
+    /* install, toggle, list… */
 }
 pub trait ModelViewer {
     fn content_path(&self) -> Option<PathBuf>;
@@ -262,4 +443,10 @@ pub trait Addons {
 }
 pub trait GameBanana {
     fn game_id(&self) -> u32;
+}
+pub trait LuaScripting {
+    fn runtime_url(&self) -> &'static str;
+    /// File that exists in the runtime once it's installed
+    fn marker(&self) -> &'static str;
+    fn deploy_dir(&self) -> Option<PathBuf>;
 }

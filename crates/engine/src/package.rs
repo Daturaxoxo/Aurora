@@ -3,14 +3,17 @@ use crate::Engine;
 use anyhow::{Context, Result, anyhow};
 use log::*;
 use md5::{Digest, Md5};
-use shared::config::{self, key};
+use shared::config;
 use shared::downloads;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 const INSTALL_FOLDER: &str = "Everlight";
 const WRAPPERS_FOLDER: &str = "Wrappers";
+const CONFIG_PATH: &str = "Configuration/Everlight.cfg";
+static PACKAGE_PREPARATION: Mutex<()> = Mutex::new(());
 
 fn channel() -> &'static str {
     if env!("AURORA_NIGHTLY") == "true" {
@@ -28,18 +31,41 @@ fn package_url(engine: &dyn Engine) -> String {
     )
 }
 
-fn game_dir(engine: &dyn Engine) -> PathBuf {
-    config::root().join("games").join(engine.id())
+fn game_dir(id: &str) -> PathBuf {
+    config::root().join("games").join(id)
+}
+
+pub(crate) fn wrappers_dir(id: &str) -> PathBuf {
+    game_dir(id).join("package").join(WRAPPERS_FOLDER)
+}
+
+fn md5(path: &Path) -> io::Result<String> {
+    let mut hasher = Md5::new();
+    io::copy(&mut fs::File::open(path)?, &mut hasher)?;
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+pub(crate) fn is_foreign_proxy(id: &str, file: &Path) -> io::Result<bool> {
+    let Some(name) = file.file_name() else {
+        return Ok(false);
+    };
+    let wrapper = wrappers_dir(id).join(name);
+    if !file.exists() || !wrapper.exists() {
+        return Ok(false);
+    }
+
+    let hash = md5(file)?;
+    for source in [wrapper, crate::lua::runtime_dir(id).join(name)] {
+        if source.exists() && md5(&source)? == hash {
+            return Ok(false);
+        }
+    }
+
+    Ok(true)
 }
 
 pub fn check_update(engine: &dyn Engine) -> Result<bool> {
-    fn md5(path: &Path) -> io::Result<String> {
-        let mut hasher = Md5::new();
-        io::copy(&mut fs::File::open(path)?, &mut hasher)?;
-        Ok(format!("{:x}", hasher.finalize()))
-    }
-
-    let archive = game_dir(engine).join("Package.zip");
+    let archive = game_dir(engine.id()).join("Package.zip");
     if !archive.exists() {
         return Ok(true);
     }
@@ -53,11 +79,27 @@ pub fn check_update(engine: &dyn Engine) -> Result<bool> {
 }
 
 pub fn download(engine: &dyn Engine) -> Result<()> {
-    let archive = game_dir(engine).join("Package.zip");
-    let temp = game_dir(engine).join("package_temp");
-    let package = game_dir(engine).join("package");
+    prepare(engine, false)
+}
 
-    let outdated = match check_update(engine) {
+pub(crate) fn validate_files(engine: &dyn Engine) -> Result<()> {
+    prepare(engine, true)
+}
+
+fn prepare(engine: &dyn Engine, validate: bool) -> Result<()> {
+    let _guard = PACKAGE_PREPARATION
+        .lock()
+        .map_err(|_| anyhow!("package preparation lock poisoned"))?;
+    let archive = game_dir(engine.id()).join("Package.zip");
+    let temp = game_dir(engine.id()).join("package_temp");
+    let package = game_dir(engine.id()).join("package");
+
+    let update = if validate {
+        Ok(!archive.exists())
+    } else {
+        check_update(engine)
+    };
+    let outdated = match update {
         Ok(outdated) => outdated,
         Err(e) => {
             warn!("{e:#}, using the package we already have");
@@ -77,7 +119,7 @@ pub fn download(engine: &dyn Engine) -> Result<()> {
         }
     }
 
-    if !fresh && package.exists() {
+    if !validate && !fresh && package.exists() {
         return Ok(());
     }
     if !archive.exists() {
@@ -95,8 +137,19 @@ pub fn download(engine: &dyn Engine) -> Result<()> {
     let source = single_folder(&temp)
         .with_context(|| format!("failed to read {}", temp.display()))?
         .unwrap_or_else(|| temp.clone());
+    if validate {
+        let checked = crate::cfg::EverlightConfig::load(&source.join(CONFIG_PATH))
+            .and_then(|_| find_wrapper(engine, &source));
+        if let Err(e) = checked {
+            let _ = fs::remove_dir_all(&temp);
+            return Err(e);
+        }
+    }
 
-    if package.exists() {
+    if validate {
+        restore_missing(&source, &package)
+            .with_context(|| format!("failed to restore missing files in {}", package.display()))?;
+    } else if package.exists() {
         mirror_dir(&source, &package)
             .with_context(|| format!("failed to update {}", package.display()))?;
         info!("Updated the stored package for {engine}");
@@ -112,14 +165,27 @@ pub fn download(engine: &dyn Engine) -> Result<()> {
     Ok(())
 }
 
-pub fn install(engine: &dyn Engine) -> Result<PathBuf> {
+pub fn install(engine: &dyn Engine, modules_allowed: bool) -> Result<PathBuf> {
     let target = engine
         .package_install_dir()
         .with_context(|| format!("{engine} has no package directory"))?
         .join(INSTALL_FOLDER);
-    let package = game_dir(engine).join("package");
-    mirror_package(&package, &target)
-        .with_context(|| format!("failed to copy the package to {}", target.display()))?;
+    let package = game_dir(engine.id()).join("package");
+    let config_path = Path::new(CONFIG_PATH);
+    let mut everlight = crate::cfg::EverlightConfig::load(&package.join(&config_path))?;
+    everlight.security.third_party_modules = modules_allowed;
+    #[cfg(windows)]
+    {
+        let contents = toml::to_string(&everlight)?;
+        crate::launcher::add_injected(engine.id(), crate::Injected::Folder(target.clone()));
+        crate::deployment::package(engine.id(), &package, &target, config_path, &contents)?;
+    }
+    #[cfg(not(windows))]
+    {
+        mirror_package(&package, &target)
+            .with_context(|| format!("failed to copy the package to {}", target.display()))?;
+        everlight.save(&target.join(config_path))?;
+    }
     info!("Installed the package for {engine} to {}", target.display());
     Ok(target)
 }
@@ -132,6 +198,7 @@ fn single_folder(dir: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
+#[cfg(not(windows))]
 fn mirror_package(src: &Path, dst: &Path) -> io::Result<()> {
     prune_dir(src, dst)?;
     let wrappers = dst.join(WRAPPERS_FOLDER);
@@ -154,7 +221,7 @@ fn mirror_package(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn sync_dir(src: &Path, dst: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(src: &Path, dst: &Path) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
@@ -164,6 +231,20 @@ fn sync_dir(src: &Path, dst: &Path) -> io::Result<()> {
             sync_dir(&from, &to)?;
         } else {
             fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
+}
+
+fn restore_missing(src: &Path, dst: &Path) -> io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let target = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            restore_missing(&entry.path(), &target)?;
+        } else if !target.try_exists()? {
+            fs::copy(entry.path(), target)?;
         }
     }
     Ok(())
@@ -208,12 +289,13 @@ fn remove(path: &Path, is_dir: bool) -> io::Result<()> {
 }
 
 pub fn get_wrapper(engine: &dyn Engine) -> Result<PathBuf> {
-    let proxy = format!(
-        "{}.dll",
-        config::setting::<String>(engine.id(), key::LOADER_PROXY)
-            .unwrap_or_else(|| "version".into())
-    );
-    let wrappers = game_dir(engine).join("package").join(WRAPPERS_FOLDER);
+    find_wrapper(engine, &game_dir(engine.id()).join("package"))
+}
+
+fn find_wrapper(engine: &dyn Engine, package: &Path) -> Result<PathBuf> {
+    let (_, proxy) = engine.selected_loader();
+    let proxy = format!("{proxy}.dll");
+    let wrappers = package.join(WRAPPERS_FOLDER);
 
     let wrapper = fs::read_dir(&wrappers)
         .with_context(|| format!("failed to read {}", wrappers.display()))?
