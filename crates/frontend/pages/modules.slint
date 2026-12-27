@@ -611,6 +611,7 @@ export component ModulesPage inherits Rectangle {
             { text: Strings.modules-export, icon: Icons.shared-export },
             { text: Strings.modules-delete, icon: Icons.shared-delete, danger: true },
         ];
+        Menu.multiple = false;
         Menu.selected = -1;
         Menu.highlight = -1;
         Menu.x = round(x / 1phx) * 1phx;

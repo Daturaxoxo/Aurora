@@ -96,9 +96,28 @@ fn handle(main_window: &MainWindow, event: &KeyEvent, modifiers: ModifiersState,
 
 pub fn listen(window: &slint::Window, main: slint::Weak<MainWindow>, escape_closes: impl Fn(&MainWindow) -> bool + 'static) {
     let modifiers = Rc::new(Cell::new(ModifiersState::empty()));
-    window.on_winit_window_event(move |_, event| match event {
+    window.on_winit_window_event(move |window, event| match event {
         WindowEvent::ModifiersChanged(state) => {
             modifiers.set(state.state());
+            EventResult::Propagate
+        }
+        WindowEvent::ScaleFactorChanged { .. } => {
+            let main = main.clone();
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                if let Some(w) = main.upgrade() {
+                    crate::handlers::pages::mods::rescale(&w);
+                }
+            });
+            EventResult::Propagate
+        }
+        WindowEvent::HoveredFile(_) | WindowEvent::HoveredFileCancelled | WindowEvent::DroppedFile(_) => {
+            if let Some(w) = main.upgrade().filter(|w| std::ptr::eq(w.window(), window)) {
+                match event {
+                    WindowEvent::HoveredFile(path) => crate::handlers::pages::mods::hover(&w, Some(path)),
+                    WindowEvent::DroppedFile(path) => crate::handlers::pages::mods::dropped(&w, path),
+                    _ => crate::handlers::pages::mods::hover(&w, None),
+                }
+            }
             EventResult::Propagate
         }
         WindowEvent::KeyboardInput { event, .. } => main

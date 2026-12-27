@@ -3,6 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const METADATA: &str = "../METADATA.toml";
+const CHARACTERS: &str = "../frontend/assets/characters";
 
 fn build_id() -> String {
     let mut hasher = RandomState::new().build_hasher();
@@ -18,7 +19,28 @@ fn build_id() -> String {
         .collect()
 }
 
+fn characters() {
+    println!("cargo:rerun-if-changed={CHARACTERS}");
+    let mut games: Vec<_> = std::fs::read_dir(CHARACTERS).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+    games.sort();
+    let mut out = String::from("static CHARACTERS: &[(&str, &str, &[u8])] = &[\n");
+    for game in games {
+        let id = game.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_string();
+        let mut files: Vec<_> = std::fs::read_dir(&game).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|ext| ext == "png")).collect();
+        files.sort();
+        for file in files {
+            let slug = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_string();
+            let path = file.canonicalize().expect("failed to resolve a character icon");
+            out.push_str(&format!("    ({id:?}, {slug:?}, include_bytes!({path:?})),\n"));
+        }
+    }
+    out.push_str("];\n");
+    let target = std::path::Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR not set")).join("characters.rs");
+    std::fs::write(target, out).expect("failed to write characters.rs");
+}
+
 fn main() {
+    characters();
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=Cargo.toml");

@@ -38,7 +38,7 @@ pub fn register(main_window: &MainWindow) {
         let path = Path::new(path.as_str());
         match kind {
             PathKind::Folder => path.is_dir(),
-            PathKind::File => path.is_file(),
+            PathKind::File | PathKind::Image | PathKind::Archive | PathKind::ModProfile => path.is_file(),
         }
     });
 
@@ -56,6 +56,9 @@ fn pick(start: &str, kind: PathKind) -> Option<std::path::PathBuf> {
     match kind {
         PathKind::Folder => dialog.pick_folder(),
         PathKind::File => dialog.pick_file(),
+        PathKind::Image => dialog.add_filter("Images", &["png", "jpg", "jpeg", "webp"]).pick_file(),
+        PathKind::Archive => dialog.add_filter("Archives", &["zip", "7z", "rar"]).pick_file(),
+        PathKind::ModProfile => dialog.add_filter("Mod profiles", &["auprofile", "zip"]).pick_file(),
     }
 }
 

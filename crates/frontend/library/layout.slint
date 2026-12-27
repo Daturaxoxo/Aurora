@@ -90,6 +90,7 @@ export component Fact inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
     in property <color> tint: Theme.primary-text;
+    in property <int> weight: 400;
 
     horizontal-stretch: 1;
     min-width: 0px;
@@ -106,6 +107,7 @@ export component Fact inherits VerticalLayout {
         text: root.value;
         color: root.tint;
         font-size: 13px;
+        font-weight: root.weight;
         overflow: elide;
     }
 }
@@ -631,9 +633,7 @@ export component SettingRow inherits Rectangle {
         }
     }
 
-    if !root.enabled: TouchArea {
-        mouse-cursor: default;
-    }
+    if !root.enabled: TouchArea {}
 }
 
 export component ExpandRow inherits Rectangle {
@@ -888,9 +888,14 @@ export component DropdownRow inherits SettingRow {
     in property <[MenuOption]> options;
     in-out property <int> value;
     in property <int> default-value;
+    in property <bool> multiple;
+    in-out property <[bool]> checked;
+    in property <image> icon;
+    in property <bool> tint-icon: true;
     callback picked(int);
+    callback toggled(int, bool);
 
-    modified: root.value != root.default-value;
+    modified: !root.multiple && root.value != root.default-value;
     reset => {
         root.value = root.default-value;
         root.picked(root.value);
@@ -899,7 +904,12 @@ export component DropdownRow inherits SettingRow {
     Dropdown {
         options: root.options;
         selected <=> root.value;
+        multiple: root.multiple;
+        checked <=> root.checked;
+        icon: root.icon;
+        tint-icon: root.tint-icon;
         selected-changed(index) => { root.picked(index); }
+        checked-changed(index, on) => { root.toggled(index, on); }
     }
 }
 

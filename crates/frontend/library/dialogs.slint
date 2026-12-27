@@ -597,6 +597,165 @@ export component LaunchEditor inherits VerticalLayout {
         }
 }
 
+export component DialogShell inherits Rectangle {
+    in property <bool> open;
+    in property <length> panel-width: 440px;
+    in property <length> panel-height;
+    in property <string> title;
+    in property <string> hint;
+    in property <bool> closable;
+    in property <bool> sticky;
+    callback opened();
+    callback dismissed();
+    callback closed();
+
+    property <length> rise: root.open ? 0px : 8px;
+    animate rise { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+    public function take-focus() { keys.focus(); }
+
+    changed open => {
+        if root.open { root.opened(); }
+    }
+
+    visible: scrim.opacity > 0;
+
+    scrim := Rectangle {
+        background: Theme.shadow.with-alpha(0.55);
+        opacity: root.open ? 1 : 0;
+        animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+        TouchArea {
+            enabled: root.open;
+            clicked => { if !root.sticky { root.dismissed(); } }
+        }
+    }
+
+    keys := FocusScope {
+        enabled: root.open;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismissed();
+                return accept;
+            }
+            reject
+        }
+
+        FrostedPanel {
+            x: round((root.width - self.width) / 2 / 1phx) * 1phx;
+            y: round((root.height - self.height) / 2 / 1phx) * 1phx + round(root.rise / 1phx) * 1phx;
+            width: root.panel-width;
+            height: root.panel-height > 0 ? round(min(root.panel-height, root.height - 64px) / 1phx) * 1phx : ceil(body.preferred-height / 1phx) * 1phx;
+            border-radius: 12px;
+            opacity: root.open ? 1 : 0;
+            animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+            TouchArea { }
+
+            body := VerticalLayout {
+                padding: 20px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 3px;
+
+                        Text {
+                            text: root.title;
+                            color: Theme.primary-text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        if root.hint != "": Text {
+                            text: root.hint;
+                            color: Theme.secondary-text;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                    }
+                    if root.closable: VerticalLayout {
+                        alignment: start;
+                        ActionButton {
+                            quiet: true;
+                            icon: Icons.close;
+                            clicked => { root.closed(); }
+                        }
+                    }
+                }
+
+                @children
+            }
+        }
+    }
+}
+
+export global Prompt {
+    in-out property <bool> open;
+    in-out property <string> title;
+    in-out property <string> hint;
+    in-out property <string> placeholder;
+    in-out property <string> value;
+    in-out property <string> confirm-text;
+    in-out property <int> owner;
+    in-out property <int> answers;
+    in-out property <int> answer-owner;
+
+    public function ask(owner: int, title: string, hint: string, placeholder: string, value: string, confirm-text: string) {
+        Prompt.owner = owner;
+        Prompt.title = title;
+        Prompt.hint = hint;
+        Prompt.placeholder = placeholder;
+        Prompt.value = value;
+        Prompt.confirm-text = confirm-text;
+        Prompt.open = true;
+    }
+
+    public function submit(text: string) {
+        Prompt.value = text;
+        Prompt.answer-owner = Prompt.owner;
+        Prompt.open = false;
+        Prompt.answers += 1;
+    }
+}
+
+export component PromptDialog inherits DialogShell {
+    open: Prompt.open;
+    title: Prompt.title;
+    hint: Prompt.hint;
+    dismissed => { Prompt.open = false; }
+    opened => {
+        field.text = Prompt.value;
+        field.start-editing();
+    }
+
+    field := TextField {
+        placeholder: Prompt.placeholder;
+        max-length: 64;
+        accepted(text) => { if self.focused && Prompt.open && text != "" { Prompt.submit(text); } }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+
+        ActionButton {
+            text: Strings.confirm-cancel;
+            clicked => { Prompt.open = false; }
+        }
+        ActionButton {
+            primary: true;
+            enabled: field.text != "";
+            text: Prompt.confirm-text;
+            clicked => { Prompt.submit(field.text); }
+        }
+    }
+}
+
 export component LaunchDialog inherits Rectangle {
     in property <string> game;
 

@@ -2,6 +2,7 @@ import { Theme } from "../global/theme.slint";
 import { Preferences, Backdrop, Motion } from "../global/global.slint";
 
 export component FrostedPanel inherits Rectangle {
+    in property <bool> plain;
     property <bool> frosted: Preferences.frosted-glass && Theme.image-frosted.width > 0;
     property <float> top: root.absolute-position.y / max(Backdrop.height, 1px);
     property <float> bottom: (root.absolute-position.y + root.height) / max(Backdrop.height, 1px);
@@ -9,11 +10,12 @@ export component FrostedPanel inherits Rectangle {
     clip: true;
 
     Rectangle {
+        visible: !root.plain;
         background: Preferences.background-whole-window ? transparent : Theme.backdrop;
     }
 
     Image {
-        visible: Preferences.background-whole-window;
+        visible: Preferences.background-whole-window && !root.plain;
         x: -root.absolute-position.x;
         y: -root.absolute-position.y;
         width: Backdrop.width;
@@ -23,7 +25,7 @@ export component FrostedPanel inherits Rectangle {
     }
 
     Rectangle {
-        visible: Preferences.background-whole-window;
+        visible: Preferences.background-whole-window && !root.plain;
         x: -root.absolute-position.x;
         y: -root.absolute-position.y;
         width: Backdrop.width;
@@ -32,6 +34,7 @@ export component FrostedPanel inherits Rectangle {
     }
 
     Rectangle {
+        visible: !root.plain;
         background: @linear-gradient(180deg,
             Theme.background-top.mix(Theme.background-bottom, 1 - root.top) 0%,
             Theme.background-top.mix(Theme.background-bottom, 1 - root.bottom) 100%);
@@ -69,6 +72,7 @@ export component Reveal inherits Rectangle {
         width: root.width;
         height: root.height;
         opacity: root.shown ? 1 : 0;
+        visible: self.opacity > 0;
         animate opacity {
             duration: root.shown ? Motion.toggle : Motion.hover;
             easing: ease-out-quart;

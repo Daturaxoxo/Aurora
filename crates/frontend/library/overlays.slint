@@ -32,6 +32,8 @@ export struct MenuOption {
     details: string,
     icon: image,
     danger: bool,
+    picture: bool,
+    divided: bool,
 }
 
 export global Hint {
@@ -43,6 +45,42 @@ export global Hint {
     in-out property <bool> warm;
     in-out property <int> owner;
     in-out property <int> next-owner: 1;
+}
+
+export component TipArea inherits TouchArea {
+    in property <string> tooltip;
+
+    property <int> tip-id;
+    property <bool> tipping: root.tooltip != "" && root.has-hover && !root.pressed;
+
+    init => {
+        root.tip-id = Hint.next-owner;
+        Hint.next-owner += 1;
+    }
+
+    function show-tip() {
+        Hint.text = root.tooltip;
+        Hint.x = round((root.absolute-position.x + root.width / 2) / 1phx) * 1phx;
+        Hint.y = round((root.absolute-position.y + root.height + 6px) / 1phx) * 1phx;
+        Hint.top = round(root.absolute-position.y / 1phx) * 1phx;
+        Hint.owner = root.tip-id;
+        Hint.shown = true;
+        Hint.warm = true;
+    }
+
+    changed tipping => {
+        if root.tipping && Hint.warm {
+            root.show-tip();
+        } else if !root.tipping && Hint.owner == root.tip-id {
+            Hint.shown = false;
+        }
+    }
+
+    Timer {
+        interval: Motion.tooltip-delay;
+        running: root.tipping && !(Hint.shown && Hint.owner == root.tip-id);
+        triggered => { root.show-tip(); }
+    }
 }
 
 export component HintLayer inherits Rectangle {
@@ -76,6 +114,33 @@ export global Menu {
     in-out property <int> picks;
     in-out property <int> picked-owner;
     in-out property <int> picked-index;
+    in-out property <bool> multiple;
+    in-out property <[bool]> checks;
+    in-out property <int> toggles;
+
+    public function show(owner: int, options: [MenuOption], selected: int, x: length, y: length, width: length, anchor: length) {
+        Menu.options = options;
+        Menu.multiple = false;
+        Menu.selected = selected;
+        Menu.highlight = selected;
+        Menu.x = x;
+        Menu.y = y;
+        Menu.width = width;
+        Menu.anchor = anchor;
+        Menu.owner = owner;
+        Menu.open = true;
+    }
+
+    public function toggle(index: int) {
+        Menu.checks[index] = !Menu.checks[index];
+        Menu.picked-owner = Menu.owner;
+        Menu.picked-index = index;
+        Menu.toggles += 1;
+    }
+
+    public function choose(index: int) {
+        if Menu.multiple { Menu.toggle(index); } else { Menu.pick(index); }
+    }
 
     public function pick(index: int) {
         Menu.picked-owner = Menu.owner;
@@ -120,8 +185,9 @@ component MenuRow inherits Rectangle {
     in property <MenuOption> option;
     in property <int> index;
 
-    property <bool> selected: root.index == Menu.selected;
+    property <bool> selected: !Menu.multiple && root.index == Menu.selected;
     property <bool> highlighted: root.index == Menu.highlight;
+    property <bool> ticked: Menu.multiple && Menu.checks[root.index];
 
     min-height: 30px;
     preferred-height: column.preferred-height;
@@ -134,7 +200,7 @@ component MenuRow inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { Sounds.play(); Menu.pick(root.index); }
+        clicked => { Sounds.play(); Menu.choose(root.index); }
     }
 
     property <bool> hovered: touch.has-hover;
@@ -149,7 +215,59 @@ component MenuRow inherits Rectangle {
         padding-bottom: 6px;
         spacing: 9px;
 
-        if root.option.icon.width > 0: VerticalLayout {
+        if Menu.multiple: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                background: root.ticked
+                    ? (root.highlighted ? Theme.checkbox-on.brighter(0.1) : Theme.checkbox-on)
+                    : (touch.pressed ? Theme.pressed : root.highlighted ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover);
+                animate background { duration: Motion.toggle; easing: ease-out-quart; }
+
+                Rectangle {
+                    border-radius: parent.border-radius;
+                    border-width: 1px;
+                    border-color: root.highlighted ? Theme.secondary-text.with-alpha(0.45) : Theme.glass-border;
+                    opacity: root.ticked ? 0 : 1;
+                    animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+                }
+
+                Image {
+                    property <length> size: root.ticked ? 14px : 7px;
+
+                    x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                    y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                    width: round(self.size / 1phx) * 1phx;
+                    height: round(self.size / 1phx) * 1phx;
+                    source: Icons.shared-check;
+                    colorize: Theme.checkbox-tick;
+                    opacity: root.ticked ? 1 : 0;
+                    animate size { duration: root.ticked ? Motion.toggle : Motion.hover; easing: root.ticked ? ease-out-back : ease-out-quart; }
+                    animate opacity { duration: Motion.hover; }
+                }
+            }
+        }
+
+        if root.option.picture: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                background: Theme.hover;
+                clip: true;
+
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    source: root.option.icon;
+                }
+            }
+        }
+
+        if root.option.icon.width > 0 && !root.option.picture: VerticalLayout {
             alignment: center;
             Image {
                 width: 14px;
@@ -167,9 +285,9 @@ component MenuRow inherits Rectangle {
 
             Text {
                 text: root.option.text;
-                color: root.option.danger ? Theme.danger : root.selected || root.highlighted ? Theme.primary-text : Theme.secondary-text;
+                color: root.option.danger ? Theme.danger : root.selected || root.ticked || root.highlighted ? Theme.primary-text : Theme.secondary-text;
                 font-size: 12px;
-                font-weight: root.selected ? 600 : 500;
+                font-weight: root.selected || root.ticked ? 600 : 500;
                 vertical-alignment: center;
                 animate color { duration: Motion.hover; }
             }
@@ -185,7 +303,7 @@ component MenuRow inherits Rectangle {
 export component DropdownMenu inherits Rectangle {
     property <length> gap: 4px;
     property <length> edge: 8px;
-    property <int> visible-rows: 8;
+    property <int> visible-rows: 13;
     property <bool> open: Menu.open;
     property <length> list-height: ceil(column.preferred-height / 1phx) * 1phx;
     property <length> panel-height: min(root.list-height, root.visible-rows * 32px - 13px);
@@ -202,8 +320,12 @@ export component DropdownMenu inherits Rectangle {
         }
     }
 
-    if root.open: TouchArea {
+    TouchArea {
+        enabled: Menu.open;
         clicked => { Menu.close(); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down { Menu.close(); }
+        }
         scroll-event(event) => {
             Menu.close();
             reject
@@ -218,7 +340,7 @@ export component DropdownMenu inherits Rectangle {
             if event.text == Key.Escape { Menu.close(); return accept; }
             if event.text == Key.UpArrow { Menu.highlight = max(0, Menu.highlight - 1); return accept; }
             if event.text == Key.DownArrow { Menu.highlight = min(Menu.options.length - 1, Menu.highlight + 1); return accept; }
-            if event.text == Key.Return || event.text == " " { Menu.pick(Menu.highlight); return accept; }
+            if event.text == Key.Return || event.text == " " { Menu.choose(Menu.highlight); return accept; }
             reject
         }
     }
@@ -226,8 +348,8 @@ export component DropdownMenu inherits Rectangle {
     panel := Rectangle {
         width: max(Menu.width, ceil(column.preferred-width / 1phx) * 1phx);
         height: root.panel-height;
-        x: round(clamp(Menu.x, root.edge, max(root.edge, root.width - self.width - root.edge)) / 1phx) * 1phx;
-        y: round(((root.above ? Menu.y - root.gap - self.height : Menu.y + Menu.anchor + root.gap) + root.offset) / 1phx) * 1phx;
+        x: !root.open && self.opacity == 0 ? -10000px : round(clamp(Menu.x, root.edge, max(root.edge, root.width - self.width - root.edge)) / 1phx) * 1phx;
+        y: round((clamp(root.above ? Menu.y - root.gap - self.height : Menu.y + Menu.anchor + root.gap, root.edge, max(root.edge, root.height - self.height - root.edge)) + root.offset) / 1phx) * 1phx;
         border-radius: 8px;
         background: Theme.surface;
         drop-shadow-blur: 16px;
@@ -237,7 +359,9 @@ export component DropdownMenu inherits Rectangle {
         visible: self.opacity > 0;
         animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
 
-        TouchArea { }
+        TouchArea {
+            scroll-event(event) => { accept }
+        }
 
         list := Flickable {
             interactive: !Gestures.locked;
@@ -250,9 +374,19 @@ export component DropdownMenu inherits Rectangle {
                 padding: 4px;
                 spacing: 2px;
 
-                for option[index] in Menu.options: MenuRow {
-                    option: option;
-                    index: index;
+                for option[index] in Menu.options: VerticalLayout {
+                    if option.divided: VerticalLayout {
+                        padding-top: 4px;
+                        padding-bottom: 6px;
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.glass-border;
+                        }
+                    }
+                    MenuRow {
+                        option: option;
+                        index: index;
+                    }
                 }
             }
         }

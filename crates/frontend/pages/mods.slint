@@ -1,0 +1,4305 @@
+import { Theme } from "../global/theme.slint";
+import { Motion, Preferences, Sounds, Gestures } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Mods, ModRow, ModStatus, ModGroup, ModFile, ModCharacter, ModProfile, ModIconSource, ModPick, ModIssue, ModIssueState, Files, PathKind } from "../global/data.slint";
+import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { TextField, Dropdown, Toggle, ActionButton, PillSwitch, Checkbox, Badge, CenteredText, ProgressBar } from "../library/controls.slint";
+import { Menu, MenuOption, TipArea } from "../library/overlays.slint";
+import { SectionTitle, Gate, Fact } from "../library/layout.slint";
+import { Confirm, ConfirmKind, Prompt, DialogShell } from "../library/dialogs.slint";
+
+global ModDialogs {
+    in-out property <int> target;
+    in-out property <int> group;
+    in-out property <bool> moving;
+    in-out property <bool> adding;
+    in-out property <bool> picturing;
+    in-out property <bool> importing;
+    in-out property <bool> exporting;
+    out property <bool> busy: ModDialogs.moving || ModDialogs.adding || ModDialogs.picturing || ModDialogs.importing || ModDialogs.exporting
+        || Mods.managing || Mods.analysing || Prompt.open || Confirm.open;
+
+    property <int> renaming-mod: 1;
+    property <int> renaming-group: 2;
+    property <int> making-group: 3;
+    property <int> making-group-for: 4;
+    out property <int> deleting-profile: 42;
+    property <int> deleting-mod: 43;
+    property <int> deleting-selected: 44;
+    property <int> deleting-group: 45;
+
+    public pure function amount(count: int) -> string {
+        return count + " " + (count == 1 ? Strings.mods-mod : Strings.mods-mods);
+    }
+
+    public pure function size(megabytes: float) -> string {
+        return megabytes > 0 ? megabytes.to-fixed(1) + " MB" : "";
+    }
+
+    function ask-delete(owner: int, what: string, text: string) {
+        Confirm.ask(owner, ConfirmKind.danger, Strings.mods-delete + " " + what + "?", text, Strings.mods-delete);
+    }
+
+    public function import(kind: PathKind) {
+        Mods.as-profile = kind == PathKind.mod-profile;
+        Files.browse(Mods.importer, "", kind);
+    }
+
+    public function export-profile(index: int) {
+        Mods.begin-export(index);
+        ModDialogs.exporting = true;
+    }
+
+    public function rename(index: int) {
+        ModDialogs.target = index;
+        Prompt.ask(ModDialogs.renaming-mod, Strings.mods-rename-title, Strings.mods-rename-hint, Strings.mods-mod-name, Mods.rows[index].name, Strings.mods-save);
+    }
+
+    public function delete(index: int) {
+        ModDialogs.target = index;
+        ModDialogs.ask-delete(ModDialogs.deleting-mod, "\"" + Mods.rows[index].name + "\"", Strings.mods-delete-text);
+    }
+
+    public function delete-selected() {
+        ModDialogs.ask-delete(ModDialogs.deleting-selected, ModDialogs.amount(Mods.selected), Mods.selected == 1 ? Strings.mods-delete-text : Strings.mods-delete-many-text);
+    }
+
+    public function move(index: int) {
+        ModDialogs.target = index;
+        ModDialogs.moving = true;
+    }
+
+    public function picture(index: int) {
+        Mods.begin-icon(index);
+        ModDialogs.picturing = true;
+    }
+
+    public function new-group(moving: bool) {
+        ModDialogs.moving = false;
+        Prompt.ask(moving ? ModDialogs.making-group-for : ModDialogs.making-group, Strings.mods-new-group, Strings.mods-new-group-hint, Strings.mods-group-name, "", Strings.mods-create);
+    }
+
+    public function rename-group(index: int) {
+        ModDialogs.group = index;
+        Prompt.ask(ModDialogs.renaming-group, Strings.mods-rename-group, "", Strings.mods-group-name, Mods.groups[index].name, Strings.mods-save);
+    }
+
+    public function delete-group(index: int) {
+        ModDialogs.group = index;
+        ModDialogs.ask-delete(ModDialogs.deleting-group, "\"" + Mods.groups[index].name + "\"", Strings.mods-delete-group-text);
+    }
+
+    public function delete-profile(index: int) {
+        Mods.profile-form = -2;
+        ModDialogs.target = index;
+        ModDialogs.ask-delete(ModDialogs.deleting-profile, "\"" + Mods.profiles[index].name + "\"", Strings.mods-profile-delete-text);
+    }
+
+    public function add(index: int) {
+        ModDialogs.group = index;
+        Mods.begin-adding();
+        ModDialogs.adding = true;
+    }
+
+    public function confirmed(owner: int) {
+        if owner == ModDialogs.deleting-mod { Mods.delete(ModDialogs.target); }
+        else if owner == ModDialogs.deleting-selected { Mods.delete-selected(); }
+        else if owner == ModDialogs.deleting-group { Mods.delete-group(ModDialogs.group); }
+        else if owner == ModDialogs.deleting-profile { Mods.delete-profile(ModDialogs.target); }
+    }
+
+    public function answered(owner: int, text: string) {
+        if owner == ModDialogs.renaming-mod { Mods.rename(ModDialogs.target, text); }
+        else if owner == ModDialogs.renaming-group { Mods.rename-group(ModDialogs.group, text); }
+        else if owner == ModDialogs.making-group { Mods.create-group(text, false, -1); }
+        else if owner == ModDialogs.making-group-for { Mods.create-group(text, true, ModDialogs.target); }
+    }
+}
+
+global RowMenu {
+    in-out property <int> owner;
+    property <int> row: -1;
+    property <bool> on-group;
+    property <bool> grouped;
+    property <length> width: 180px;
+    property <bool> open: Menu.open && Menu.owner == RowMenu.owner;
+    out property <int> open-mod: RowMenu.open && !RowMenu.on-group ? RowMenu.row : -1;
+    out property <int> open-group: RowMenu.open && RowMenu.on-group ? RowMenu.row : -1;
+
+    public function show-group(index: int, x: length, y: length) {
+        RowMenu.row = index;
+        RowMenu.on-group = true;
+        Menu.show(RowMenu.owner, [
+            { text: Strings.mods-rename-group, icon: Icons.shared-edit },
+            { text: Strings.mods-add-to-group, icon: Icons.shared-import },
+            { text: Strings.mods-ungroup, icon: Icons.modmanager-group },
+            { text: Strings.mods-delete-group, icon: Icons.shared-delete, danger: true, divided: true },
+        ], -1, x, y, RowMenu.width, 0px);
+    }
+
+    public function show-mod(index: int, x: length, y: length) {
+        RowMenu.row = index;
+        RowMenu.on-group = false;
+        RowMenu.grouped = Mods.rows[index].group >= 0;
+        Menu.show(RowMenu.owner, RowMenu.grouped ? [
+            { text: Strings.mods-open, icon: Icons.shared-arrow },
+            { text: Strings.mods-rename, icon: Icons.shared-edit, divided: true },
+            { text: Strings.mods-change-icon, icon: Icons.shared-image-add },
+            { text: Strings.mods-edit-notes, icon: Icons.lua-script },
+            { text: Strings.mods-move, icon: Icons.modmanager-group, divided: true },
+            { text: Strings.mods-ungroup, icon: Icons.close },
+            { text: Strings.mods-reveal, icon: Icons.shared-folder, divided: true },
+            { text: Strings.mods-open-page, icon: Icons.home-gamebanana },
+            { text: Strings.mods-delete, icon: Icons.shared-delete, danger: true, divided: true },
+        ] : [
+            { text: Strings.mods-open, icon: Icons.shared-arrow },
+            { text: Strings.mods-rename, icon: Icons.shared-edit, divided: true },
+            { text: Strings.mods-change-icon, icon: Icons.shared-image-add },
+            { text: Strings.mods-edit-notes, icon: Icons.lua-script },
+            { text: Strings.mods-move, icon: Icons.modmanager-group, divided: true },
+            { text: Strings.mods-reveal, icon: Icons.shared-folder, divided: true },
+            { text: Strings.mods-open-page, icon: Icons.home-gamebanana },
+            { text: Strings.mods-delete, icon: Icons.shared-delete, danger: true, divided: true },
+        ], -1, x, y, RowMenu.width, 0px);
+    }
+
+    public function show-below(index: int, right: length, bottom: length, group: bool) {
+        if group { RowMenu.show-group(index, right - RowMenu.width, bottom + 4px); }
+        else { RowMenu.show-mod(index, right - RowMenu.width, bottom + 4px); }
+    }
+
+    function pick-group(action: int) {
+        if action == 0 { ModDialogs.rename-group(RowMenu.row); }
+        else if action == 1 { ModDialogs.add(RowMenu.row); }
+        else if action == 2 { Mods.ungroup(RowMenu.row); }
+        else if action == 3 { ModDialogs.delete-group(RowMenu.row); }
+    }
+
+    function pick-mod(action: int) {
+        if action == 0 || action == 3 { Mods.open(RowMenu.row); }
+        else if action == 1 { ModDialogs.rename(RowMenu.row); }
+        else if action == 2 { ModDialogs.picture(RowMenu.row); }
+        else if action == 4 { ModDialogs.move(RowMenu.row); }
+        else if action == 5 { Mods.move-to(RowMenu.row, -1); }
+        else if action == 6 { Mods.reveal(RowMenu.row); }
+        else if action == 7 { Mods.open-page(RowMenu.row); }
+        else if action == 8 { ModDialogs.delete(RowMenu.row); }
+    }
+
+    public function picked(index: int) {
+        if RowMenu.on-group { RowMenu.pick-group(index); }
+        else { RowMenu.pick-mod(index < 5 || RowMenu.grouped ? index : index + 1); }
+    }
+}
+
+component Glyph inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 14px;
+    in property <color> tint: Preferences.icon-colour;
+    in property <angle> rotation;
+
+    width: root.size;
+    min-height: root.size;
+
+    Image {
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: root.size;
+        height: root.size;
+        source: root.icon;
+        colorize: root.tint;
+        transform-rotation: root.rotation;
+        animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
+        animate colorize { duration: Motion.hover; }
+    }
+}
+
+component Picture inherits Rectangle {
+    in property <image> source;
+    in property <length> icon-size: 32px;
+    in property <length> lift;
+
+    if root.source.width > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+    if root.source.width == 0: Image {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx - root.lift;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: Icons.sidebar-mod-manager;
+        colorize: Preferences.icon-dim;
+    }
+}
+
+component Portrait inherits Rectangle {
+    in property <image> face;
+    in property <length> size;
+    in property <length> icon-size: 16px;
+    in property <bool> solid;
+
+    property <bool> dark: Theme.backdrop.to-hsv().value < 0.5;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.face.width > 0 && !root.solid ? Theme.hover : root.dark ? Theme.primary-text : Theme.tertiary-text;
+    clip: true;
+
+    if root.face.width > 0: Image {
+        width: root.size;
+        height: root.size;
+        source: root.face;
+    }
+    if root.face.width == 0: Image {
+        x: round((root.size - root.icon-size) / 2 / 1phx) * 1phx;
+        y: self.x;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: Icons.shared-unknown;
+        colorize: Theme.backdrop;
+    }
+}
+
+component Switch inherits Rectangle {
+    in property <bool> checked;
+    callback clicked();
+
+    width: toggle.width;
+    min-height: toggle.height;
+
+    toggle := Toggle {
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        checked: root.checked;
+    }
+    TouchArea {
+        y: toggle.y;
+        height: toggle.height;
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+}
+
+component CheckSlot inherits Rectangle {
+    in property <bool> shown;
+    in property <bool> checked;
+    callback clicked();
+
+    width: root.shown ? 30px : 0px;
+    clip: true;
+    animate width { duration: Motion.toggle; easing: ease-out-quart; }
+
+    Rectangle {
+        x: 4px;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: box.width;
+        height: box.height;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Motion.hover; }
+
+        box := Checkbox { checked: root.checked; }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Sounds.play(); root.clicked(); }
+        }
+    }
+}
+
+component TextLink inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <angle> rotation;
+    in property <bool> trailing;
+    callback clicked();
+
+    property <color> tint: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        spacing: 6px;
+
+        if !root.trailing: Glyph { icon: root.icon; rotation: root.rotation; tint: root.tint; }
+        CenteredText {
+            text: root.text;
+            color: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        if root.trailing: Glyph { icon: root.icon; rotation: root.rotation; tint: root.tint; }
+    }
+}
+
+component BarButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <length> icon-size: 14px;
+    in property <int> count;
+    in property <bool> chevron;
+    in property <bool> primary;
+    in property <bool> open;
+    callback clicked();
+
+    property <bool> lit: touch.has-hover || root.open;
+    property <bool> held: touch.pressed;
+    property <color> glyph-tint: root.primary ? Theme.text-on-accent : root.lit ? Preferences.icon-hover : Preferences.icon-colour;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    height: 32px;
+    border-radius: 8px;
+    background: root.primary ? (root.held ? Theme.accent-pressed : root.lit ? Theme.accent-hover : Theme.accent)
+        : root.held || root.open ? Theme.pressed
+        : root.lit ? Theme.pressed.mix(Theme.hover, 0.5)
+        : Theme.hover;
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        y: root.held ? 1px : 0px;
+        height: root.height;
+        padding-left: 12px;
+        padding-right: root.count > 0 ? 8px : root.chevron ? 10px : 12px;
+        spacing: root.chevron ? 7px : 8px;
+        animate y { duration: Motion.hover; easing: ease-out-quart; }
+
+        if root.icon.width > 0: Glyph { icon: root.icon; size: root.icon-size; tint: root.glyph-tint; }
+        CenteredText {
+            text: root.text;
+            color: root.primary ? Theme.text-on-accent : root.lit ? Theme.primary-text : Theme.secondary-text;
+            font-weight: 600;
+        }
+        if root.count > 0: Rectangle {
+            width: max(18px, ceil(number.preferred-width / 1phx) * 1phx + 10px);
+
+            Rectangle {
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                height: 18px;
+                border-radius: 9px;
+                background: Theme.accent;
+
+                number := CenteredText {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.count;
+                    color: Theme.text-on-accent;
+                    font-size: 10px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        if root.chevron: Glyph { icon: Icons.shared-chevron; tint: root.glyph-tint; rotation: root.open ? 180deg : 0deg; }
+    }
+}
+
+component Frost inherits FrostedPanel {
+    height: 32px;
+    border-radius: 8px;
+}
+
+component FilterRow inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    callback toggled(bool);
+
+    height: 32px;
+
+    Text {
+        x: 0;
+        width: parent.width - switch.width - 12px;
+        height: parent.height;
+        text: root.text;
+        color: root.checked ? Theme.primary-text : Theme.secondary-text;
+        font-size: 13px;
+        font-weight: 500;
+        overflow: elide;
+        vertical-alignment: center;
+        animate color { duration: Motion.hover; }
+    }
+
+    switch := Toggle {
+        x: parent.width - self.width;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        checked <=> root.checked;
+        toggled(on) => { root.toggled(on); }
+    }
+}
+
+component FilterPanel inherits Rectangle {
+    in property <bool> open;
+    out property <int> count: Mods.filter-count + round(ticks.preferred-width / 1px);
+    callback close();
+
+    property <length> offset: root.open ? 0px : -4px;
+    animate offset { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+    changed open => {
+        if root.open { scope.focus(); }
+    }
+
+    property <bool> menu-open: Menu.open;
+    changed menu-open => {
+        if !root.menu-open && root.open { scope.focus(); }
+    }
+
+    ticks := HorizontalLayout {
+        width: 0px;
+        height: 0px;
+        visible: false;
+
+        for on in Mods.character-checks: Rectangle { width: on && Mods.everything ? 1px : 0px; }
+        for on in Mods.category-checks: Rectangle { width: on ? 1px : 0px; }
+    }
+
+    width: 280px;
+    height: ceil(column.preferred-height / 1phx) * 1phx;
+    border-radius: 10px;
+    background: Theme.surface;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: Theme.shadow;
+    opacity: root.open ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity { duration: root.open ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+    TouchArea { }
+
+    scope := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.close(); return accept; }
+            reject
+        }
+    }
+
+    column := VerticalLayout {
+        y: round(root.offset / 1phx) * 1phx;
+        padding-top: 12px;
+        padding-bottom: 8px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 2px;
+
+        HorizontalLayout {
+            height: 28px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: Strings.mods-filters;
+                color: Theme.primary-text;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                property <bool> live: root.count > 0;
+
+                width: ceil(reset.preferred-width / 1phx) * 1phx;
+
+                reset-touch := TouchArea {
+                    enabled: parent.live;
+                    mouse-cursor: parent.live ? pointer : default;
+                    clicked => { Sounds.play(); Mods.reset-filters(); }
+                }
+
+                reset := Text {
+                    text: Strings.mods-reset;
+                    color: !parent.live ? Theme.tertiary-text.with-alpha(0.5)
+                        : reset-touch.has-hover ? Theme.primary-text
+                        : Theme.tertiary-text;
+                    font-size: 12px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    animate color { duration: Motion.hover; }
+                }
+            }
+        }
+
+        Rectangle { height: 6px; }
+
+        if Mods.everything: VerticalLayout {
+            padding-bottom: 6px;
+
+            Dropdown {
+                width: 248px;
+                multiple: true;
+                summary: true;
+                icon: Icons.modmanager-character;
+                placeholder: Strings.mods-all-characters;
+                options: Mods.character-options;
+                checked <=> Mods.character-checks;
+            }
+        }
+        if Mods.category-options.length > 0: Dropdown {
+            width: 248px;
+            multiple: true;
+            summary: true;
+            icon: Icons.modmanager-tag;
+            placeholder: Strings.mods-all-categories;
+            options: Mods.category-options;
+            checked <=> Mods.category-checks;
+        }
+
+        Rectangle { height: 8px; }
+
+        FilterRow {
+            text: Strings.mods-hide-nsfw;
+            checked <=> Mods.hide-nsfw;
+            toggled(on) => { if on { Mods.nsfw-only = false; } }
+        }
+        FilterRow {
+            text: Strings.mods-nsfw-only;
+            checked <=> Mods.nsfw-only;
+            toggled(on) => { if on { Mods.hide-nsfw = false; } }
+        }
+
+        FilterRow {
+            text: Strings.mods-hide-outdated;
+            checked <=> Mods.hide-outdated;
+        }
+    }
+
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: 1px;
+        border-color: Theme.glass-border;
+    }
+}
+
+component StatusTab inherits Rectangle {
+    in property <string> text;
+    in property <int> count;
+    in property <bool> selected;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+
+        CenteredText {
+            text: root.text;
+            color: root.selected || root.hovered ? Theme.primary-text : Theme.secondary-text;
+            font-weight: root.selected ? 600 : 500;
+        }
+        CenteredText {
+            text: "(" + root.count + ")";
+            color: Theme.tertiary-text;
+            font-weight: 500;
+        }
+    }
+}
+
+component StatusTabs inherits Frost {
+    property <length> target-x: Mods.tab == 1 ? enabled.x : Mods.tab == 2 ? disabled.x : Mods.tab == 3 ? updates.x : all.x;
+    property <length> target-width: Mods.tab == 1 ? enabled.width : Mods.tab == 2 ? disabled.width : Mods.tab == 3 ? updates.width : all.width;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+
+    Rectangle { background: Theme.hover; }
+
+    Rectangle {
+        x: round(root.target-x / 1phx) * 1phx;
+        y: 3px;
+        width: round(root.target-width / 1phx) * 1phx;
+        height: root.height - 6px;
+        border-radius: 6px;
+        background: Theme.accent-soft;
+        animate x, width { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+
+    row := HorizontalLayout {
+        padding: 3px;
+
+        all := StatusTab {
+            text: Strings.mods-all;
+            count: Mods.count-all;
+            selected: Mods.tab == 0;
+            clicked => { Mods.tab = 0; Mods.filter(); }
+        }
+        enabled := StatusTab {
+            text: Strings.mods-enabled;
+            count: Mods.count-enabled;
+            selected: Mods.tab == 1;
+            clicked => { Mods.tab = 1; Mods.filter(); }
+        }
+        disabled := StatusTab {
+            text: Strings.mods-disabled;
+            count: Mods.count-disabled;
+            selected: Mods.tab == 2;
+            clicked => { Mods.tab = 2; Mods.filter(); }
+        }
+        updates := StatusTab {
+            text: Strings.mods-updates;
+            count: Mods.count-updates;
+            selected: Mods.tab == 3;
+            clicked => { Mods.tab = 3; Mods.filter(); }
+        }
+    }
+}
+
+component MenuButton inherits BarButton {
+    in property <[MenuOption]> options;
+    in property <length> menu-width: 200px;
+    in property <int> current: -1;
+    callback picked(int);
+
+    property <int> id;
+    property <int> picks: Menu.picks;
+
+    init => {
+        root.id = Menu.next-owner;
+        Menu.next-owner += 1;
+    }
+
+    changed picks => {
+        if Menu.picked-owner == root.id { root.picked(Menu.picked-index); }
+    }
+
+    chevron: true;
+    open: Menu.open && Menu.owner == root.id;
+    clicked => {
+        if root.open { Menu.close(); return; }
+        Menu.show(root.id, root.options, root.current, root.absolute-position.x + root.width - max(root.width, root.menu-width),
+            root.absolute-position.y, max(root.width, root.menu-width), root.height);
+    }
+}
+
+component FrostButton inherits Frost {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> destructive;
+    callback clicked();
+
+    width: button.width;
+
+    button := ActionButton {
+        icon: root.icon;
+        text: root.text;
+        destructive: root.destructive;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ActionBar inherits HorizontalLayout {
+    property <string> scope: Mods.filtering ? Strings.mods-shown + " (" + Mods.shown + ")" : "";
+    property <bool> expanded: expansions.preferred-width > 0px;
+
+    spacing: 8px;
+
+    StatusTabs { }
+
+    Rectangle { horizontal-stretch: 1; }
+
+    Frost {
+        width: actions.width;
+
+        expansions := HorizontalLayout {
+            width: 0px;
+            height: 0px;
+            visible: false;
+
+            for group in Mods.groups: Rectangle { width: group.collapsed ? 0px : 1px; }
+        }
+
+        actions := MenuButton {
+            icon: Icons.modmanager-actions;
+            text: Strings.mods-actions;
+            menu-width: 200px;
+            options: [
+                Mods.count-updates > 0
+                    ? { text: Strings.mods-update-all + " (" + Mods.count-updates + ")", icon: Icons.shared-refresh }
+                    : { text: Strings.mods-check-updates, icon: Icons.shared-refresh },
+                { text: Strings.mods-analyse-title, icon: Icons.settings-search },
+                { text: Strings.mods-enable-all, icon: Icons.shared-check, details: root.scope, divided: true },
+                { text: Strings.mods-disable-all, icon: Icons.close, details: root.scope },
+                { text: root.expanded ? Strings.mods-collapse-all : Strings.mods-expand-all, icon: Icons.shared-chevron },
+                { text: Strings.mods-export-menu, icon: Icons.shared-export, divided: true },
+                { text: Strings.mods-open-folder, icon: Icons.shared-folder },
+                { text: Strings.mods-reload, icon: Icons.shared-retry },
+            ];
+            picked(index) => {
+                if index == 0 {
+                    if Mods.count-updates > 0 { Mods.update-all(); } else { Mods.check-updates(); }
+                }
+                else if index == 1 { Mods.analyse(); }
+                else if index == 2 { Mods.enable-all(); }
+                else if index == 3 { Mods.disable-all(); }
+                else if index == 4 {
+                    if root.expanded { Mods.collapse-all(); } else { Mods.expand-all(); }
+                }
+                else if index == 5 { ModDialogs.export-profile(Mods.profile); }
+                else if index == 6 { Mods.open-folder(); }
+                else if index == 7 { Mods.reload(); }
+            }
+        }
+    }
+
+    FrostButton {
+        icon: Icons.modmanager-group;
+        text: Strings.mods-new-group;
+        clicked => { ModDialogs.new-group(false); }
+    }
+
+    MenuButton {
+        primary: true;
+        icon: Icons.shared-import;
+        text: Strings.mods-add;
+        menu-width: 170px;
+        options: [
+            { text: Strings.mods-from-archive, icon: Icons.shared-file-add },
+            { text: Strings.mods-from-folder, icon: Icons.shared-folder },
+        ];
+        picked(index) => {
+            ModDialogs.import(index == 0 ? PathKind.archive : PathKind.folder);
+        }
+    }
+}
+
+component SelectionBar inherits HorizontalLayout {
+    spacing: 8px;
+
+    Frost {
+        width: ceil(count.preferred-width / 1phx) * 1phx;
+
+        count := HorizontalLayout {
+            padding-right: 12px;
+            spacing: 4px;
+
+            ActionButton {
+                quiet: true;
+                icon: Icons.close;
+                tooltip: Strings.mods-clear-selection;
+                clicked => { Mods.clear-selection(); }
+            }
+            Text {
+                text: Mods.selected + " " + Strings.mods-selected;
+                color: Theme.primary-text;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    FrostButton {
+        text: Strings.mods-select-shown;
+        clicked => { Mods.select-shown(); }
+    }
+
+    Rectangle { horizontal-stretch: 1; }
+
+    FrostButton {
+        icon: Icons.shared-check;
+        text: Strings.mods-enable;
+        clicked => { Mods.enable-selected(); }
+    }
+
+    FrostButton {
+        icon: Icons.close;
+        text: Strings.mods-disable;
+        clicked => { Mods.disable-selected(); }
+    }
+
+    FrostButton {
+        icon: Icons.shared-folder;
+        text: Strings.mods-move;
+        clicked => { ModDialogs.move(-1); }
+    }
+
+    FrostButton {
+        destructive: true;
+        icon: Icons.shared-delete;
+        text: Strings.mods-delete;
+        clicked => { ModDialogs.delete-selected(); }
+    }
+}
+
+component MoreButton inherits Rectangle {
+    in property <bool> open;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: touch.pressed || root.open ? Theme.pressed : root.hovered ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+
+    for dot in 3: Rectangle {
+        x: 14px;
+        y: 8px + dot * 6px;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: root.hovered || root.open ? Preferences.icon-hover : Preferences.icon-colour;
+        animate background { duration: Motion.hover; }
+    }
+}
+
+global Status {
+    public pure function tint(status: ModStatus) -> color {
+        return status == ModStatus.update ? Theme.warning : status == ModStatus.current ? Theme.success : Theme.secondary-text;
+    }
+
+    public pure function label(status: ModStatus) -> string {
+        return status == ModStatus.update ? Strings.mods-update : status == ModStatus.current ? Strings.mods-current : Strings.mods-local;
+    }
+}
+
+component Badges inherits HorizontalLayout {
+    in property <ModRow> mod;
+
+    if root.mod.version != "": VerticalLayout {
+        alignment: center;
+        Badge {
+            keep-case: true;
+            text: root.mod.version;
+            tint: Theme.secondary-text;
+        }
+    }
+    if root.mod.status != ModStatus.none: VerticalLayout {
+        alignment: center;
+        Badge {
+            keep-case: true;
+            text: Status.label(root.mod.status);
+            tint: Status.tint(root.mod.status);
+        }
+    }
+}
+
+component Thumbnail inherits Rectangle {
+    in property <ModRow> mod;
+    in property <bool> large;
+    in property <length> inset: 4px;
+
+    width: 112px;
+    height: 63px;
+
+    Rectangle {
+        border-radius: root.large ? 0px : 6px;
+        background: Theme.hover;
+        clip: true;
+        opacity: root.mod.enabled ? 1 : 0.45;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+        Picture {
+            source: root.large ? root.mod.cover : root.mod.thumb;
+            icon-size: root.large ? 32px : 20px;
+        }
+        if !root.large: Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.glass-border;
+        }
+    }
+
+    Rectangle {
+        x: root.width - self.width - root.inset;
+        y: root.height - self.height - root.inset;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: Theme.backdrop;
+
+        Portrait {
+            face: root.mod.character;
+            size: 22px;
+            icon-size: 14px;
+            solid: true;
+        }
+    }
+}
+
+global Drag {
+    in-out property <bool> active;
+    in-out property <int> index: -1;
+    in-out property <int> hover: -1;
+    in-out property <bool> many;
+    in-out property <bool> grouped;
+    in-out property <int> from: -1;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> bottom;
+    in-out property <int> group: -2;
+    in-out property <bool> fresh;
+    in-out property <length> top;
+    in-out property <int> target: -1;
+    in-out property <bool> after;
+    in-out property <length> mark-x;
+    in-out property <length> mark-y;
+    in-out property <length> mark-width;
+    in-out property <length> mark-height;
+    in-out property <string> slug;
+    in-out property <string> name;
+    property <int> subject: Drag.many ? -1 : Drag.index;
+
+    public pure function within(x: length, y: length, width: length, height: length) -> bool {
+        return Drag.active && Drag.x >= x && Drag.x < x + width && Drag.y >= y && Drag.y < y + height;
+    }
+
+    public pure function carries(index: int, selected: bool) -> bool {
+        return Drag.active && (index == Drag.index || (Drag.many && selected));
+    }
+
+    public function begin(index: int, mod: ModRow) {
+        Drag.index = index;
+        Drag.many = mod.selected && Mods.selected > 1;
+        Drag.from = Drag.many ? -2 : mod.group;
+        Drag.grouped = Drag.many ? Mods.selected-grouped > 0 : mod.group >= 0;
+        Drag.group = -2;
+        Drag.target = -1;
+        Drag.slug = "";
+        Drag.active = true;
+    }
+
+    public function aim-group(group: int, over: bool) {
+        if over { Drag.group = group; } else if Drag.group == group { Drag.group = -2; }
+    }
+
+    public function cancel() {
+        Drag.active = false;
+        Gestures.holding = false;
+    }
+
+    public function finish() {
+        if !Drag.active { return; }
+        Drag.active = false;
+        Drag.hover = -1;
+        if Drag.slug != "" { Mods.assign(Drag.subject, Drag.slug); }
+        else if Drag.target >= 0 {
+            Mods.sort = 0;
+            Mods.place(Drag.subject, Drag.target, Drag.after);
+        }
+        else if Drag.group > -2 { Mods.move-to(Drag.subject, Drag.group); }
+        else if Drag.fresh {
+            ModDialogs.target = Drag.subject;
+            ModDialogs.new-group(true);
+        }
+    }
+}
+
+component ModTouch inherits TouchArea {
+    in property <ModRow> mod;
+    in property <int> index;
+    in property <bool> live;
+    in property <bool> across;
+
+    property <bool> dragged;
+    property <bool> stopped;
+    property <length> reach-x: root.across ? 5px : 0px;
+    property <length> reach-y: root.across ? 5px : 3px;
+    property <bool> aimed: root.live && Drag.active && Drag.y >= Drag.top && Drag.y < Drag.bottom && !Drag.carries(root.index, root.mod.selected)
+        && Drag.within(root.absolute-position.x - root.reach-x, root.absolute-position.y - root.reach-y, root.width + root.reach-x * 2, root.height + root.reach-y * 2);
+    property <bool> late: root.aimed && (root.across
+        ? Drag.x > root.absolute-position.x + root.width / 2
+        : Drag.y > root.absolute-position.y + root.height / 2);
+    property <length> mark: !root.aimed ? 0px
+        : root.across ? root.absolute-position.x + (root.late ? root.width + 4px : -6px)
+        : root.absolute-position.y + (root.late ? root.height + 2px : -4px);
+
+    function aim() {
+        if !root.aimed { return; }
+        Drag.target = root.index;
+        Drag.after = root.late;
+        Drag.mark-x = root.across ? root.mark : root.absolute-position.x;
+        Drag.mark-y = root.across ? root.absolute-position.y : root.mark;
+        Drag.mark-width = root.across ? 2px : root.width;
+        Drag.mark-height = root.across ? root.height : 2px;
+    }
+
+    changed aimed => {
+        if root.aimed { root.aim(); } else if Drag.target == root.index { Drag.target = -1; }
+    }
+    changed late => { root.aim(); }
+    changed mark => { root.aim(); }
+
+    mouse-cursor: Drag.active ? grabbing : pointer;
+
+    changed has-hover => {
+        if root.has-hover { Drag.hover = root.index; } else if Drag.hover == root.index { Drag.hover = -1; }
+    }
+
+    clicked => {
+        if root.dragged { return; }
+        Sounds.play();
+        if Mods.selected > 0 { Mods.select(root.index, !root.mod.selected); } else { Mods.open(root.index); }
+    }
+
+    moved => {
+        if root.pressed && !root.dragged && max(abs(root.mouse-x - root.pressed-x), abs(root.mouse-y - root.pressed-y)) > 6px {
+            root.dragged = true;
+            Gestures.holding = true;
+            Drag.begin(root.index, root.mod);
+        }
+        if root.dragged && Drag.active {
+            Drag.x = root.absolute-position.x + root.mouse-x;
+            Drag.y = root.absolute-position.y + root.mouse-y;
+        }
+    }
+
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down {
+            root.stopped = Drag.active;
+            if Drag.active {
+                Drag.cancel();
+            } else {
+                root.dragged = false;
+            }
+        } else if event.kind == PointerEventKind.cancel {
+            if root.dragged { Drag.cancel(); }
+        } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+            if root.dragged {
+                Gestures.holding = false;
+                Drag.finish();
+            }
+        } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.right && !root.stopped {
+            RowMenu.show-mod(root.index, root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
+        } else if event.kind == PointerEventKind.move && root.has-hover {
+            Drag.hover = root.index;
+        }
+    }
+}
+
+component ModItem inherits Frost {
+    in property <ModRow> mod;
+    in property <int> index;
+    in property <bool> nested;
+    in property <bool> live: true;
+
+    property <bool> hovered: touch.has-hover;
+
+    height: 79px;
+    opacity: Drag.carries(root.index, root.mod.selected) ? 0.4 : 1;
+    animate opacity { duration: Motion.hover; }
+    border-radius: 10px;
+    plain: root.nested;
+
+    Rectangle {
+        background: root.mod.selected ? Theme.accent-soft
+            : root.nested ? (root.hovered ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover)
+            : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Motion.hover; }
+    }
+
+    touch := ModTouch {
+        mod: root.mod;
+        index: root.index;
+        live: root.live;
+
+        HorizontalLayout {
+            padding: 8px;
+            padding-right: 12px;
+
+            CheckSlot {
+                shown: root.hovered || Mods.selected > 0;
+                checked: root.mod.selected;
+                clicked => { Mods.select(root.index, !root.mod.selected); }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Thumbnail { mod: root.mod; }
+            }
+
+            Rectangle { width: 14px; }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 3px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        horizontal-stretch: 0;
+                        text: root.mod.name;
+                        color: root.mod.enabled ? Theme.primary-text : Theme.secondary-text;
+                        font-size: 14px;
+                        font-weight: 600;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        animate color { duration: Motion.toggle; }
+                    }
+                    Badges { spacing: 8px; mod: root.mod; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+
+                if root.mod.author != "": Text {
+                    text: Strings.mods-by + " " + root.mod.author;
+                    color: Theme.secondary-text;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+
+                HorizontalLayout {
+                    Text {
+                        horizontal-stretch: 0;
+                        text: root.mod.note != "" ? root.mod.note : Strings.mods-add-notes;
+                        color: root.mod.note != "" ? Theme.tertiary-text
+                            : notes.has-hover ? Theme.secondary-text
+                            : Theme.tertiary-text.with-alpha(0.6);
+                        font-size: 12px;
+                        font-italic: root.mod.note == "";
+                        overflow: elide;
+                        animate color { duration: Motion.hover; }
+
+                        notes := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Sounds.play(); Mods.open(root.index); }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+
+            Rectangle { width: 12px; }
+
+            VerticalLayout {
+                alignment: center;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    ActionButton {
+                        quiet: true;
+                        danger: true;
+                        icon: Icons.shared-delete;
+                        tooltip: Strings.mods-delete;
+                        clicked => { ModDialogs.delete(root.index); }
+                    }
+
+                    Switch {
+                        checked: root.mod.enabled;
+                        clicked => { Mods.toggle(root.index, !root.mod.enabled); }
+                    }
+                    MoreButton {
+                        open: RowMenu.open-mod == root.index;
+                        clicked => { RowMenu.show-below(root.index, self.absolute-position.x + self.width, self.absolute-position.y + self.height, false); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ToolButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> danger;
+    in property <bool> open;
+    in property <string> tooltip;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+    property <color> ink: root.danger && root.hovered ? Theme.danger : root.hovered || root.open ? Preferences.icon-hover : Preferences.icon-colour;
+
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: root.hovered || root.open ? Theme.backdrop : Theme.backdrop.with-alpha(0.75);
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    touch := TipArea {
+        tooltip: root.tooltip;
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+
+    if root.icon.width > 0: Image {
+        x: 7px;
+        y: 7px;
+        width: 14px;
+        height: 14px;
+        source: root.icon;
+        colorize: root.ink;
+        animate colorize { duration: Motion.hover; }
+    }
+
+    if root.icon.width == 0: Rectangle {
+        for dot in 3: Rectangle {
+            x: 12px;
+            y: 7px + dot * 5px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: root.ink;
+        }
+    }
+}
+
+component ModCard inherits Frost {
+    in property <ModRow> mod;
+    in property <int> index;
+    in property <bool> nested;
+    in property <bool> live: true;
+
+    property <bool> hovered: touch.has-hover;
+    property <bool> menu-open: RowMenu.open-mod == root.index;
+    property <bool> tools: root.hovered || root.menu-open;
+    property <length> thumb-height: round(root.width * 9 / 16 / 1phx) * 1phx;
+
+    opacity: Drag.carries(root.index, root.mod.selected) ? 0.4 : 1;
+    animate opacity { duration: Motion.hover; }
+
+    border-radius: 10px;
+    plain: root.nested;
+
+    Rectangle {
+        background: root.mod.selected ? Theme.accent-soft
+            : root.nested ? (root.hovered ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover)
+            : root.hovered ? Theme.hover : transparent;
+        animate background { duration: Motion.hover; }
+    }
+
+    touch := ModTouch {
+        mod: root.mod;
+        index: root.index;
+        live: root.live;
+        across: true;
+
+        Thumbnail {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.thumb-height;
+            mod: root.mod;
+            large: true;
+            inset: 8px;
+        }
+
+        Rectangle {
+            x: 0;
+            y: root.thumb-height - 1px;
+            width: root.width;
+            height: 1px;
+            background: Theme.glass-border;
+        }
+
+        Rectangle {
+            x: 8px;
+            y: 8px;
+            width: 28px;
+            height: 28px;
+            border-radius: 7px;
+            background: Theme.backdrop.with-alpha(0.75);
+            opacity: root.hovered || Mods.selected > 0 ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: Motion.hover; }
+
+            Checkbox {
+                x: 5px;
+                y: 5px;
+                checked: root.mod.selected;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Sounds.play(); Mods.select(root.index, !root.mod.selected); }
+            }
+        }
+
+        HorizontalLayout {
+            x: root.width - self.width - 8px;
+            y: 8px;
+            width: self.preferred-width;
+            height: 28px;
+            spacing: 4px;
+            opacity: root.tools ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: Motion.hover; }
+
+            ToolButton {
+                icon: Icons.shared-delete;
+                danger: true;
+                tooltip: Strings.mods-delete;
+                clicked => { ModDialogs.delete(root.index); }
+            }
+            ToolButton {
+                open: root.menu-open;
+                clicked => { RowMenu.show-below(root.index, self.absolute-position.x + self.width, self.absolute-position.y + self.height, false); }
+            }
+        }
+
+        VerticalLayout {
+            x: 12px;
+            y: root.thumb-height + 10px;
+            width: root.width - 24px;
+            height: 68px;
+            spacing: 2px;
+
+            Text {
+                text: root.mod.name;
+                color: root.mod.enabled ? Theme.primary-text : Theme.secondary-text;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+                animate color { duration: Motion.toggle; }
+            }
+            Text {
+                text: root.mod.author != "" ? Strings.mods-by + " " + root.mod.author : " ";
+                color: Theme.secondary-text;
+                font-size: 12px;
+                overflow: elide;
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            HorizontalLayout {
+                height: 24px;
+                spacing: 6px;
+
+                Badges { spacing: 6px; mod: root.mod; }
+                Rectangle { horizontal-stretch: 1; }
+
+                Switch {
+                    checked: root.mod.enabled;
+                    clicked => { Mods.toggle(root.index, !root.mod.enabled); }
+                }
+            }
+        }
+    }
+}
+
+component ModGrid inherits Rectangle {
+    in property <int> group;
+    in property <int> count;
+    in property <bool> nested;
+    in property <bool> live;
+
+    property <length> gap: 10px;
+    property <int> columns: max(1, floor((root.width + root.gap) / (240px + root.gap)));
+    property <length> card-width: floor((root.width - root.gap * (root.columns - 1)) / root.columns / 1phx) * 1phx;
+    property <length> card-height: round(root.card-width * 9 / 16 / 1phx) * 1phx + 90px;
+
+    height: root.count == 0 ? 0px : ceil(root.count / root.columns) * (root.card-height + root.gap) - root.gap;
+
+    for item[index] in Mods.rows: Rectangle {
+        x: mod(item.slot, root.columns) * (root.card-width + root.gap);
+        y: floor(item.slot / root.columns) * (root.card-height + root.gap);
+        width: root.card-width;
+        height: root.card-height;
+
+        if item.shown && item.group == root.group: ModCard {
+            width: parent.width;
+            height: parent.height;
+            nested: root.nested;
+            live: root.live;
+            mod: item;
+            index: index;
+        }
+    }
+}
+
+component ModList inherits VerticalLayout {
+    in property <int> group;
+    in property <int> count;
+    in property <bool> nested;
+    in property <bool> live: true;
+
+    if Mods.view == 0: VerticalLayout {
+        for item[index] in Mods.rows: VerticalLayout {
+            property <bool> member: item.shown && item.group == root.group;
+
+            padding-bottom: self.member ? 6px : 0px;
+
+            if self.member: ModItem {
+                nested: root.nested;
+                live: root.live;
+                mod: item;
+                index: index;
+            }
+        }
+    }
+    if Mods.view == 1: ModGrid {
+        group: root.group;
+        count: root.count;
+        nested: root.nested;
+        live: root.live;
+    }
+}
+
+component GroupBox inherits Frost {
+    in property <ModGroup> group;
+    in property <int> index;
+
+    property <bool> hovered: head.has-hover;
+    property <bool> all-on: root.group.count > 0 && root.group.enabled-count == root.group.count;
+    property <bool> all-selected: root.group.count > 0 && root.group.selected-count == root.group.count;
+    property <length> header: 56px;
+    property <length> body-height: root.group.collapsed ? 0px : ceil(body.preferred-height / 1phx) * 1phx;
+    animate body-height { duration: Motion.toggle; easing: ease-out-quart; }
+
+    property <bool> over: (Drag.many || Drag.from != root.index) && Drag.y < Drag.bottom
+        && Drag.within(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+
+    changed over => { Drag.aim-group(root.index, root.over); }
+
+    height: root.header + root.body-height;
+    border-radius: 12px;
+
+    head := TouchArea {
+        y: 0;
+        height: root.header;
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); Mods.collapse-group(root.index); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                RowMenu.show-group(root.index, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+
+        Rectangle {
+            background: root.hovered ? Theme.hover : transparent;
+            animate background { duration: Motion.hover; }
+        }
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 12px;
+
+            CheckSlot {
+                shown: root.hovered || Mods.selected > 0;
+                checked: root.all-selected;
+                clicked => { Mods.select-group(root.index, !root.all-selected); }
+            }
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 10px;
+
+                Glyph {
+                    icon: Icons.shared-chevron;
+                    tint: root.hovered ? Preferences.icon-hover : Preferences.icon-colour;
+                    rotation: root.group.collapsed ? -90deg : 0deg;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: Theme.hover;
+                    border-width: 1px;
+                    border-color: Theme.glass-border;
+
+                    Image {
+                        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+                        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                        width: 16px;
+                        height: 16px;
+                        source: Icons.modmanager-group;
+                        colorize: Preferences.icon-colour;
+                    }
+                }
+            }
+
+            Rectangle { width: 12px; }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 1px;
+
+                Text {
+                    text: root.group.name;
+                    color: Theme.primary-text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: ModDialogs.amount(root.group.count);
+                    color: Theme.tertiary-text;
+                    font-size: 11px;
+                }
+            }
+
+            Rectangle { width: 12px; }
+
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: center;
+
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    Text {
+                        horizontal-alignment: right;
+                        text: root.group.enabled-count + "/" + root.group.count + " " + Strings.mods-enabled-of;
+                        color: Theme.tertiary-text;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+
+                    Switch {
+                        checked: root.all-on;
+                        clicked => { Mods.toggle-group(root.index, !root.all-on); }
+                    }
+                    MoreButton {
+                        open: RowMenu.open-group == root.index;
+                        clicked => { RowMenu.show-below(root.index, self.absolute-position.x + self.width, self.absolute-position.y + self.height, true); }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        y: root.header;
+        height: root.body-height;
+        clip: true;
+
+        body := VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-bottom: Mods.view == 1 ? 8px : 2px;
+
+            ModList {
+                group: root.index;
+                count: root.group.count;
+                nested: true;
+                live: !root.group.collapsed;
+            }
+
+            if root.group.count == 0: HorizontalLayout {
+                height: 52px;
+                padding-left: 6px;
+                padding-bottom: 10px;
+                padding-right: 4px;
+                spacing: 12px;
+
+                CenteredText {
+                    text: Strings.mods-group-empty;
+                    color: Theme.tertiary-text;
+                    font-size: 13px;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    ActionButton {
+                        text: Strings.mods-add-to-group;
+                        clicked => { ModDialogs.add(root.index); }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        background: Theme.accent.with-alpha(0.06);
+        border-width: 2px;
+        border-color: Theme.accent;
+        opacity: root.over ? 1 : 0;
+        animate opacity { duration: Motion.hover; }
+    }
+}
+
+component CharacterFact inherits Rectangle {
+    callback clicked();
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+
+    Rectangle {
+        x: -8px;
+        y: 8px;
+        width: min(parent.width, ceil(person.preferred-width / 1phx) * 1phx + 20px);
+        height: parent.height - 16px;
+        border-radius: 8px;
+        background: touch.has-hover ? Theme.hover : transparent;
+        animate background { duration: Motion.hover; }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Sounds.play(); root.clicked(); }
+        }
+
+        person := HorizontalLayout {
+            x: 8px;
+            width: parent.width - 20px;
+            spacing: 10px;
+
+            VerticalLayout {
+                alignment: center;
+                Portrait { face: Mods.detail.character; size: 32px; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+
+                Text {
+                    text: Strings.mods-character;
+                    color: Theme.tertiary-text;
+                    font-size: 11px;
+                }
+                Text {
+                    text: Mods.detail.character-name;
+                    color: Theme.primary-text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+            }
+            Glyph { icon: Icons.shared-chevron; tint: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour; }
+        }
+    }
+}
+
+component DetailLine inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+
+    height: 26px;
+
+    Text {
+        width: 140px;
+        text: root.label;
+        color: Theme.tertiary-text;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        color: Theme.secondary-text;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+component Hero inherits Frost {
+    in property <ModRow> mod;
+    in property <bool> menu-open;
+    callback menu(length, length, length);
+
+    height: 280px;
+    border-radius: 12px;
+
+    Rectangle {
+        background: Theme.hover;
+        opacity: root.mod.enabled ? 1 : 0.55;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+        Picture {
+            source: Mods.banner;
+            icon-size: 40px;
+            lift: 30px;
+        }
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.backdrop.with-alpha(0) 35%, Theme.backdrop.with-alpha(0.92) 100%);
+    }
+
+    VerticalLayout {
+        x: 24px;
+        y: root.height - self.height - 22px;
+        width: root.width - 48px - controls.width - 16px;
+        height: self.preferred-height;
+        spacing: 4px;
+
+        Text {
+            text: root.mod.name;
+            color: Theme.primary-text;
+            font-size: 28px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        if Mods.detail.category != "": Text {
+            text: Mods.detail.category;
+            color: Theme.secondary-text;
+            font-size: 14px;
+        }
+    }
+
+    controls := HorizontalLayout {
+        x: root.width - self.width - 20px;
+        y: root.height - self.height - 22px;
+        width: ceil(self.preferred-width / 1phx) * 1phx;
+        height: 32px;
+        spacing: 8px;
+
+        if root.mod.status == ModStatus.update: ActionButton {
+            primary: true;
+            icon: Icons.shared-import;
+            text: Strings.mods-update-mod;
+            clicked => { Mods.update(Mods.detail.index); }
+        }
+        Rectangle {
+            width: ceil(enabled-row.preferred-width / 1phx) * 1phx;
+            border-radius: 8px;
+            background: enabled-touch.has-hover ? Theme.backdrop : Theme.backdrop.with-alpha(0.75);
+            border-width: 1px;
+            border-color: Theme.glass-border;
+            animate background { duration: Motion.hover; }
+
+            enabled-row := HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 12px;
+                spacing: 8px;
+
+                Rectangle {
+                    width: switch.width;
+
+                    switch := Toggle {
+                        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                        checked: root.mod.enabled;
+                    }
+                }
+                CenteredText {
+                    text: root.mod.enabled ? Strings.mods-enabled : Strings.mods-disabled;
+                    color: Theme.primary-text;
+                    font-weight: 600;
+                }
+            }
+
+            enabled-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Sounds.play(); Mods.toggle(Mods.detail.index, !root.mod.enabled); }
+            }
+        }
+        Rectangle {
+            width: 32px;
+            border-radius: 8px;
+            background: Theme.backdrop.with-alpha(0.75);
+            border-width: 1px;
+            border-color: Theme.glass-border;
+
+            more := MoreButton {
+                open: root.menu-open;
+                clicked => { root.menu(more.absolute-position.x + more.width, more.absolute-position.y, more.height); }
+            }
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <color> tint: Theme.primary-text;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    height: 24px;
+    border-radius: 7px;
+    background: Theme.backdrop.with-alpha(0.75);
+    border-width: 1px;
+    border-color: Theme.glass-border;
+
+    row := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 5px;
+
+        if root.icon.width > 0: Glyph { icon: root.icon; size: 12px; tint: root.tint; }
+        CenteredText {
+            text: root.text;
+            color: root.tint;
+            font-size: 11px;
+            font-weight: 600;
+        }
+    }
+}
+
+component CharacterCard inherits Frost {
+    in property <ModCharacter> who;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover;
+    property <float> zoom: root.hovered ? 1.05 : 1;
+    animate zoom { duration: Motion.toggle; easing: ease-out-quart; }
+
+    plain: true;
+    border-radius: 12px;
+
+    Rectangle { background: Theme.surface; }
+
+    if root.who.art.width > 0: Image {
+        width: round(root.width * root.zoom / 1phx) * 1phx;
+        height: round(root.height * root.zoom / 1phx) * 1phx;
+        x: round((root.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((root.height - self.height) / 2 / 1phx) * 1phx;
+        source: root.who.art;
+        image-fit: cover;
+        opacity: root.who.count > 0 || root.hovered ? 1 : 0.35;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+    }
+    if root.who.art.width == 0: Image {
+        x: round((root.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((root.height - self.height) / 2 / 1phx) * 1phx - 10px;
+        width: 56px;
+        height: 56px;
+        source: Icons.shared-unknown;
+        colorize: root.hovered ? Preferences.icon-hover : Preferences.icon-dim;
+        animate colorize { duration: Motion.hover; }
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.backdrop.with-alpha(0) 50%, Theme.backdrop.with-alpha(0.9) 100%);
+    }
+
+    HorizontalLayout {
+        x: 10px;
+        y: 10px;
+        width: root.width - 20px;
+        height: 24px;
+        spacing: 6px;
+
+        if root.who.count > 0: Chip {
+            text: ModDialogs.amount(root.who.count);
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.who.updates > 0: Chip {
+            icon: Icons.shared-refresh;
+            tint: Theme.warning;
+            text: root.who.updates;
+        }
+    }
+
+    Text {
+        x: 14px;
+        y: root.height - self.height - 12px;
+        width: root.width - 28px;
+        height: ceil(self.preferred-height / 1phx) * 1phx;
+        text: root.who.name;
+        color: root.who.count > 0 || root.hovered ? Theme.primary-text : Theme.tertiary-text;
+        font-size: 18px;
+        font-weight: 600;
+        overflow: elide;
+        animate color { duration: Motion.toggle; }
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: Theme.accent;
+        opacity: root.hovered ? 0.8 : 0;
+        animate opacity { duration: Motion.hover; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+}
+
+component CharacterGrid inherits Rectangle {
+    property <length> gap: 10px;
+    property <int> columns: max(1, floor((root.width + root.gap) / (180px + root.gap)));
+    property <length> card-width: floor((root.width - root.gap * (root.columns - 1)) / root.columns / 1phx) * 1phx;
+    property <length> card-height: round(root.card-width * 1.1 / 1phx) * 1phx;
+
+    height: ceil(Mods.characters.length / root.columns) * (root.card-height + root.gap) - root.gap;
+
+    for who[index] in Mods.characters: CharacterCard {
+        x: mod(index, root.columns) * (root.card-width + root.gap);
+        y: floor(index / root.columns) * (root.card-height + root.gap);
+        width: root.card-width;
+        height: root.card-height;
+        who: who;
+        clicked => { Mods.enter(who.slug); }
+    }
+}
+
+component TagAdder inherits Rectangle {
+    callback added(string);
+    property <bool> adding;
+
+    width: root.adding ? 150px : ceil(row.preferred-width / 1phx) * 1phx;
+    height: 24px;
+
+    Rectangle {
+        visible: !root.adding;
+        border-radius: 6px;
+        background: touch.has-hover ? Theme.pressed : Theme.hover;
+        border-width: 1px;
+        border-color: Theme.glass-border;
+        animate background { duration: Motion.hover; }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Sounds.play();
+                field.text = "";
+                root.adding = true;
+                field.start-editing();
+            }
+        }
+
+        row := HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 10px;
+            spacing: 5px;
+
+            CenteredText {
+                text: "+";
+                color: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                font-size: 13px;
+                font-weight: 600;
+            }
+            CenteredText {
+                text: Strings.mods-add-tag;
+                color: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                font-size: 12px;
+                font-weight: 500;
+            }
+        }
+    }
+
+    field := TextField {
+        visible: root.adding;
+        width: root.width;
+        field-height: 24px;
+        max-length: 24;
+        placeholder: Strings.mods-new-tag;
+        accepted(text) => {
+            root.added(text);
+            self.text = "";
+        }
+        changed focused => {
+            if !self.focused { root.adding = false; }
+        }
+    }
+}
+
+component Tag inherits Rectangle {
+    in property <string> text;
+    in property <bool> own;
+    callback removed();
+
+    property <color> tint: root.own ? Theme.accent : Theme.accent-strong;
+
+    width: ceil(label.preferred-width / 1phx) * 1phx + (root.own ? 34px : 20px);
+    height: 24px;
+    border-radius: 6px;
+    background: root.tint.with-alpha(0.1);
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.3);
+
+    if root.own: Rectangle {
+        x: parent.width - 22px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background: remove.has-hover ? Theme.pressed : transparent;
+
+        Image {
+            x: 3px;
+            y: 3px;
+            width: 12px;
+            height: 12px;
+            source: Icons.close;
+            colorize: remove.has-hover ? Theme.danger : root.tint;
+            opacity: remove.has-hover ? 1 : 0.6;
+        }
+
+        remove := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Sounds.play(); root.removed(); }
+        }
+    }
+
+    label := CenteredText {
+        x: 10px;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.text;
+        color: root.tint;
+        font-weight: 500;
+    }
+}
+
+component FileRow inherits Rectangle {
+    in property <ModFile> file;
+    in property <int> index;
+
+    height: 44px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea { }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+
+        Glyph { icon: Icons.lua-script; size: 16px; tint: root.file.enabled ? Preferences.icon-colour : Preferences.icon-dim; }
+        CenteredText {
+            horizontal-stretch: 1;
+            text: root.file.name;
+            color: root.file.enabled ? Theme.primary-text : Theme.tertiary-text;
+            font-size: 13px;
+            font-weight: 500;
+            overflow: elide;
+        }
+        CenteredText {
+            text: root.file.size;
+            color: Theme.tertiary-text;
+        }
+        Switch {
+            checked: root.file.enabled;
+            clicked => { Mods.toggle-file(root.index, !root.file.enabled); }
+        }
+    }
+}
+
+component ModViewer inherits Rectangle {
+    in property <bool> active;
+    callback back();
+
+    property <ModRow> mod: Mods.rows[Mods.detail.index];
+    property <int> menu-id;
+    property <int> more-id;
+    property <int> picks: Menu.picks;
+
+    init => {
+        root.menu-id = Menu.next-owner;
+        root.more-id = Menu.next-owner + 1;
+        Menu.next-owner += 2;
+    }
+
+    changed picks => {
+        if Menu.picked-owner == root.menu-id { Mods.set-character(Mods.detail.index, Menu.picked-index); }
+        if Menu.picked-owner == root.more-id {
+            root.act(Menu.picked-index == 0 || Mods.detail.remote ? Menu.picked-index : Menu.picked-index + 2);
+        }
+    }
+
+    function act(action: int) {
+        if action == 0 { Mods.reveal(Mods.detail.index); }
+        else if action == 1 { Mods.open-author(Mods.detail.index); }
+        else if action == 2 { Mods.reinstall(Mods.detail.index); }
+        else if action == 3 { ModDialogs.rename(Mods.detail.index); }
+        else if action == 4 { ModDialogs.picture(Mods.detail.index); }
+        else if action == 5 { ModDialogs.delete(Mods.detail.index); }
+    }
+
+    function show-more(right: length, y: length, anchor: length) {
+        Menu.show(root.more-id, Mods.detail.remote ? [
+            { text: Strings.mods-reveal, icon: Icons.shared-folder },
+            { text: Strings.mods-view-profile, icon: Icons.modmanager-author },
+            { text: Strings.mods-reinstall, icon: Icons.shared-retry },
+            { text: Strings.mods-rename, icon: Icons.shared-edit, divided: true },
+            { text: Strings.mods-change-icon, icon: Icons.shared-image-add },
+            { text: Strings.mods-delete-mod, icon: Icons.shared-delete, danger: true, divided: true },
+        ] : [
+            { text: Strings.mods-reveal, icon: Icons.shared-folder },
+            { text: Strings.mods-rename, icon: Icons.shared-edit, divided: true },
+            { text: Strings.mods-change-icon, icon: Icons.shared-image-add },
+            { text: Strings.mods-delete-mod, icon: Icons.shared-delete, danger: true, divided: true },
+        ], -1, right - 190px, y, 190px, anchor);
+    }
+
+    property <int> page: !Mods.detail.remote && Mods.viewer-tab >= 2 ? Mods.viewer-tab + 1 : Mods.viewer-tab;
+
+    changed active => {
+        if root.active {
+            scope.focus();
+            flick.content-y = 0;
+        }
+    }
+
+    scope := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.back(); return accept; }
+            reject
+        }
+    }
+
+    flick := Flickable {
+        interactive: !Gestures.locked;
+        content-height: ceil(column.preferred-height / 1phx) * 1phx;
+
+        column := VerticalLayout {
+            width: flick.width;
+            alignment: start;
+            spacing: 8px;
+            padding-bottom: 4px;
+
+            HorizontalLayout {
+                height: 28px;
+
+                TextLink {
+                    icon: Icons.shared-chevron;
+                    rotation: 90deg;
+                    text: Strings.mods-back;
+                    clicked => { root.back(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                TextLink {
+                    trailing: true;
+                    icon: Mods.detail.remote ? Icons.shared-arrow : Icons.shared-folder;
+                    text: Mods.detail.remote ? Strings.mods-view-page : Strings.mods-reveal;
+                    clicked => {
+                        if Mods.detail.remote { Mods.open-page(Mods.detail.index); } else { Mods.reveal(Mods.detail.index); }
+                    }
+                }
+            }
+
+            Hero {
+                mod: root.mod;
+                menu-open: Menu.open && Menu.owner == root.more-id;
+                menu(right, y, anchor) => { root.show-more(right, y, anchor); }
+            }
+
+            Frost {
+                height: 64px;
+                border-radius: 12px;
+
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    spacing: 24px;
+
+                    person := CharacterFact {
+                        clicked => {
+                            Menu.show(root.menu-id, Mods.character-picks, Mods.detail.character-pick,
+                                person.absolute-position.x - 8px, person.absolute-position.y, 200px, person.height);
+                        }
+                    }
+                    Fact {
+                        alignment: center;
+                        weight: 600;
+                        label: Strings.mods-author;
+                        value: root.mod.author != "" ? root.mod.author : Strings.mods-no-version;
+                    }
+                    Fact {
+                        alignment: center;
+                        weight: 600;
+                        label: Strings.mods-version;
+                        value: root.mod.version != "" ? root.mod.version : Strings.mods-no-version;
+                        tint: root.mod.status == ModStatus.update ? Theme.warning : Theme.primary-text;
+                    }
+                    Fact {
+                        alignment: center;
+                        weight: 600;
+                        label: Strings.mods-size;
+                        value: ModDialogs.size(Mods.detail.size);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+
+                Frost {
+                    width: tabs.width;
+                    border-radius: 10px;
+
+                    tabs := PillSwitch {
+                        background: transparent;
+                        selected: Mods.viewer-tab;
+                        options: Mods.detail.remote ? [
+                            { icon: Icons.shared-info, text: Strings.mods-overview },
+                            { icon: Icons.shared-folder, text: Strings.mods-files + " (" + Mods.detail.files.length + ")" },
+                            { icon: Icons.shared-refresh, text: Strings.mods-changelog },
+                            { icon: Icons.sidebar-mod-manager, text: Strings.mods-model },
+                        ] : [
+                            { icon: Icons.shared-info, text: Strings.mods-overview },
+                            { icon: Icons.shared-folder, text: Strings.mods-files + " (" + Mods.detail.files.length + ")" },
+                            { icon: Icons.sidebar-mod-manager, text: Strings.mods-model },
+                        ];
+                        selection-changed(index) => { Mods.viewer-tab = index; }
+                    }
+                }
+            }
+
+            Frost {
+                height: ceil(content.preferred-height / 1phx) * 1phx;
+                border-radius: 12px;
+
+                content := VerticalLayout {
+                    padding: 20px;
+                    spacing: 10px;
+
+                    if root.page == 0: VerticalLayout {
+                        spacing: 10px;
+
+                        SectionTitle { text: Strings.mods-description; }
+                        Text {
+                            text: Mods.detail.description != "" ? Mods.detail.description : Strings.mods-no-description;
+                            color: Mods.detail.description != "" ? Theme.secondary-text : Theme.tertiary-text;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+
+                        Rectangle { height: 8px; }
+                        SectionTitle { text: Strings.mods-notes; }
+
+                        Rectangle {
+                            height: max(96px, ceil(notes.preferred-height / 1phx) * 1phx + 20px);
+                            border-radius: 8px;
+                            background: Theme.hover;
+                            border-width: 1px;
+                            border-color: notes.has-focus ? Theme.accent.with-alpha(0.28) : Theme.glass-border;
+                            animate border-color { duration: Motion.hover; }
+
+                            TouchArea {
+                                mouse-cursor: text;
+                                clicked => { notes.focus(); }
+                            }
+
+                            if notes.text == "": Text {
+                                x: 12px;
+                                y: 10px;
+                                width: parent.width - 24px;
+                                text: Strings.mods-notes-hint;
+                                color: Theme.tertiary-text;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+
+                            notes := TextInput {
+                                property <string> saved: root.mod.note;
+                                changed saved => { self.text = self.saved; }
+                                init => { self.text = self.saved; }
+
+                                x: 12px;
+                                y: 10px;
+                                width: parent.width - 24px;
+                                height: max(self.preferred-height, parent.height - 20px);
+                                color: Theme.primary-text;
+                                selection-background-color: Theme.selection;
+                                selection-foreground-color: Theme.primary-text;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                                single-line: false;
+                                edited => { Mods.set-note(Mods.detail.index, self.text); }
+                            }
+                        }
+
+                        Rectangle { height: 8px; }
+                        SectionTitle { text: Strings.mods-tags; }
+                        FlexboxLayout {
+                            spacing: 8px;
+
+                            for tag in Mods.detail.tags: Tag { text: tag; }
+                            for tag[index] in Mods.detail.own-tags: Tag {
+                                own: true;
+                                text: tag;
+                                removed => { Mods.remove-tag(Mods.detail.index, index); }
+                            }
+                            TagAdder {
+                                added(text) => { Mods.add-tag(Mods.detail.index, text); }
+                            }
+                        }
+
+                        Rectangle { height: 8px; }
+                        SectionTitle { text: Strings.mods-details; }
+                        VerticalLayout {
+                            if Mods.detail.remote: DetailLine {
+                                label: Strings.mods-published;
+                                value: Mods.detail.published;
+                            }
+                            if Mods.detail.remote: DetailLine {
+                                label: Strings.mods-updated;
+                                value: Mods.detail.updated;
+                            }
+                            DetailLine {
+                                label: Mods.detail.remote ? Strings.mods-installed : Strings.mods-added;
+                                value: Mods.detail.installed;
+                            }
+                            if Mods.detail.remote: DetailLine {
+                                label: Strings.mods-page-id;
+                                value: Mods.detail.page-id;
+                            }
+                        }
+                    }
+
+                    if root.page == 1: VerticalLayout {
+                        spacing: 2px;
+
+                        HorizontalLayout {
+                            padding-bottom: 6px;
+
+                            SectionTitle { text: Strings.mods-files; }
+                            Text {
+                                horizontal-alignment: right;
+                                text: Mods.detail.files-enabled + " " + Strings.mods-files-enabled + " " + Mods.detail.files.length + " " + Strings.mods-files-label;
+                                color: Theme.tertiary-text;
+                                font-size: 12px;
+                            }
+                        }
+                        for file[index] in Mods.detail.files: FileRow {
+                            file: file;
+                            index: index;
+                        }
+                    }
+
+                    if root.page == 2: VerticalLayout {
+                        spacing: 14px;
+
+                        SectionTitle { text: Strings.mods-changelog; }
+                        for change in Mods.detail.changes: VerticalLayout {
+                            spacing: 6px;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+
+                                Badge {
+                                    keep-case: true;
+                                    text: change.version;
+                                    tint: Theme.accent-strong;
+                                }
+                                CenteredText {
+                                    height: 20px;
+                                    text: change.date;
+                                    color: Theme.tertiary-text;
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Text {
+                                text: change.text;
+                                color: Theme.secondary-text;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    if root.page == 3: VerticalLayout {
+                        padding-top: 24px;
+                        padding-bottom: 24px;
+                        spacing: 10px;
+                        alignment: center;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            Image {
+                                width: 32px;
+                                height: 32px;
+                                source: Icons.sidebar-mod-manager;
+                                colorize: Preferences.icon-dim;
+                            }
+                        }
+                        Text {
+                            text: Strings.mods-model-title;
+                            color: Theme.primary-text;
+                            font-size: 15px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: Strings.mods-model-hint;
+                            color: Theme.secondary-text;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-top: 6px;
+
+                            ActionButton {
+                                primary: true;
+                                icon: Icons.sidebar-mod-manager;
+                                text: Strings.mods-model-open;
+                                clicked => { Mods.view-3d(Mods.detail.index); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ProfileFact inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+
+    spacing: 2px;
+
+    Text {
+        text: root.label;
+        color: Theme.tertiary-text;
+        font-size: 11px;
+    }
+    Text {
+        text: root.value;
+        color: Theme.secondary-text;
+        font-size: 12px;
+        font-weight: 500;
+    }
+}
+
+component DialogButtons inherits HorizontalLayout {
+    in property <string> confirm;
+    in property <bool> ready;
+    callback cancelled();
+    callback confirmed();
+
+    vertical-stretch: 0;
+    height: 32px;
+    spacing: 8px;
+
+    @children
+
+    Rectangle { horizontal-stretch: 1; }
+    ActionButton {
+        text: Strings.confirm-cancel;
+        clicked => { root.cancelled(); }
+    }
+    if root.confirm != "": ActionButton {
+        primary: true;
+        enabled: root.ready;
+        text: root.confirm;
+        clicked => { root.confirmed(); }
+    }
+}
+
+component ProfileForm inherits Rectangle {
+    in property <int> index;
+    in property <string> initial-name;
+    in property <string> initial-description;
+    callback closed();
+
+    property <bool> fresh: root.index < 0;
+    property <int> start;
+
+    function submit() {
+        if name.text == "" { return; }
+        if root.fresh {
+            Mods.create-profile(name.text, description.text, root.start == 0);
+        } else {
+            Mods.edit-profile(root.index, name.text, description.text);
+        }
+        root.closed();
+    }
+
+    init => {
+        name.text = root.initial-name;
+        description.text = root.initial-description;
+        name.start-editing();
+    }
+
+    height: ceil(body.preferred-height / 1phx) * 1phx;
+    border-radius: 10px;
+    background: Theme.accent.with-alpha(0.05);
+    border-width: 1px;
+    border-color: Theme.accent.with-alpha(0.35);
+
+    body := VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+
+        name := TextField {
+            placeholder: Strings.mods-profile-name;
+            max-length: 32;
+            accepted => { if self.focused { root.submit(); } }
+        }
+        description := TextField {
+            placeholder: Strings.mods-profile-description;
+            max-length: 80;
+            accepted => { if self.focused { root.submit(); } }
+        }
+
+        DialogButtons {
+            confirm: root.fresh ? Strings.mods-profile-create : Strings.mods-profile-save;
+            ready: name.text != "";
+            cancelled => { root.closed(); }
+            confirmed => { root.submit(); }
+
+            if root.fresh: PillSwitch {
+                compact: true;
+                background: Theme.hover;
+                options: [{ text: Strings.mods-profile-copy }, { text: Strings.mods-profile-empty }];
+                selected: root.start;
+                selection-changed(index) => { root.start = index; }
+            }
+        }
+    }
+}
+
+component ProfileCard inherits Rectangle {
+    in property <ModProfile> profile;
+    in property <int> index;
+    in property <bool> active;
+    in property <bool> removable;
+
+    property <bool> expanded;
+
+    height: ceil(body.preferred-height / 1phx) * 1phx;
+    border-radius: 10px;
+    background: Theme.hover;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent.with-alpha(0.45) : Theme.glass-border;
+    animate border-color { duration: Motion.toggle; }
+
+    body := VerticalLayout {
+        padding: 16px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 2px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 3px;
+
+                HorizontalLayout {
+                    height: 20px;
+                    spacing: 8px;
+
+                    CenteredText {
+                        text: root.profile.name;
+                        color: Theme.primary-text;
+                        font-size: 15px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    if root.active: Badge {
+                        keep-case: true;
+                        text: Strings.mods-profile-active;
+                        tint: Theme.success;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if root.profile.description != "": Text {
+                    text: root.profile.description;
+                    color: Theme.tertiary-text;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+
+            ActionButton {
+                quiet: true;
+                icon: Icons.shared-edit;
+                tooltip: Strings.mods-profile-edit;
+                clicked => { Mods.profile-form = root.index; }
+            }
+            ActionButton {
+                quiet: true;
+                icon: Icons.shared-copy;
+                tooltip: Strings.mods-profile-duplicate;
+                clicked => { Mods.duplicate-profile(root.index); }
+            }
+            ActionButton {
+                quiet: true;
+                icon: Icons.shared-export;
+                tooltip: Strings.mods-profile-export;
+                clicked => { ModDialogs.export-profile(root.index); }
+            }
+            ActionButton {
+                quiet: true;
+                danger: true;
+                enabled: root.removable;
+                icon: Icons.shared-delete;
+                tooltip: Strings.mods-profile-delete;
+                clicked => { ModDialogs.delete-profile(root.index); }
+            }
+            if !root.active: Rectangle { width: 6px; }
+            if !root.active: ActionButton {
+                text: Strings.mods-profile-use;
+                clicked => { Mods.use-profile(root.index); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 32px;
+
+            ProfileFact {
+                label: Strings.mods-profile-used;
+                value: root.profile.used != "" ? root.profile.used : Strings.mods-profile-never;
+            }
+            ProfileFact {
+                label: Strings.mods-profile-created;
+                value: root.profile.created;
+            }
+            Rectangle { horizontal-stretch: 1; }
+
+            VerticalLayout {
+                alignment: end;
+
+                Rectangle {
+                    width: ceil(fold.preferred-width / 1phx) * 1phx;
+                    height: 24px;
+
+                    fold-touch := TouchArea {
+                        enabled: root.profile.count > 0;
+                        mouse-cursor: self.enabled ? pointer : default;
+                        clicked => { Sounds.play(); root.expanded = !root.expanded; }
+                    }
+
+                    fold := HorizontalLayout {
+                        padding-right: 4px;
+                        spacing: 6px;
+
+                        CenteredText {
+                            text: root.profile.count + " " + (root.profile.count == 1 ? Strings.mods-mod-enabled-one : Strings.mods-mods-enabled-many);
+                            color: fold-touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                        if root.profile.count > 0: Glyph {
+                            icon: Icons.shared-chevron;
+                            tint: fold-touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
+                            rotation: root.expanded ? 180deg : 0deg;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.expanded && root.profile.count > 0: FlexboxLayout {
+            spacing: 6px;
+
+            for mod in root.profile.mods: Chip { text: mod; }
+        }
+    }
+}
+
+export component ProfilesDialog inherits DialogShell {
+    property <int> answers: Confirm.answers;
+    property <bool> covered: ModDialogs.importing || ModDialogs.exporting;
+
+    open: Mods.managing;
+    panel-width: 640px;
+    panel-height: 600px;
+    title: Strings.mods-profiles;
+    hint: Strings.mods-profiles-hint;
+    closable: true;
+    sticky: Mods.profile-form != -2;
+    opened => {
+        flick.content-y = 0;
+        if Mods.profile-form == -2 { root.take-focus(); }
+    }
+    dismissed => {
+        if Mods.profile-form != -2 { root.close-form(); } else { Mods.managing = false; }
+    }
+    closed => { Mods.managing = false; }
+
+    function close-form() {
+        Mods.profile-form = -2;
+        root.take-focus();
+    }
+
+    changed covered => {
+        if root.open && !root.covered { root.take-focus(); }
+    }
+
+    changed answers => {
+        if Confirm.answer-owner == ModDialogs.deleting-profile { root.take-focus(); }
+    }
+
+    flick := Flickable {
+        vertical-stretch: 1;
+        interactive: !Gestures.locked;
+        content-height: ceil(column.preferred-height / 1phx) * 1phx;
+
+        column := VerticalLayout {
+            width: flick.width;
+            alignment: start;
+            spacing: 8px;
+
+            if root.open && Mods.profile-form == -1: ProfileForm {
+                index: -1;
+                closed => { root.close-form(); }
+            }
+
+            for profile[index] in Mods.profiles: VerticalLayout {
+                if Mods.profile-form != index: ProfileCard {
+                    profile: profile;
+                    index: index;
+                    active: index == Mods.profile;
+                    removable: Mods.profiles.length > 1;
+                }
+                if root.open && Mods.profile-form == index: ProfileForm {
+                    index: index;
+                    initial-name: profile.name;
+                    initial-description: profile.description;
+                    closed => { root.close-form(); }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        height: 32px;
+        spacing: 8px;
+
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            icon: Icons.shared-import;
+            text: Strings.mods-profile-import;
+            clicked => { ModDialogs.import(PathKind.mod-profile); }
+        }
+        ActionButton {
+            primary: true;
+            enabled: Mods.profile-form != -1;
+            text: Strings.mods-profile-new;
+            clicked => {
+                flick.content-y = 0;
+                Mods.profile-form = -1;
+            }
+        }
+    }
+}
+
+component PickRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> details;
+    in property <bool> current;
+    in property <bool> checkable;
+    in property <bool> checked;
+    callback clicked();
+
+    height: 40px;
+    border-radius: 8px;
+    background: root.current || root.checked ? Theme.accent-soft : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 10px;
+
+        if root.checkable: VerticalLayout {
+            alignment: center;
+            Checkbox { checked: root.checked; }
+        }
+        if root.icon.width > 0: Glyph {
+            icon: root.icon;
+            size: 16px;
+            tint: touch.has-hover || root.current ? Preferences.icon-hover : Preferences.icon-colour;
+        }
+        CenteredText {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.primary-text;
+            font-size: 13px;
+            font-weight: 500;
+            overflow: elide;
+        }
+        CenteredText {
+            text: root.details;
+            color: Theme.tertiary-text;
+            font-size: 12px;
+        }
+        if root.current: Glyph { icon: Icons.shared-check; tint: Theme.accent; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+}
+
+export component MoveDialog inherits DialogShell {
+    property <int> current: ModDialogs.target >= 0 ? Mods.rows[ModDialogs.target].group : -2;
+
+    function choose(group: int) {
+        ModDialogs.moving = false;
+        if group != root.current { Mods.move-to(ModDialogs.target, group); }
+    }
+
+    open: ModDialogs.moving;
+    panel-width: 400px;
+    title: Strings.mods-move;
+    hint: ModDialogs.target >= 0 ? Mods.rows[ModDialogs.target].name : ModDialogs.amount(Mods.selected);
+    dismissed => { ModDialogs.moving = false; }
+    opened => { root.take-focus(); }
+
+    choices := Flickable {
+        height: round(min(320px, choices-column.preferred-height) / 1phx) * 1phx;
+        interactive: !Gestures.locked;
+        content-height: choices-column.preferred-height;
+
+        choices-column := VerticalLayout {
+            width: choices.width;
+            alignment: start;
+            spacing: 2px;
+
+            PickRow {
+                icon: Icons.close;
+                text: Strings.mods-no-group;
+                current: root.current == -1;
+                clicked => { root.choose(-1); }
+            }
+            for group[index] in Mods.groups: PickRow {
+                icon: Icons.modmanager-group;
+                text: group.name;
+                current: root.current == index;
+                clicked => { root.choose(index); }
+            }
+        }
+    }
+
+    DialogButtons {
+        cancelled => { ModDialogs.moving = false; }
+
+        ActionButton {
+            icon: Icons.modmanager-group;
+            text: Strings.mods-new-group;
+            clicked => { ModDialogs.new-group(true); }
+        }
+    }
+}
+
+component PortraitTile inherits Rectangle {
+    in property <image> face;
+    in property <string> name;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 84px;
+    border-radius: 8px;
+    background: root.selected ? Theme.accent-soft : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    Rectangle {
+        x: round((root.width - self.width) / 2 / 1phx) * 1phx;
+        y: 6px;
+        width: 54px;
+        height: 54px;
+        border-radius: 8px;
+        background: Theme.surface;
+        clip: true;
+
+        Image {
+            width: 54px;
+            height: 54px;
+            source: root.face;
+        }
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: root.selected ? 2px : 1px;
+            border-color: root.selected ? Theme.accent : Theme.glass-border;
+        }
+    }
+
+    CenteredText {
+        x: 4px;
+        y: 62px;
+        width: root.width - 8px;
+        height: 18px;
+        text: root.name;
+        color: root.selected || touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+        font-size: 11px;
+        font-weight: 500;
+        overflow: elide;
+        horizontal-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+}
+
+export component IconDialog inherits DialogShell {
+    property <int> picker;
+    property <int> picks: Files.picks;
+    property <int> columns: 6;
+
+    init => {
+        root.picker = Files.next-owner;
+        Files.next-owner += 1;
+    }
+
+    changed picks => {
+        if root.open && Files.picked-owner == root.picker { Mods.icon-from-file(Files.picked-path); }
+    }
+
+    open: ModDialogs.picturing;
+    panel-width: 580px;
+    panel-height: 541px;
+    title: Strings.mods-change-icon;
+    dismissed => { ModDialogs.picturing = false; }
+    opened => {
+        portraits.content-y = 0;
+        root.take-focus();
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 16px;
+
+        Rectangle {
+            width: 240px;
+            height: 135px;
+            border-radius: 8px;
+            background: Theme.hover;
+            clip: true;
+
+            Picture { source: Mods.icon.preview; }
+            Rectangle {
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Theme.glass-border;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+
+            Text {
+                text: Mods.rows[Mods.icon.index].name;
+                color: Theme.primary-text;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: Mods.icon.source == ModIconSource.custom ? Strings.mods-icon-custom + ": " + Mods.icon.label
+                    : Mods.icon.source == ModIconSource.character ? Strings.mods-icon-character + ": " + Mods.icon.label
+                    : Mods.icon.has-original ? Strings.mods-icon-original
+                    : Strings.mods-icon-none;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                overflow: elide;
+            }
+            Rectangle { vertical-stretch: 1; }
+            if Mods.icon.failed: Text {
+                text: Strings.mods-icon-failed;
+                color: Theme.danger;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 4px; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                ActionButton {
+                    icon: Icons.shared-image-add;
+                    text: Strings.mods-icon-choose;
+                    clicked => { Files.browse(root.picker, "", PathKind.image); }
+                }
+                ActionButton {
+                    enabled: Mods.icon.source != ModIconSource.original;
+                    icon: Icons.shared-undo;
+                    text: Mods.icon.has-original ? Strings.mods-icon-reset : Strings.mods-icon-remove;
+                    clicked => { Mods.icon-original(); }
+                }
+            }
+        }
+    }
+
+    SectionTitle {
+        vertical-stretch: 0;
+        text: Strings.mods-icon-portraits;
+    }
+
+    portraits := Flickable {
+        property <length> tile: floor((self.width - 4px * (root.columns - 1)) / root.columns / 1phx) * 1phx;
+        property <int> count: Mods.icon-people.length;
+
+        vertical-stretch: 1;
+        interactive: !Gestures.locked;
+        content-height: ceil(self.count / root.columns) * 88px - 4px;
+
+        for who[index] in Mods.icon-people: PortraitTile {
+            x: mod(index, root.columns) * (portraits.tile + 4px);
+            y: floor(index / root.columns) * 88px;
+            width: portraits.tile;
+            face: who.face;
+            name: who.name;
+            selected: Mods.icon.source == ModIconSource.character && Mods.icon.slug == who.slug;
+            clicked => { Mods.icon-from-character(who.slug); }
+        }
+    }
+
+    DialogButtons {
+        confirm: Strings.mods-save;
+        ready: Mods.icon.changed;
+        cancelled => { ModDialogs.picturing = false; }
+        confirmed => {
+            Mods.save-icon();
+            ModDialogs.picturing = false;
+        }
+    }
+}
+
+export component AddModsDialog inherits DialogShell {
+    property <int> picked;
+    property <string> query;
+
+    open: ModDialogs.adding;
+    panel-width: 480px;
+    panel-height: 520px;
+    title: Strings.mods-add-title + " \"" + Mods.groups[ModDialogs.group].name + "\"";
+    dismissed => { ModDialogs.adding = false; }
+    opened => {
+        root.picked = 0;
+        root.query = "";
+        search.text = "";
+        choices.content-y = 0;
+        search.start-editing();
+    }
+
+    search := TextField {
+        vertical-stretch: 0;
+        icon: Icons.settings-search;
+        placeholder: Strings.mods-add-search;
+        edited(text) => { root.query = text; choices.content-y = 0; }
+    }
+
+    choices := Flickable {
+        vertical-stretch: 1;
+        interactive: !Gestures.locked;
+        content-height: choices-column.preferred-height;
+
+        choices-column := VerticalLayout {
+            width: choices.width;
+            alignment: start;
+
+            for mod[index] in Mods.rows: VerticalLayout {
+                if mod.group != ModDialogs.group && Mods.matches(mod.name + " " + mod.author, root.query): PickRow {
+                    checkable: true;
+                    checked: Mods.add-checks[index];
+                    text: mod.name;
+                    details: mod.group >= 0 ? Mods.groups[mod.group].name : "";
+                    clicked => {
+                        root.picked += Mods.add-checks[index] ? -1 : 1;
+                        Mods.add-checks[index] = !Mods.add-checks[index];
+                    }
+                }
+            }
+        }
+
+        if choices-column.preferred-height == 0px: Text {
+            y: 0px;
+            width: choices.width;
+            height: choices.height;
+            text: Strings.mods-add-none;
+            color: Theme.tertiary-text;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    DialogButtons {
+        confirm: root.picked > 0 ? Strings.mods-add-button + " " + ModDialogs.amount(root.picked) : Strings.mods-add-button;
+        ready: root.picked > 0;
+        cancelled => { ModDialogs.adding = false; }
+        confirmed => {
+            ModDialogs.adding = false;
+            Mods.add-to-group(ModDialogs.group);
+        }
+    }
+}
+
+component BundleRow inherits Rectangle {
+    in property <ModPick> pick;
+    in property <string> tag;
+    in property <color> tint: Theme.tertiary-text;
+    callback clicked();
+
+    height: 48px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Motion.hover; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            Checkbox { checked: root.pick.checked; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Portrait {
+                face: root.pick.face;
+                size: 28px;
+                opacity: root.pick.checked ? 1 : 0.5;
+                animate opacity { duration: Motion.hover; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 1px;
+
+            Text {
+                text: root.pick.name;
+                color: root.pick.checked ? Theme.primary-text : Theme.secondary-text;
+                font-size: 13px;
+                font-weight: 500;
+                overflow: elide;
+                animate color { duration: Motion.hover; }
+            }
+            Text {
+                text: (root.pick.files == 0 ? "" : root.pick.files + " " + (root.pick.files == 1 ? Strings.mods-file : Strings.mods-files.to-lowercase()) + ", ") + ModDialogs.size(root.pick.size);
+                color: Theme.tertiary-text;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        if root.tag != "": VerticalLayout {
+            alignment: center;
+            Badge {
+                keep-case: true;
+                text: root.tag;
+                tint: root.tint;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+}
+
+component BundleList inherits VerticalLayout {
+    in property <string> heading;
+    in property <string> empty;
+    in property <length> room;
+    in property <bool> mark-installed;
+    in property <bool> mark-remote;
+
+    property <bool> all: Mods.bundle-count == Mods.bundle.length;
+
+    public function reset() { choices.content-y = 0; }
+
+    spacing: 8px;
+
+    if Mods.bundle.length > 0: HorizontalLayout {
+        height: 32px;
+
+        CenteredText {
+            horizontal-stretch: 1;
+            text: root.heading;
+            color: Theme.tertiary-text;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        if Mods.bundle.length > 1: ActionButton {
+            text: root.all ? Strings.mods-select-none : Strings.mods-select-all;
+            clicked => { Mods.check-all-bundle(!root.all); }
+        }
+    }
+
+    choices := Flickable {
+        height: Mods.bundle.length == 0 ? 120px : round(min(264px, root.room, self.content-height) / 1phx) * 1phx;
+        interactive: !Gestures.locked;
+        content-height: Mods.bundle.length * 48px;
+
+        for pick[index] in Mods.bundle: BundleRow {
+            property <bool> owned: root.mark-installed && pick.installed;
+
+            y: index * 48px;
+            width: choices.width;
+            pick: pick;
+            tag: self.owned ? Strings.mods-import-installed : root.mark-remote && pick.remote ? Strings.mods-import-download : "";
+            tint: !self.owned ? Theme.tertiary-text : Mods.as-profile ? Theme.success : Theme.warning;
+            clicked => { Mods.check-bundle(index); }
+        }
+
+        if Mods.bundle.length == 0: Text {
+            y: 0px;
+            width: choices.width;
+            height: choices.height;
+            text: root.empty;
+            color: Theme.tertiary-text;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component ImportDialog inherits DialogShell {
+    property <int> picker;
+    property <int> picks: Files.picks;
+    property <bool> keep;
+    property <int> group;
+    property <bool> clashing: !Mods.as-profile && Mods.bundle-installed > 0;
+    property <bool> ready: Mods.bundle-count > 0 && (!Mods.as-profile || name.text != "");
+
+    function submit() {
+        if !root.open || !root.ready { return; }
+        ModDialogs.importing = false;
+        if Mods.as-profile { Mods.import-profile(name.text); } else { Mods.import-mods(root.group, root.keep); }
+    }
+
+    init => {
+        root.picker = Files.next-owner;
+        Files.next-owner += 1;
+        Mods.importer = root.picker;
+    }
+
+    changed picks => {
+        if Files.picked-owner == root.picker {
+            Mods.begin-import(Files.picked-path, Mods.as-profile);
+            root.keep = false;
+            root.group = 0;
+            name.text = Mods.bundle-name;
+            list.reset();
+            ModDialogs.importing = true;
+        }
+    }
+
+    open: ModDialogs.importing;
+    panel-width: 520px;
+    title: Mods.as-profile ? Strings.mods-profile-import : Strings.mods-import-title;
+    hint: Mods.bundle-source;
+    dismissed => { ModDialogs.importing = false; }
+    opened => { root.take-focus(); }
+
+    VerticalLayout {
+        spacing: 8px;
+
+        name := TextField {
+            visible: Mods.as-profile;
+            height: Mods.as-profile ? 32px : 0px;
+            placeholder: Strings.mods-profile-name;
+            max-length: 32;
+            accepted => { if self.focused { root.submit(); } }
+        }
+        list := BundleList {
+            heading: ModDialogs.amount(Mods.bundle.length) + " " + Strings.mods-import-found;
+            empty: Strings.mods-import-none;
+            room: root.height - 380px;
+            mark-installed: true;
+            mark-remote: Mods.as-profile;
+        }
+    }
+
+    if root.clashing: HorizontalLayout {
+        height: 32px;
+        spacing: 8px;
+
+        Glyph { icon: Icons.shared-warning; size: 16px; tint: Theme.warning; }
+        CenteredText {
+            horizontal-stretch: 1;
+            text: ModDialogs.amount(Mods.bundle-installed) + " " + (Mods.bundle-installed == 1 ? Strings.mods-import-clash-one : Strings.mods-import-clash-many);
+            color: Theme.primary-text;
+            font-size: 12px;
+            overflow: elide;
+        }
+        PillSwitch {
+            compact: true;
+            background: Theme.hover;
+            options: [{ text: Strings.mods-import-replace }, { text: Strings.mods-import-keep }];
+            selected: root.keep ? 1 : 0;
+            selection-changed(index) => { root.keep = index == 1; }
+        }
+    }
+
+    DialogButtons {
+        confirm: Mods.as-profile || Mods.bundle-count == 0 ? Strings.mods-import-button : Strings.mods-import-button + " " + ModDialogs.amount(Mods.bundle-count);
+        ready: root.ready;
+        cancelled => { ModDialogs.importing = false; }
+        confirmed => { root.submit(); }
+
+        if !Mods.as-profile && Mods.bundle.length > 0: Dropdown {
+            least-width: 180px;
+            icon: Icons.modmanager-group;
+            options: Mods.bundle-groups;
+            selected <=> root.group;
+        }
+    }
+}
+
+component FormatCard inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> hint;
+    in property <string> size;
+    in property <bool> current;
+    callback clicked();
+
+    height: 60px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    border-radius: 10px;
+    background: root.current ? Theme.accent-soft : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover;
+    border-width: 1px;
+    border-color: root.current ? Theme.accent.with-alpha(0.45) : Theme.glass-border;
+    animate background, border-color { duration: Motion.hover; }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+
+        Glyph { icon: root.icon; size: 18px; tint: root.current ? Preferences.icon-hover : Preferences.icon-colour; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.title;
+                    color: Theme.primary-text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    horizontal-stretch: 0;
+                    text: root.size;
+                    color: Theme.secondary-text;
+                    font-size: 12px;
+                }
+            }
+            Text {
+                text: root.hint;
+                color: Theme.tertiary-text;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+}
+
+export component ExportDialog inherits DialogShell {
+    property <bool> light;
+
+    open: ModDialogs.exporting;
+    panel-width: 560px;
+    title: Strings.mods-export-title + " \"" + Mods.bundle-name + "\"";
+    dismissed => { ModDialogs.exporting = false; }
+    opened => {
+        root.light = false;
+        list.reset();
+        root.take-focus();
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        FormatCard {
+            icon: Icons.shared-folder;
+            title: Strings.mods-export-zip;
+            hint: Strings.mods-export-zip-hint;
+            size: ModDialogs.size(Mods.bundle-size);
+            current: !root.light;
+            clicked => { root.light = false; }
+        }
+        FormatCard {
+            icon: Icons.lua-script;
+            title: Strings.mods-export-file;
+            hint: Strings.mods-export-file-hint;
+            size: ModDialogs.size(Mods.bundle-local-size);
+            current: root.light;
+            clicked => { root.light = true; }
+        }
+    }
+
+    list := BundleList {
+        heading: Mods.bundle-count + " " + Strings.mods-files-enabled + " " + ModDialogs.amount(Mods.bundle.length);
+        empty: Strings.mods-export-none;
+        room: root.height - 380px;
+        mark-remote: root.light;
+    }
+
+    DialogButtons {
+        confirm: Mods.bundle-count > 0 ? Strings.mods-profile-export + " " + ModDialogs.amount(Mods.bundle-count) : Strings.mods-profile-export;
+        ready: Mods.bundle-count > 0;
+        cancelled => { ModDialogs.exporting = false; }
+        confirmed => {
+            ModDialogs.exporting = false;
+            Mods.export-profile(root.light);
+        }
+    }
+}
+
+component DropTile inherits Rectangle {
+    in property <ModCharacter> who;
+    property <bool> over: Drag.within(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+
+    changed over => {
+        if root.over { Drag.slug = root.who.slug; Drag.name = root.who.name; } else if Drag.slug == root.who.slug { Drag.slug = ""; }
+    }
+
+    width: 48px;
+    height: 48px;
+
+    Portrait {
+        x: 4px;
+        y: 4px;
+        face: root.who.chip;
+        size: 40px;
+        icon-size: 22px;
+    }
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: 46px;
+        height: 46px;
+        border-radius: 23px;
+        border-width: 2px;
+        border-color: Theme.accent;
+        opacity: root.over ? 1 : 0;
+        animate opacity { duration: Motion.hover; }
+    }
+}
+
+component DropButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    callback entered(bool);
+
+    property <bool> over: Drag.within(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+
+    changed over => { root.entered(root.over); }
+
+    width: ceil(label.preferred-width / 1phx) * 1phx;
+    height: 32px;
+    border-radius: 8px;
+    background: root.over ? Theme.accent-soft : Theme.hover;
+    border-width: root.over ? 2px : 1px;
+    border-color: root.over ? Theme.accent : Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    label := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        Glyph { icon: root.icon; }
+        CenteredText {
+            text: root.text;
+            color: Theme.primary-text;
+            font-size: 12px;
+            font-weight: 600;
+        }
+    }
+}
+
+component DropDock inherits FrostedPanel {
+    property <int> columns: max(1, floor((root.width - 24px) / 48px));
+    property <length> inset: floor((root.width - root.columns * 48px) / 2 / 1phx) * 1phx;
+
+    height: 48px + ceil(Mods.characters.length / root.columns) * 48px + 8px;
+    border-radius: 12px;
+
+    CenteredText {
+        x: 16px;
+        y: 8px;
+        width: root.width - 340px;
+        height: 32px;
+        text: Drag.slug == "" ? Strings.mods-drop-character : Drag.name;
+        color: Drag.slug == "" ? Theme.secondary-text : Theme.primary-text;
+        font-size: 13px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    HorizontalLayout {
+        x: root.width - self.width - 8px;
+        y: 8px;
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 8px;
+
+        if Drag.grouped: DropButton {
+            icon: Icons.close;
+            text: Strings.mods-drop-ungroup;
+            entered(over) => { Drag.aim-group(-1, over); }
+        }
+        DropButton {
+            icon: Icons.modmanager-group;
+            text: Strings.mods-new-group;
+            entered(over) => { Drag.fresh = over; }
+        }
+    }
+
+    for who[index] in Mods.characters: DropTile {
+        x: root.inset + mod(index, root.columns) * 48px;
+        y: 48px + floor(index / root.columns) * 48px;
+        who: who;
+    }
+}
+
+component DragGhost inherits Rectangle {
+    property <ModRow> mod: Mods.rows[Drag.index];
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+    height: 44px;
+    border-radius: 10px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: Theme.shadow;
+
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 14px;
+        spacing: 10px;
+
+        if !Drag.many: Rectangle {
+            width: 56px;
+
+            Rectangle {
+                y: 6px;
+                height: 32px;
+                border-radius: 6px;
+                background: Theme.hover;
+                clip: true;
+
+                Picture { source: root.mod.thumb; icon-size: 16px; }
+            }
+        }
+        if Drag.many: HorizontalLayout {
+            padding-left: 8px;
+            Glyph { icon: Icons.sidebar-mod-manager; size: 16px; tint: Preferences.icon-hover; }
+        }
+        CenteredText {
+            text: Drag.many ? ModDialogs.amount(Mods.selected) : root.mod.name;
+            color: Theme.primary-text;
+            font-size: 13px;
+            font-weight: 600;
+        }
+    }
+}
+
+component FileDrop inherits Rectangle {
+    opacity: Mods.hovering ? 1 : 0;
+    visible: self.opacity > 0;
+    animate opacity { duration: Motion.hover; }
+
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: root.width - 16px;
+        height: root.height - 16px;
+        border-radius: 12px;
+        background: Theme.backdrop.with-alpha(0.85);
+        border-width: 2px;
+        border-color: Mods.hover-valid ? Theme.accent : Theme.danger;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+
+            HorizontalLayout {
+                alignment: center;
+                padding-bottom: 8px;
+
+                Image {
+                    width: 36px;
+                    height: 36px;
+                    source: Mods.hover-valid ? Icons.shared-import : Icons.shared-warning;
+                    colorize: Mods.hover-valid ? Theme.accent : Theme.danger;
+                }
+            }
+            Text {
+                text: Mods.hover-valid ? Strings.mods-drop-title : Strings.mods-drop-invalid;
+                color: Theme.primary-text;
+                font-size: 18px;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: Mods.hover-valid ? Mods.hover-name : Strings.mods-drop-invalid-hint;
+                color: Theme.secondary-text;
+                font-size: 13px;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component IssueRow inherits Rectangle {
+    in property <ModIssue> issue;
+    callback fix();
+
+    property <color> tint: root.issue.state == ModIssueState.fixed ? Theme.success : root.issue.severe ? Theme.danger : Theme.warning;
+
+    border-radius: 10px;
+    background: Theme.hover;
+    border-width: 1px;
+    border-color: Theme.glass-border;
+
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 8px;
+                background: root.tint.with-alpha(0.14);
+                animate background { duration: Motion.toggle; }
+
+                Image {
+                    x: 8px;
+                    y: 8px;
+                    width: 16px;
+                    height: 16px;
+                    source: root.issue.state == ModIssueState.fixed ? Icons.shared-check : root.issue.severe ? Icons.shared-danger : Icons.shared-warning;
+                    colorize: root.tint;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.issue.mod;
+                color: Theme.primary-text;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.issue.text;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+
+            if root.issue.state != ModIssueState.fixed: ActionButton {
+                busy: root.issue.state == ModIssueState.fixing;
+                enabled: !Mods.repairing || self.busy;
+                text: root.issue.fix;
+                clicked => { root.fix(); }
+            }
+            if root.issue.state == ModIssueState.fixed: CenteredText {
+                height: 32px;
+                text: Strings.mods-repair-fixed;
+                color: Theme.success;
+                font-size: 12px;
+                font-weight: 600;
+            }
+        }
+    }
+}
+
+export component AnalyseDialog inherits DialogShell {
+    property <bool> clean: !Mods.scanning && Mods.issues-open == 0;
+    property <bool> listing: !Mods.scanning && Mods.issues.length > 0;
+
+    open: Mods.analysing;
+    panel-width: 600px;
+    panel-height: 500px;
+    title: Strings.mods-analyse-title;
+    dismissed => { Mods.analysing = false; }
+    opened => {
+        problems.content-y = 0;
+        root.take-focus();
+    }
+
+    if !root.listing: VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        spacing: 6px;
+
+        HorizontalLayout {
+            alignment: center;
+            padding-bottom: 8px;
+
+            Image {
+                width: 32px;
+                height: 32px;
+                source: Mods.scanning ? Icons.settings-search : Icons.shared-check;
+                colorize: Mods.scanning ? Preferences.icon-dim : Theme.success;
+            }
+        }
+        Text {
+            text: Mods.scanning ? Strings.mods-analyse-scanning : Strings.mods-analyse-clean;
+            color: Theme.primary-text;
+            font-size: 15px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: Mods.scanning ? Mods.scan-name : ModDialogs.amount(Mods.scan-total);
+            color: Theme.secondary-text;
+            font-size: 12px;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        if Mods.scanning: HorizontalLayout {
+            alignment: center;
+            padding-top: 10px;
+
+            ProgressBar {
+                width: 260px;
+                value: Mods.scan-step / max(1, Mods.scan-total);
+            }
+        }
+    }
+
+    if root.listing: HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+
+        Text {
+            text: root.clean ? Strings.mods-analyse-clean : Mods.issues-open + " " + (Mods.issues-open == 1 ? Strings.mods-analyse-problem : Strings.mods-analyse-problems);
+            color: root.clean ? Theme.success : Theme.secondary-text;
+            font-size: 13px;
+            font-weight: 600;
+        }
+    }
+
+    problems := Flickable {
+        vertical-stretch: root.listing ? 1 : 0;
+        min-height: 0px;
+        preferred-height: 0px;
+        max-height: root.listing ? 10000px : 0px;
+        interactive: !Gestures.locked;
+        content-height: ceil(problem-list.preferred-height / 1phx) * 1phx;
+
+        problem-list := VerticalLayout {
+            width: problems.width;
+            alignment: start;
+            spacing: 6px;
+
+            for issue[index] in Mods.issues: IssueRow {
+                issue: issue;
+                fix => { Mods.repair(index); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        height: 32px;
+        spacing: 8px;
+
+        if !Mods.scanning: ActionButton {
+            enabled: !Mods.repairing;
+            icon: Icons.shared-refresh;
+            text: Strings.mods-analyse-again;
+            clicked => { Mods.analyse(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        ActionButton {
+            text: Mods.scanning ? Strings.confirm-cancel : Strings.mods-analyse-close;
+            clicked => { Mods.analysing = false; }
+        }
+        if !Mods.scanning && (Mods.issues-fixable > 0 || Mods.repairing): ActionButton {
+            primary: true;
+            busy: Mods.repairing;
+            text: Mods.repairing ? Strings.mods-repairing : Strings.mods-repair-all + " (" + Mods.issues-fixable + ")";
+            clicked => { Mods.repair(-1); }
+        }
+    }
+}
+
+export component ModsPage inherits Rectangle {
+    in property <bool> shown;
+    property <length> margin: 16px;
+    property <length> top: 58px;
+    property <bool> filters-open;
+    property <bool> listing: root.shown && Mods.viewing < 0;
+    property <bool> picking: root.listing && Mods.scope == "";
+    property <bool> browsing: root.listing && Mods.scope != "";
+    property <int> picks: Menu.picks;
+    property <int> confirms: Confirm.answers;
+    property <int> prompts: Prompt.answers;
+    property <bool> accepting: root.shown && !ModDialogs.busy;
+    property <bool> dragging: Drag.active;
+
+    init => {
+        RowMenu.owner = Menu.next-owner;
+        Menu.next-owner += 1;
+    }
+
+    changed accepting => { Mods.droppable = root.accepting; }
+
+    changed dragging => {
+        if root.dragging {
+            Drag.top = list.absolute-position.y;
+            Drag.bottom = root.absolute-position.y + root.height - root.margin - dock.height;
+            escape.focus();
+        }
+    }
+
+    changed picks => {
+        if Menu.picked-owner == RowMenu.owner { RowMenu.picked(Menu.picked-index); }
+    }
+
+    changed confirms => {
+        if Confirm.answer { ModDialogs.confirmed(Confirm.answer-owner); }
+    }
+
+    changed prompts => { ModDialogs.answered(Prompt.answer-owner, Prompt.value); }
+
+    changed shown => {
+        if root.shown { Mods.refresh(); } else { root.filters-open = false; }
+    }
+
+    changed browsing => {
+        if root.browsing { escape.focus(); }
+    }
+
+    escape := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if Drag.active && event.text == Key.Escape { Drag.cancel(); return accept; }
+            if root.browsing && event.text == Key.Escape { Mods.enter(""); return accept; }
+            reject
+        }
+    }
+
+    Reveal {
+        x: root.margin + 4px;
+        y: 16px;
+        height: 34px;
+        shown: root.shown && !root.browsing;
+        delay: Motion.hover;
+        rise: 0px;
+
+        Text {
+            text: Strings.nav-mod-manager;
+            color: Theme.primary-text;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    Reveal {
+        x: root.margin + 4px;
+        y: 18px;
+        width: ceil(crumbs.preferred-width / 1phx) * 1phx;
+        height: 34px;
+        shown: root.browsing;
+        delay: Motion.hover;
+        rise: 0px;
+
+        crumb-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Sounds.play(); Mods.enter(""); }
+
+            crumbs := HorizontalLayout {
+                spacing: 8px;
+
+                Glyph {
+                    icon: Icons.shared-chevron;
+                    tint: crumb-touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
+                    rotation: 90deg;
+                }
+                CenteredText {
+                    text: Strings.mods-characters;
+                    color: crumb-touch.has-hover ? Theme.primary-text : Theme.tertiary-text;
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+                CenteredText {
+                    text: "/";
+                    color: Theme.tertiary-text;
+                    font-size: 16px;
+                }
+                CenteredText {
+                    text: Mods.scope-name;
+                    color: Theme.primary-text;
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+            }
+        }
+    }
+
+    switcher := Reveal {
+        x: root.width - self.width - root.margin;
+        y: 17px;
+        width: profile.width;
+        height: 32px;
+        shown: root.listing;
+        delay: Motion.hover;
+        rise: 0px;
+
+        Frost {
+            profile := MenuButton {
+                icon: Icons.settings-people;
+                text: Mods.profiles[Mods.profile].name;
+                menu-width: 220px;
+                current: Mods.profile;
+                options: Mods.profile-options;
+                picked(index) => {
+                    if index < Mods.profiles.length {
+                        Mods.use-profile(index);
+                    } else {
+                        Mods.profile-form = index == Mods.profiles.length ? -1 : -2;
+                        Mods.managing = true;
+                    }
+                }
+            }
+        }
+    }
+
+    Reveal {
+        x: switcher.x - self.width - 8px;
+        y: 17px;
+        width: self.preferred-width;
+        height: 32px;
+        shown: root.picking;
+        delay: Motion.hover;
+        rise: 0px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            FrostButton {
+                icon: Icons.settings-search;
+                text: Strings.mods-analyse;
+                clicked => { Mods.analyse(); }
+            }
+            FrostButton {
+                icon: Icons.modmanager-list;
+                text: Strings.mods-all-mods + " (" + Mods.total + ")";
+                clicked => { Mods.enter("*"); }
+            }
+        }
+    }
+
+    Reveal {
+        x: root.margin;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: root.height - root.top - root.margin;
+        shown: root.picking;
+        delay: Motion.hover;
+
+        people := Flickable {
+            interactive: !Gestures.locked;
+            content-height: cards.height;
+
+            cards := CharacterGrid { width: people.width; }
+        }
+    }
+
+    browser := Reveal {
+        x: root.margin;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: root.height - root.top - root.margin;
+        shown: root.browsing;
+        delay: Motion.hover;
+
+        HorizontalLayout {
+            height: 32px;
+            spacing: 8px;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 32px;
+
+                Rectangle {
+                    x: -2px;
+                    y: -2px;
+                    width: parent.width + 4px;
+                    height: parent.height + 4px;
+                    border-radius: 10px;
+                    border-width: 2px;
+                    border-color: Theme.accent.with-alpha(0.06);
+                    opacity: search.focused ? 1 : 0;
+                    animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+                }
+
+                Frost {
+                    search := TextField {
+                        icon: Icons.settings-search;
+                        placeholder: Strings.mods-search;
+                        text <=> Mods.query;
+                        edited => { Mods.filter(); }
+                    }
+                }
+            }
+
+            Frost {
+                width: filter.width;
+
+                filter := BarButton {
+                    icon: Icons.modmanager-filter;
+                    icon-size: 16px;
+                    text: Strings.mods-filters;
+                    count: filter-panel.count;
+                    open: root.filters-open;
+                    clicked => {
+                        Menu.close();
+                        root.filters-open = !root.filters-open;
+                    }
+                }
+            }
+
+            Frost {
+                width: sort.width;
+
+                sort := Dropdown {
+                    least-width: 150px;
+                    icon: Icons.modmanager-sort;
+                    options: [
+                        { text: Strings.mods-sort-custom },
+                        { text: Strings.mods-sort-name-asc, divided: true },
+                        { text: Strings.mods-sort-name-desc },
+                        { text: Strings.mods-sort-added-new, divided: true },
+                        { text: Strings.mods-sort-added-old },
+                        { text: Strings.mods-sort-updated-new },
+                        { text: Strings.mods-sort-enabled, divided: true },
+                    ];
+                    selected <=> Mods.sort;
+                }
+            }
+
+            Frost {
+                width: view.width;
+                border-radius: 9px;
+
+                view := PillSwitch {
+                    compact: true;
+                    background: Theme.hover;
+                    options: [
+                        { icon: Icons.modmanager-list },
+                        { icon: Icons.modmanager-grid },
+                    ];
+                    selected: Mods.view;
+                    selection-changed(index) => { Mods.view = index; }
+                }
+            }
+        }
+
+        Rectangle { height: 10px; }
+
+        Rectangle {
+            height: 32px;
+
+            ActionBar {
+                opacity: Mods.selected > 0 ? 0 : 1;
+                visible: self.opacity > 0;
+                animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+            }
+
+            SelectionBar {
+                opacity: Mods.selected > 0 ? 1 : 0;
+                visible: self.opacity > 0;
+                animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+            }
+        }
+
+        Rectangle { height: 12px; }
+
+        list := Flickable {
+            vertical-stretch: 1;
+            interactive: !Gestures.locked && Drag.hover < 0;
+            content-height: ceil(column.preferred-height / 1phx) * 1phx;
+
+            column := VerticalLayout {
+                width: list.width;
+                alignment: start;
+
+                for group[index] in Mods.groups: VerticalLayout {
+                    property <bool> present: group.count > 0 || (!Mods.filtering && (group.empty || Mods.everything));
+
+                    padding-bottom: self.present ? 6px : 0px;
+
+                    if self.present: GroupBox {
+                        group: group;
+                        index: index;
+                    }
+                }
+
+                groups-end := Rectangle { height: 0px; }
+
+                if Mods.shown > Mods.ungrouped && Mods.ungrouped > 0: Text {
+                    height: 30px;
+                    text: Strings.mods-ungrouped + " (" + Mods.ungrouped + ")";
+                    color: Theme.secondary-text;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                ModList {
+                    group: -1;
+                    count: Mods.ungrouped;
+                }
+            }
+        }
+    }
+
+    if Mods.shown == 0: HorizontalLayout {
+        opacity: browser.fade;
+        visible: self.opacity > 0;
+        x: 0;
+        y: root.top + 86px;
+        width: root.width;
+        height: root.height - root.top * 2 - 86px;
+        alignment: center;
+
+        VerticalLayout {
+            alignment: center;
+
+            Gate {
+                icon: Mods.filtering ? Icons.settings-search : Icons.sidebar-mod-manager;
+                title: Mods.filtering ? Strings.mods-no-results : Strings.mods-empty;
+                hint: Mods.filtering ? Strings.mods-no-results-hint : Strings.mods-empty-hint;
+            }
+        }
+    }
+
+    ModViewer {
+        property <length> offset: self.active ? 0px : 24px;
+        animate offset { duration: self.active ? Motion.toggle : Motion.hover; easing: ease-out-quart; delay: self.active ? Motion.hover : 0ms; }
+
+        x: root.margin + round(self.offset / 1phx) * 1phx;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: root.height - root.top - root.margin;
+        active: root.shown && Mods.viewing >= 0;
+        opacity: self.active ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: self.active ? Motion.toggle : Motion.hover; easing: ease-out-quart; delay: self.active ? Motion.hover : 0ms; }
+        back => { Mods.viewing = -1; }
+    }
+
+    Timer {
+        property <length> top: list.absolute-position.y + 40px;
+        property <length> step: Drag.y < self.top ? 8px : Drag.y > Drag.bottom - 40px && Drag.y < Drag.bottom ? -8px : 0px;
+
+        interval: 16ms;
+        running: Drag.active && self.step != 0px;
+        triggered => { list.content-y = clamp(list.content-y + self.step, min(0px, list.height - list.content-height), 0px); }
+    }
+
+    Rectangle {
+        property <length> top: max(groups-end.absolute-position.y, list.absolute-position.y);
+        property <bool> over: Drag.grouped && Drag.within(list.absolute-position.x, self.top, list.width, Drag.bottom - self.top);
+
+        changed over => { Drag.aim-group(-1, self.over); }
+
+        x: root.margin;
+        y: round((self.top - root.absolute-position.y) / 1phx) * 1phx;
+        width: root.width - root.margin * 2;
+        height: max(0px, round((Drag.bottom - self.top - 8px) / 1phx) * 1phx);
+        border-radius: 12px;
+        background: Theme.accent.with-alpha(0.06);
+        border-width: 2px;
+        border-color: Theme.accent;
+        opacity: self.over ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Motion.hover; }
+
+        if Mods.ungrouped == 0 && parent.height > 32px: Text {
+            text: Strings.mods-drop-ungroup;
+            color: Theme.primary-text;
+            font-size: 13px;
+            font-weight: 600;
+        }
+    }
+
+    if Drag.active && Drag.target >= 0 && Drag.mark-y >= Drag.top - 6px: Rectangle {
+        x: round((Drag.mark-x - root.absolute-position.x) / 1phx) * 1phx;
+        y: round((Drag.mark-y - root.absolute-position.y) / 1phx) * 1phx;
+        width: round(Drag.mark-width / 1phx) * 1phx;
+        height: round(Drag.mark-height / 1phx) * 1phx;
+        border-radius: 1px;
+        background: Theme.accent;
+    }
+
+    dock := DropDock {
+        property <length> offset: Drag.active ? 0px : 16px;
+        animate offset { duration: Drag.active ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+
+        x: root.margin;
+        y: root.height - self.height - root.margin + round(self.offset / 1phx) * 1phx;
+        width: root.width - root.margin * 2;
+        opacity: Drag.active ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Drag.active ? Motion.toggle : Motion.hover; easing: ease-out-quart; }
+    }
+
+    if Drag.active: TouchArea {
+        changed has-hover => { if self.has-hover { Drag.cancel(); } }
+    }
+
+    if Drag.active: DragGhost {
+        property <length> at: Drag.x - root.absolute-position.x;
+
+        x: round((self.at + 12px + self.width > root.width ? self.at - 12px - self.width : self.at + 12px) / 1phx) * 1phx;
+        y: round((Drag.y - root.absolute-position.y + 12px) / 1phx) * 1phx;
+    }
+
+    if root.filters-open: TouchArea {
+        clicked => { root.filters-open = false; }
+        scroll-event(event) => {
+            root.filters-open = false;
+            reject
+        }
+    }
+
+    filter-panel := FilterPanel {
+        x: round((filter.absolute-position.x - root.absolute-position.x + filter.width - self.width) / 1phx) * 1phx;
+        y: root.top + 32px + 6px;
+        open: root.filters-open;
+        close => { root.filters-open = false; }
+    }
+
+    FileDrop { }
+}

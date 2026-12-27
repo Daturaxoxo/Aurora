@@ -304,6 +304,272 @@ export struct AddonDetail {
     update: bool,
 }
 
+export enum ModStatus {
+    none,
+    local,
+    current,
+    update,
+}
+
+export struct ModRow {
+    id: int,
+    name: string,
+    author: string,
+    version: string,
+    status: ModStatus,
+    note: string,
+    thumb: image,
+    cover: image,
+    character: image,
+    slug: string,
+    enabled: bool,
+    selected: bool,
+    shown: bool,
+    group: int,
+    slot: int,
+}
+
+export enum ModIconSource {
+    original,
+    custom,
+    character,
+}
+
+export struct ModIcon {
+    index: int,
+    source: ModIconSource,
+    slug: string,
+    label: string,
+    preview: image,
+    has-original: bool,
+    failed: bool,
+    changed: bool,
+}
+
+export struct ModCharacter {
+    slug: string,
+    name: string,
+    art: image,
+    face: image,
+    chip: image,
+    count: int,
+    updates: int,
+}
+
+export struct ModFile {
+    name: string,
+    size: string,
+    enabled: bool,
+}
+
+export struct ModChange {
+    version: string,
+    date: string,
+    text: string,
+}
+
+export struct ModDetail {
+    index: int,
+    category: string,
+    description: string,
+    character: image,
+    character-name: string,
+    character-pick: int,
+    remote: bool,
+    page-id: string,
+    size: float,
+    files-enabled: int,
+    published: string,
+    updated: string,
+    installed: string,
+    tags: [string],
+    own-tags: [string],
+    files: [ModFile],
+    changes: [ModChange],
+}
+
+export struct ModPick {
+    name: string,
+    face: image,
+    files: int,
+    size: float,
+    remote: bool,
+    installed: bool,
+    checked: bool,
+}
+
+export enum ModIssueState {
+    found,
+    fixing,
+    fixed,
+}
+
+export struct ModIssue {
+    mod: string,
+    text: string,
+    fix: string,
+    severe: bool,
+    manual: bool,
+    state: ModIssueState,
+}
+
+export struct ModGroup {
+    name: string,
+    collapsed: bool,
+    count: int,
+    enabled-count: int,
+    selected-count: int,
+    empty: bool,
+}
+
+export struct ModProfile {
+    name: string,
+    description: string,
+    created: string,
+    used: string,
+    count: int,
+    mods: [string],
+}
+
+export global Mods {
+    in-out property <[ModProfile]> profiles;
+    in-out property <[MenuOption]> profile-options;
+    in-out property <int> profile;
+    in-out property <bool> managing;
+    in-out property <int> profile-form: -2;
+    in-out property <[ModRow]> rows;
+    in-out property <[ModGroup]> groups;
+    in-out property <int> ungrouped;
+    in-out property <[bool]> add-checks;
+    in-out property <[ModCharacter]> characters;
+    in-out property <[MenuOption]> character-picks;
+    in-out property <string> scope;
+    in-out property <string> scope-name;
+    in-out property <bool> everything;
+    in-out property <int> total;
+    in-out property <int> viewing: -1;
+    in-out property <int> viewer-tab;
+    in-out property <ModDetail> detail;
+    in-out property <image> banner;
+    in-out property <string> query;
+    in-out property <[MenuOption]> character-options;
+    in-out property <[bool]> character-checks;
+    in-out property <[MenuOption]> category-options;
+    in-out property <[bool]> category-checks;
+    in-out property <bool> hide-nsfw;
+    in-out property <bool> nsfw-only;
+    in-out property <bool> hide-outdated;
+    out property <int> filter-count: (Mods.hide-nsfw ? 1 : 0) + (Mods.nsfw-only ? 1 : 0) + (Mods.hide-outdated ? 1 : 0);
+    in-out property <int> tab;
+    in-out property <int> count-all;
+    in-out property <int> count-enabled;
+    in-out property <int> count-disabled;
+    in-out property <int> count-updates;
+    in-out property <int> shown;
+    out property <bool> filtering: Mods.shown < Mods.count-all;
+    in-out property <int> sort;
+    in-out property <int> view;
+    in-out property <int> selected;
+    in-out property <int> selected-grouped;
+    callback filter();
+    callback refresh();
+    callback enable-all();
+    callback disable-all();
+    callback clear-checks();
+    callback update-all();
+    callback check-updates();
+    callback collapse-all();
+    callback expand-all();
+    callback open-folder();
+    callback reload();
+    callback clear-selection();
+    callback select-shown();
+    callback enable-selected();
+    callback disable-selected();
+    callback delete-selected();
+    callback select(int, bool);
+    callback toggle(int, bool);
+    callback delete(int);
+    callback rename(int, string);
+    in-out property <ModIcon> icon;
+    in-out property <[ModCharacter]> icon-people;
+    callback begin-icon(int);
+    callback icon-from-file(string);
+    callback icon-from-character(string);
+    callback icon-original();
+    callback save-icon();
+    callback reveal(int);
+    callback open-page(int);
+    callback move-to(int, int);
+    callback place(int, int, bool);
+    callback open(int);
+    callback use-profile(int);
+    callback create-profile(string, string, bool);
+    callback edit-profile(int, string, string);
+    callback duplicate-profile(int);
+    callback delete-profile(int);
+    in-out property <[ModPick]> bundle;
+    in-out property <string> bundle-name;
+    in-out property <string> bundle-source;
+    in-out property <int> bundle-count;
+    in-out property <int> bundle-installed;
+    in-out property <float> bundle-size;
+    in-out property <float> bundle-local-size;
+    in-out property <[MenuOption]> bundle-groups;
+    in-out property <int> importer;
+    in-out property <bool> as-profile;
+    in-out property <bool> droppable;
+    in-out property <bool> hovering;
+    in-out property <bool> hover-valid;
+    in-out property <string> hover-name;
+    in-out property <bool> analysing;
+    in-out property <bool> scanning;
+    in-out property <int> scan-step;
+    in-out property <int> scan-total;
+    in-out property <string> scan-name;
+    in-out property <[ModIssue]> issues;
+    in-out property <int> issues-open;
+    in-out property <int> issues-fixable;
+    in-out property <bool> repairing;
+    callback analyse();
+    callback repair(int);
+    callback begin-import(string, bool);
+    callback begin-export(int);
+    callback check-bundle(int);
+    callback check-all-bundle(bool);
+    callback import-mods(int, bool);
+    callback import-profile(string);
+    callback export-profile(bool);
+    callback enter(string);
+    callback set-character(int, int);
+    callback assign(int, string);
+    callback add-tag(int, string);
+    callback remove-tag(int, int);
+    callback set-note(int, string);
+    callback toggle-file(int, bool);
+    callback update(int);
+    callback reinstall(int);
+    callback view-3d(int);
+    callback open-author(int);
+    callback collapse-group(int);
+    callback toggle-group(int, bool);
+    callback select-group(int, bool);
+    callback create-group(string, bool, int);
+    callback rename-group(int, string);
+    callback begin-adding();
+    callback add-to-group(int);
+    pure callback matches(string, string) -> bool;
+    callback ungroup(int);
+    callback delete-group(int);
+
+    public function reset-filters() {
+        Mods.hide-nsfw = false;
+        Mods.nsfw-only = false;
+        Mods.hide-outdated = false;
+        Mods.clear-checks();
+    }
+}
+
 export global Addons {
     in-out property <[AddonRow]> rows;
     in-out property <int> selected: -1;
@@ -332,6 +598,9 @@ export global Addons {
 export enum PathKind {
     folder,
     file,
+    image,
+    archive,
+    mod-profile,
 }
 
 export global Files {

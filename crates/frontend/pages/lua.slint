@@ -495,6 +495,7 @@ export component LuaPage inherits Rectangle {
             { text: Strings.lua-export-ue4ss, icon: Icons.shared-export },
             { text: Strings.lua-delete, icon: Icons.shared-delete, danger: true },
         ];
+        Menu.multiple = false;
         Menu.selected = -1;
         Menu.highlight = -1;
         Menu.x = round(x / 1phx) * 1phx;

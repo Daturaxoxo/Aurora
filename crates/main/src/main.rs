@@ -1,7 +1,7 @@
 mod handlers;
 mod library;
 
-use handlers::pages::{addons, console, games, home, lua, modules, settings};
+use handlers::pages::{addons, console, games, home, lua, mods, modules, settings};
 use handlers::{
     colors, config, files, fonts, language, links, shortcuts, sounds, toasts, viewer, window,
 };
@@ -54,6 +54,7 @@ fn main() -> Result<(), slint::PlatformError> {
     lua::register(&main_window);
     modules::register(&main_window);
     addons::register(&main_window);
+    mods::register(&main_window);
     effects::register(&main_window);
     viewer::register(&main_window);
 

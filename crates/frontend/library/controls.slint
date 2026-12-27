@@ -1,9 +1,39 @@
 import { Theme } from "../global/theme.slint";
 import { Motion, Typography, Gestures, Hotkey, Shortcuts, Preferences, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
-import { Menu, MenuOption, Hint } from "overlays.slint";
+import { Menu, MenuOption, TipArea } from "overlays.slint";
 import { Strings } from "../global/translations.slint";
 import { Files, PathKind, ColorText } from "../global/data.slint";
+
+export component CenteredText {
+    in property <string> text;
+    in property <brush> color;
+    in property <length> font-size: 12px;
+    in property <int> font-weight: 400;
+    in property <length> letter-spacing;
+    in property <TextOverflow> overflow: clip;
+    in property <TextHorizontalAlignment> horizontal-alignment: left;
+    property <length> cap: label.font-metrics.cap-height > 0 ? label.font-metrics.cap-height : label.font-metrics.ascent * 0.7;
+
+    horizontal-stretch: 0;
+    min-width: 0px;
+    preferred-width: ceil(label.preferred-width / 1phx) * 1phx;
+    preferred-height: label.preferred-height;
+
+    label := Text {
+        y: round(((root.height + root.cap) / 2 - self.font-metrics.ascent) / 1phx) * 1phx;
+        width: root.width;
+        height: self.preferred-height;
+        text: root.text;
+        color: root.color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        letter-spacing: root.letter-spacing;
+        overflow: root.overflow;
+        horizontal-alignment: root.horizontal-alignment;
+        animate color { duration: Motion.hover; }
+    }
+}
 
 export struct PillOption {
     icon: image,
@@ -48,13 +78,11 @@ component PillSegment inherits Rectangle {
                 animate colorize { duration: Motion.hover; }
             }
         }
-        Text {
+        if root.option.text != "": CenteredText {
             text: root.option.text;
             color: root.selected || root.hovered ? Theme.primary-text : Theme.secondary-text;
             font-size: root.compact ? 12px : 13px;
             font-weight: root.selected ? 600 : 500;
-            vertical-alignment: center;
-            animate color { duration: Motion.hover; }
         }
     }
 }
@@ -113,7 +141,7 @@ export component PillSwitch inherits Rectangle {
             spacing: 6px;
 
             if option.icon.width > 0: Rectangle { width: root.icon-size; }
-            Text {
+            if option.text != "": Text {
                 text: option.text;
                 font-size: root.compact ? 12px : 13px;
                 font-weight: 600;
@@ -169,38 +197,6 @@ export component ActionButton inherits Rectangle {
     in property <string> tooltip;
     callback clicked();
 
-    property <int> tip-id;
-    property <bool> tipping: root.tooltip != "" && touch.has-hover && !touch.pressed;
-
-    init => {
-        root.tip-id = Hint.next-owner;
-        Hint.next-owner += 1;
-    }
-
-    function show-tip() {
-        Hint.text = root.tooltip;
-        Hint.x = round((root.absolute-position.x + root.width / 2) / 1phx) * 1phx;
-        Hint.y = round((root.absolute-position.y + root.height + 6px) / 1phx) * 1phx;
-        Hint.top = round(root.absolute-position.y / 1phx) * 1phx;
-        Hint.owner = root.tip-id;
-        Hint.shown = true;
-        Hint.warm = true;
-    }
-
-    changed tipping => {
-        if root.tipping && Hint.warm {
-            root.show-tip();
-        } else if !root.tipping && Hint.owner == root.tip-id {
-            Hint.shown = false;
-        }
-    }
-
-    Timer {
-        interval: Motion.tooltip-delay;
-        running: root.tipping && !(Hint.shown && Hint.owner == root.tip-id);
-        triggered => { root.show-tip(); }
-    }
-
     property <bool> live: root.enabled && !root.busy;
     property <bool> hovered: touch.has-hover && root.live;
     property <bool> held: touch.pressed && root.live;
@@ -224,7 +220,8 @@ export component ActionButton inherits Rectangle {
     animate background { duration: Motion.hover; }
     animate opacity { duration: Motion.hover; }
 
-    touch := TouchArea {
+    touch := TipArea {
+        tooltip: root.tooltip;
         enabled: root.live;
         mouse-cursor: root.live ? pointer : default;
         clicked => { Sounds.play(); root.clicked(); }
@@ -286,22 +283,22 @@ export component Badge inherits Rectangle {
     in property <color> tint;
     in property <bool> keep-case;
 
-    width: ceil(label.preferred-width / 1phx) * 1phx + 18px;
+    width: ceil((label.preferred-width - label.letter-spacing) / 1phx) * 1phx + 16px;
     height: 20px;
     border-radius: 6px;
     background: root.tint.with-alpha(0.14);
     border-width: 1px;
     border-color: root.tint.with-alpha(0.35);
 
-    label := Text {
+    label := CenteredText {
         x: 8px;
+        width: self.preferred-width;
         height: parent.height;
         text: root.keep-case ? root.text : root.text.to-uppercase();
         color: root.tint;
         font-size: 10px;
         font-weight: 700;
         letter-spacing: 0.6px;
-        vertical-alignment: center;
     }
 }
 
@@ -464,13 +461,27 @@ export component Dropdown inherits Rectangle {
     in-out property <int> selected;
     in property <bool> enabled: true;
     in property <length> least-width: 160px;
+    in property <bool> multiple;
+    in-out property <[bool]> checked;
+    in property <string> placeholder: Strings.dropdown-none;
+    in property <image> icon;
+    in property <bool> tint-icon: true;
+    in property <bool> summary;
     callback selected-changed(int);
+    callback checked-changed(int, bool);
 
     property <int> id;
     property <bool> open: Menu.open && Menu.owner == root.id;
     property <bool> hovered: touch.has-hover && root.enabled;
     property <bool> held: touch.pressed && root.enabled;
     property <int> picks: Menu.picks;
+    property <int> toggles: Menu.toggles;
+    property <length> text-x: root.icon.width > 0 ? 36px : 12px;
+    property <length> text-width: root.width - root.text-x - 33px;
+    property <length> comma-width: round(comma.preferred-width / 1phx) * 1phx;
+    property <int> count: round(counter.preferred-width / 1px);
+    property <bool> many: root.summary && root.count > 1;
+    property <bool> pictured: root.summary && root.count == 1 && round(pictures.preferred-width / 1px) > 0;
 
     init => {
         root.id = Menu.next-owner;
@@ -484,14 +495,22 @@ export component Dropdown inherits Rectangle {
         }
     }
 
+    changed toggles => {
+        if Menu.picked-owner == root.id {
+            root.checked-changed(Menu.picked-index, root.checked[Menu.picked-index]);
+        }
+    }
+
     changed enabled => {
         if !root.enabled && root.open { Menu.close(); }
     }
 
     function show() {
         Menu.options = root.options;
-        Menu.selected = root.selected;
-        Menu.highlight = root.selected;
+        Menu.multiple = root.multiple;
+        Menu.checks = root.checked;
+        Menu.selected = root.multiple ? -1 : root.selected;
+        Menu.highlight = root.multiple ? 0 : root.selected;
         Menu.x = round(root.absolute-position.x / 1phx) * 1phx;
         Menu.y = round(root.absolute-position.y / 1phx) * 1phx;
         Menu.width = root.width;
@@ -500,7 +519,7 @@ export component Dropdown inherits Rectangle {
         Menu.open = true;
     }
 
-    width: max(root.least-width, ceil((measure.preferred-width + 45px) / 1phx) * 1phx);
+    width: max(root.least-width, ceil((measure.preferred-width + root.text-x + 33px) / 1phx) * 1phx);
     height: 32px;
     border-radius: 8px;
     opacity: root.enabled ? 1 : 0.4;
@@ -537,17 +556,125 @@ export component Dropdown inherits Rectangle {
         y: root.held ? 1px : 0px;
         animate y { duration: Motion.hover; easing: ease-out-quart; }
 
-        Text {
+        counter := HorizontalLayout {
+            width: 0px;
+            height: 0px;
+            visible: false;
+
+            for on in root.checked: Rectangle { width: on ? 1px : 0px; }
+        }
+
+        pictures := HorizontalLayout {
+            width: 0px;
+            height: 0px;
+            visible: false;
+
+            for option[index] in root.options: Rectangle {
+                width: option.picture && index < root.checked.length && root.checked[index] ? 1px : 0px;
+            }
+        }
+
+        if root.pictured: Rectangle {
+            x: 8px;
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: Theme.hover;
+            clip: true;
+
+            for option[index] in root.options: Image {
+                width: 20px;
+                height: 20px;
+                source: option.icon;
+                visible: option.picture && index < root.checked.length && root.checked[index];
+            }
+        }
+
+        if root.icon.width > 0 && !root.pictured: Image {
             x: 12px;
-            width: parent.width - 45px;
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+            width: 16px;
+            height: 16px;
+            source: root.icon;
+            image-fit: contain;
+            colorize: !root.tint-icon ? transparent : root.hovered || root.open ? Preferences.icon-hover : Preferences.icon-colour;
+            animate colorize { duration: Motion.hover; }
+        }
+
+        comma := Text {
+            text: ", ";
+            font-size: 12px;
+            font-weight: 600;
+            visible: false;
+        }
+
+        if root.many: CenteredText {
+            x: root.text-x;
+            width: root.text-width;
+            height: parent.height;
+            text: root.count + " " + Strings.dropdown-selected;
+            color: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        if root.multiple && !root.many: Rectangle {
+            property <length> joined: max(0px, picked.preferred-width - root.comma-width);
+            property <bool> overflowing: self.joined > root.text-width;
+
+            x: root.text-x;
+            width: root.text-width;
+            height: parent.height;
+
+            Rectangle {
+                width: parent.overflowing ? max(0px, parent.width - ceil(dots.preferred-width / 1phx) * 1phx) : parent.width;
+                clip: true;
+
+                picked := HorizontalLayout {
+                    x: -root.comma-width;
+                    height: parent.height;
+
+                    for option[index] in root.options: HorizontalLayout {
+                        if root.checked[index]: CenteredText {
+                            text: ", " + option.text;
+                            color: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+                            font-weight: 600;
+                        }
+                    }
+                }
+            }
+
+            dots := CenteredText {
+                x: parent.width - self.width;
+                width: self.preferred-width;
+                height: parent.height;
+                text: "…";
+                visible: parent.overflowing;
+                color: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
+                font-weight: 600;
+            }
+
+            CenteredText {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                visible: parent.joined <= 0px;
+                color: Theme.tertiary-text;
+                font-weight: 500;
+                overflow: elide;
+            }
+        }
+
+        if !root.multiple: CenteredText {
+            x: root.text-x;
+            width: root.text-width;
             height: parent.height;
             text: root.selected >= 0 && root.selected < root.options.length ? root.options[root.selected].text : "";
             color: root.hovered || root.open ? Theme.primary-text : Theme.secondary-text;
-            font-size: 12px;
             font-weight: 600;
             overflow: elide;
-            vertical-alignment: center;
-            animate color { duration: Motion.hover; }
         }
 
         Image {
@@ -661,7 +788,7 @@ export component TextField inherits Rectangle {
         height: root.field-height + 4px;
         border-radius: 10px;
         border-width: 2px;
-        border-color: (root.has-error ? Theme.danger : Theme.accent).with-alpha(0.25);
+        border-color: root.has-error ? Theme.danger.with-alpha(0.2) : Theme.accent.with-alpha(0.06);
         opacity: root.focused && !root.read-only ? 1 : 0;
         animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
     }
@@ -676,7 +803,7 @@ export component TextField inherits Rectangle {
             : Theme.hover;
         border-width: 1px;
         border-color: root.has-error ? Theme.danger.with-alpha(0.6)
-            : root.focused && !root.read-only ? Theme.accent.with-alpha(0.5)
+            : root.focused && !root.read-only ? Theme.accent.with-alpha(0.28)
             : Theme.glass-border;
         animate background { duration: Motion.hover; }
 
