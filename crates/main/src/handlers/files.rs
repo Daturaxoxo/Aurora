@@ -62,7 +62,7 @@ fn pick(start: &str, kind: PathKind) -> Option<std::path::PathBuf> {
         PathKind::File => dialog.pick_file(),
         PathKind::Image => dialog.add_filter("Images", &["png", "jpg", "jpeg", "webp"]).pick_file(),
         PathKind::Archive => dialog.add_filter("Archives", &["zip", "7z", "rar"]).pick_file(),
-        PathKind::ModProfile => dialog.add_filter("Mod profiles", &["auprofile", "zip"]).pick_file(),
+        PathKind::ModProfile => dialog.add_filter("Mod profiles", &["zip"]).pick_file(),
     }
 }
 

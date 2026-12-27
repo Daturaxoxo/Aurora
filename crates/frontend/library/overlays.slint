@@ -289,12 +289,14 @@ component MenuRow inherits Rectangle {
                 font-size: 12px;
                 font-weight: root.selected || root.ticked ? 600 : 500;
                 vertical-alignment: center;
+                overflow: elide;
                 animate color { duration: Motion.hover; }
             }
             if root.option.details != "": Text {
                 text: root.option.details;
                 color: Theme.tertiary-text;
                 font-size: 11px;
+                overflow: elide;
             }
         }
     }
@@ -346,7 +348,7 @@ export component DropdownMenu inherits Rectangle {
     }
 
     panel := Rectangle {
-        width: max(Menu.width, ceil(column.preferred-width / 1phx) * 1phx);
+        width: max(Menu.width, min(360px, ceil(column.preferred-width / 1phx) * 1phx));
         height: root.panel-height;
         x: !root.open && self.opacity == 0 ? -10000px : round(clamp(Menu.x, root.edge, max(root.edge, root.width - self.width - root.edge)) / 1phx) * 1phx;
         y: round((clamp(root.above ? Menu.y - root.gap - self.height : Menu.y + Menu.anchor + root.gap, root.edge, max(root.edge, root.height - self.height - root.edge)) + root.offset) / 1phx) * 1phx;
@@ -626,19 +628,21 @@ component ToastView inherits Rectangle {
 
                     VerticalLayout {
                         spacing: 2px;
-                        alignment: start;
+                        alignment: center;
 
                         Text {
                             text: root.item.title;
                             color: Theme.primary-text;
                             font-size: 13px;
                             font-weight: 600;
+                            min-width: 0px;
                             wrap: word-wrap;
                         }
                         if root.item.message != "": Text {
                             text: root.item.message;
                             color: Theme.secondary-text;
                             font-size: 12px;
+                            min-width: 0px;
                             wrap: word-wrap;
                         }
                         if root.item.action != "": HorizontalLayout {

@@ -283,7 +283,7 @@ export component Badge inherits Rectangle {
     in property <color> tint;
     in property <bool> keep-case;
 
-    width: ceil((label.preferred-width - label.letter-spacing) / 1phx) * 1phx + 16px;
+    width: min(ceil((label.preferred-width - label.letter-spacing) / 1phx) * 1phx + 16px, 160px);
     height: 20px;
     border-radius: 6px;
     background: root.tint.with-alpha(0.14);
@@ -292,7 +292,8 @@ export component Badge inherits Rectangle {
 
     label := CenteredText {
         x: 8px;
-        width: self.preferred-width;
+        width: min(self.preferred-width, root.width - 16px + self.letter-spacing);
+        overflow: elide;
         height: parent.height;
         text: root.keep-case ? root.text : root.text.to-uppercase();
         color: root.tint;
@@ -461,6 +462,7 @@ export component Dropdown inherits Rectangle {
     in-out property <int> selected;
     in property <bool> enabled: true;
     in property <length> least-width: 160px;
+    in property <length> most-width: 280px;
     in property <bool> multiple;
     in-out property <[bool]> checked;
     in property <string> placeholder: Strings.dropdown-none;
@@ -519,7 +521,7 @@ export component Dropdown inherits Rectangle {
         Menu.open = true;
     }
 
-    width: max(root.least-width, ceil((measure.preferred-width + root.text-x + 33px) / 1phx) * 1phx);
+    width: max(root.least-width, min(root.most-width, ceil((measure.preferred-width + root.text-x + 33px) / 1phx) * 1phx));
     height: 32px;
     border-radius: 8px;
     opacity: root.enabled ? 1 : 0.4;

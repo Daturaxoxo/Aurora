@@ -3,7 +3,7 @@ use archive::{ArchiveExtractor, ArchiveFormat};
 use log::*;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -174,6 +174,33 @@ pub fn extract(archive: &Path, dir: &Path) -> io::Result<()> {
             zip.extract(dir).map_err(io::Error::other)
         }
     }
+}
+
+pub fn read_zipped(archive: &Path, name: &str) -> io::Result<String> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(archive)?).map_err(io::Error::other)?;
+    io::read_to_string(zip.by_name(name).map_err(io::Error::other)?)
+}
+
+pub fn compress(
+    archive: &Path,
+    root: &Path,
+    files: &[PathBuf],
+    (name, text): (&str, &str),
+) -> io::Result<()> {
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .large_file(true);
+    let mut zip = zip::ZipWriter::new(fs::File::create(archive)?);
+    zip.start_file(name, options).map_err(io::Error::other)?;
+    zip.write_all(text.as_bytes())?;
+    for file in files {
+        let name = file.strip_prefix(root).map_err(io::Error::other)?;
+        let name = name.to_string_lossy().replace('\\', "/");
+        zip.start_file(name, options).map_err(io::Error::other)?;
+        io::copy(&mut fs::File::open(file)?, &mut zip)?;
+    }
+    zip.finish().map_err(io::Error::other)?;
+    Ok(())
 }
 
 fn extract_7z(archive: &Path, dir: &Path) -> io::Result<()> {

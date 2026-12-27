@@ -213,6 +213,7 @@ export component InfoBox inherits Rectangle {
                         color: index == 0 ? Theme.primary-text : Theme.secondary-text;
                         font-size: 12px;
                         font-weight: index == 0 ? 500 : 400;
+                        min-width: 0px;
                         wrap: word-wrap;
                     }
                     if line.link != "": HorizontalLayout {

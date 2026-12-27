@@ -56,13 +56,14 @@ struct View {
 }
 
 pub fn register(main_window: &MainWindow) {
-    main_window.global::<ModelViewer>().on_open(open);
+    main_window.global::<ModelViewer>().on_open(|| {
+        if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+            open(dir);
+        }
+    });
 }
 
-fn open() {
-    let Some(dir) = rfd::FileDialog::new().pick_folder() else {
-        return;
-    };
+pub fn open(dir: PathBuf) {
     let window = match ModelViewerWindow::new() {
         Ok(w) => w,
         Err(e) => {

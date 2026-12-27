@@ -57,11 +57,13 @@ global ModDialogs {
     }
 
     public function delete(index: int) {
+        if !Preferences.confirm-mod-deletion { Mods.delete(index); return; }
         ModDialogs.target = index;
         ModDialogs.ask-delete(ModDialogs.deleting-mod, "\"" + Mods.rows[index].name + "\"", Strings.mods-delete-text);
     }
 
     public function delete-selected() {
+        if !Preferences.confirm-mod-deletion { Mods.delete-selected(); return; }
         ModDialogs.ask-delete(ModDialogs.deleting-selected, ModDialogs.amount(Mods.selected), Mods.selected == 1 ? Strings.mods-delete-text : Strings.mods-delete-many-text);
     }
 
@@ -352,7 +354,7 @@ component BarButton inherits Rectangle {
     property <bool> held: touch.pressed;
     property <color> glyph-tint: root.primary ? Theme.text-on-accent : root.lit ? Preferences.icon-hover : Preferences.icon-colour;
 
-    width: ceil(row.preferred-width / 1phx) * 1phx;
+    width: min(ceil(row.preferred-width / 1phx) * 1phx, 240px);
     height: 32px;
     border-radius: 8px;
     background: root.primary ? (root.held ? Theme.accent-pressed : root.lit ? Theme.accent-hover : Theme.accent)
@@ -381,6 +383,7 @@ component BarButton inherits Rectangle {
             text: root.text;
             color: root.primary ? Theme.text-on-accent : root.lit ? Theme.primary-text : Theme.secondary-text;
             font-weight: 600;
+            overflow: elide;
         }
         if root.count > 0: Rectangle {
             width: max(18px, ceil(number.preferred-width / 1phx) * 1phx + 10px);
@@ -455,6 +458,8 @@ component FilterPanel inherits Rectangle {
     changed menu-open => {
         if !root.menu-open && root.open { scope.focus(); }
     }
+
+    changed count => { Mods.filter(); }
 
     ticks := HorizontalLayout {
         width: 0px;
@@ -1818,7 +1823,7 @@ component Chip inherits Rectangle {
     in property <image> icon;
     in property <color> tint: Theme.primary-text;
 
-    width: ceil(row.preferred-width / 1phx) * 1phx;
+    width: min(ceil(row.preferred-width / 1phx) * 1phx, 240px);
     height: 24px;
     border-radius: 7px;
     background: Theme.backdrop.with-alpha(0.75);
@@ -1836,6 +1841,7 @@ component Chip inherits Rectangle {
             color: root.tint;
             font-size: 11px;
             font-weight: 600;
+            overflow: elide;
         }
     }
 }
@@ -2008,7 +2014,7 @@ component Tag inherits Rectangle {
 
     property <color> tint: root.own ? Theme.accent : Theme.accent-strong;
 
-    width: ceil(label.preferred-width / 1phx) * 1phx + (root.own ? 34px : 20px);
+    width: min(ceil(label.preferred-width / 1phx) * 1phx + (root.own ? 34px : 20px), 240px);
     height: 24px;
     border-radius: 6px;
     background: root.tint.with-alpha(0.1);
@@ -2041,7 +2047,8 @@ component Tag inherits Rectangle {
 
     label := CenteredText {
         x: 10px;
-        width: self.preferred-width;
+        width: min(self.preferred-width, root.width - (root.own ? 34px : 20px));
+        overflow: elide;
         height: parent.height;
         text: root.text;
         color: root.tint;
@@ -2264,6 +2271,7 @@ component ModViewer inherits Rectangle {
                             text: Mods.detail.description != "" ? Mods.detail.description : Strings.mods-no-description;
                             color: Mods.detail.description != "" ? Theme.secondary-text : Theme.tertiary-text;
                             font-size: 13px;
+                            min-width: 0px;
                             wrap: word-wrap;
                         }
 
@@ -2396,6 +2404,7 @@ component ModViewer inherits Rectangle {
                                 text: change.text;
                                 color: Theme.secondary-text;
                                 font-size: 13px;
+                                min-width: 0px;
                                 wrap: word-wrap;
                             }
                         }
@@ -2673,7 +2682,7 @@ component ProfileCard inherits Rectangle {
                         spacing: 6px;
 
                         CenteredText {
-                            text: root.profile.count + " " + (root.profile.count == 1 ? Strings.mods-mod-enabled-one : Strings.mods-mods-enabled-many);
+                            text: ModDialogs.amount(root.profile.count);
                             color: fold-touch.has-hover ? Theme.primary-text : Theme.secondary-text;
                             font-size: 12px;
                             font-weight: 600;
@@ -2749,7 +2758,7 @@ export component ProfilesDialog inherits DialogShell {
                     profile: profile;
                     index: index;
                     active: index == Mods.profile;
-                    removable: Mods.profiles.length > 1;
+                    removable: index > 0;
                 }
                 if root.open && Mods.profile-form == index: ProfileForm {
                     index: index;
@@ -2824,6 +2833,8 @@ component PickRow inherits Rectangle {
             text: root.details;
             color: Theme.tertiary-text;
             font-size: 12px;
+            max-width: 160px;
+            overflow: elide;
         }
         if root.current: Glyph { icon: Icons.shared-check; tint: Theme.accent; }
     }
@@ -2991,7 +3002,7 @@ export component IconDialog inherits DialogShell {
                 overflow: elide;
             }
             Text {
-                text: Mods.icon.source == ModIconSource.custom ? Strings.mods-icon-custom + ": " + Mods.icon.label
+                text: Mods.icon.source == ModIconSource.custom ? Strings.mods-icon-custom + (Mods.icon.label != "" ? ": " + Mods.icon.label : "")
                     : Mods.icon.source == ModIconSource.character ? Strings.mods-icon-character + ": " + Mods.icon.label
                     : Mods.icon.has-original ? Strings.mods-icon-original
                     : Strings.mods-icon-none;
@@ -3341,6 +3352,7 @@ export component ImportDialog inherits DialogShell {
 
         if !Mods.as-profile && Mods.bundle.length > 0: Dropdown {
             least-width: 180px;
+            most-width: 240px;
             icon: Icons.modmanager-group;
             options: Mods.bundle-groups;
             selected <=> root.group;
@@ -3574,7 +3586,7 @@ component DropDock inherits FrostedPanel {
 component DragGhost inherits Rectangle {
     property <ModRow> mod: Mods.rows[Drag.index];
 
-    width: ceil(row.preferred-width / 1phx) * 1phx;
+    width: min(ceil(row.preferred-width / 1phx) * 1phx, 320px);
     height: 44px;
     border-radius: 10px;
     background: Theme.surface;
@@ -3611,6 +3623,7 @@ component DragGhost inherits Rectangle {
             color: Theme.primary-text;
             font-size: 13px;
             font-weight: 600;
+            overflow: elide;
         }
     }
 }
@@ -3715,6 +3728,7 @@ component IssueRow inherits Rectangle {
                 text: root.issue.text;
                 color: Theme.secondary-text;
                 font-size: 12px;
+                min-width: 0px;
                 wrap: word-wrap;
             }
         }
@@ -3863,6 +3877,7 @@ export component ModsPage inherits Rectangle {
     property <int> prompts: Prompt.answers;
     property <bool> accepting: root.shown && !ModDialogs.busy;
     property <bool> dragging: Drag.active;
+    property <int> order: Mods.sort;
 
     init => {
         RowMenu.owner = Menu.next-owner;
@@ -3871,7 +3886,10 @@ export component ModsPage inherits Rectangle {
 
     changed accepting => { Mods.droppable = root.accepting; }
 
+    changed order => { Mods.filter(); }
+
     changed dragging => {
+        Mods.dragging = root.dragging;
         if root.dragging {
             Drag.top = list.absolute-position.y;
             Drag.bottom = root.absolute-position.y + root.height - root.margin - dock.height;
@@ -3894,7 +3912,7 @@ export component ModsPage inherits Rectangle {
     }
 
     changed browsing => {
-        if root.browsing { escape.focus(); }
+        if root.browsing { escape.focus(); } else { root.filters-open = false; }
     }
 
     escape := FocusScope {
@@ -3925,42 +3943,51 @@ export component ModsPage inherits Rectangle {
     }
 
     Reveal {
-        x: root.margin + 4px;
-        y: 18px;
+        x: root.margin;
+        y: 17px;
         width: ceil(crumbs.preferred-width / 1phx) * 1phx;
-        height: 34px;
+        height: 32px;
         shown: root.browsing;
         delay: Motion.hover;
         rise: 0px;
 
-        crumb-touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Sounds.play(); Mods.enter(""); }
+        Frost {
+            Rectangle {
+                background: crumb-touch.pressed ? Theme.pressed : crumb-touch.has-hover ? Theme.pressed.mix(Theme.hover, 0.5) : Theme.hover;
+                animate background { duration: Motion.hover; }
+            }
 
-            crumbs := HorizontalLayout {
-                spacing: 8px;
+            crumb-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Sounds.play(); Mods.enter(""); }
 
-                Glyph {
-                    icon: Icons.shared-chevron;
-                    tint: crumb-touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
-                    rotation: 90deg;
-                }
-                CenteredText {
-                    text: Strings.mods-characters;
-                    color: crumb-touch.has-hover ? Theme.primary-text : Theme.tertiary-text;
-                    font-size: 16px;
-                    font-weight: 600;
-                }
-                CenteredText {
-                    text: "/";
-                    color: Theme.tertiary-text;
-                    font-size: 16px;
-                }
-                CenteredText {
-                    text: Mods.scope-name;
-                    color: Theme.primary-text;
-                    font-size: 16px;
-                    font-weight: 600;
+                crumbs := HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 14px;
+                    spacing: 8px;
+
+                    Glyph {
+                        icon: Icons.shared-chevron;
+                        tint: crumb-touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
+                        rotation: 90deg;
+                    }
+                    CenteredText {
+                        text: Strings.mods-characters;
+                        color: crumb-touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+                        font-size: 14px;
+                        font-weight: 600;
+                    }
+                    CenteredText {
+                        text: "/";
+                        color: Theme.tertiary-text;
+                        font-size: 14px;
+                    }
+                    CenteredText {
+                        text: Mods.scope-name;
+                        color: Theme.primary-text;
+                        font-size: 14px;
+                        font-weight: 600;
+                    }
                 }
             }
         }

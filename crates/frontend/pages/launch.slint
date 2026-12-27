@@ -169,6 +169,7 @@ component ArgumentRow inherits Rectangle {
             text: root.option.description;
             color: Theme.secondary-text;
             font-size: 12px;
+            min-width: 0px;
             wrap: word-wrap;
         }
     }
@@ -280,6 +281,7 @@ component ConfigBrowser inherits HorizontalLayout {
                 text: root.current.description;
                 color: Theme.secondary-text;
                 font-size: 13px;
+                min-width: 0px;
                 wrap: word-wrap;
             }
 

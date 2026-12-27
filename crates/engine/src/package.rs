@@ -172,7 +172,7 @@ pub fn install(engine: &dyn Engine, modules_allowed: bool) -> Result<PathBuf> {
         .join(INSTALL_FOLDER);
     let package = game_dir(engine.id()).join("package");
     let config_path = Path::new(CONFIG_PATH);
-    let mut everlight = crate::cfg::EverlightConfig::load(&package.join(&config_path))?;
+    let mut everlight = crate::cfg::EverlightConfig::load(&package.join(config_path))?;
     everlight.security.third_party_modules = modules_allowed;
     #[cfg(windows)]
     {

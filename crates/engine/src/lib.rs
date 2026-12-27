@@ -18,6 +18,7 @@ pub mod monitor;
 pub mod nte;
 pub mod package;
 pub mod pathfind;
+pub mod profiles;
 pub mod sp;
 
 pub static ENGINES: &[&dyn Engine] = &[&nte::Nte::new(), &sp::Sp::new()];
@@ -431,6 +432,7 @@ impl dyn Launcher {
 pub trait ModManager {
     fn mod_dirs(&self) -> Option<Vec<PathBuf>>;
     fn layout_backup(&self) -> Option<PathBuf>;
+    fn profiles_dir(&self) -> Option<PathBuf>;
     fn naming(&self) -> ModNaming;
 
     /* install, toggle, list… */

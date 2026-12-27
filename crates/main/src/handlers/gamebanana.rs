@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
-use engine::{Engine, mods};
+use engine::Engine;
+use engine::mods::{self, PakMods};
 use log::*;
 use md5::{Digest, Md5};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -412,13 +413,14 @@ pub fn pictures(urls: &[String], ready: impl Fn(usize, Result<PathBuf>) + Sync) 
 
 pub fn installed(engine: &dyn Engine) -> Result<Vec<Installed>> {
     let manager = engine.mod_manager().context("no mod manager")?;
-    Ok(mods::scan(manager)?
+    let list = PakMods::load(engine.id(), manager)?;
+    Ok(mods::list(&list.entries)
         .into_iter()
         .filter_map(|found| {
-            let path = found.path?;
+            let path = found.path.clone()?;
             let source = source(engine.id(), &found.id, &path)?;
             Some(Installed {
-                id: found.id,
+                id: found.id.clone(),
                 path,
                 source,
             })
@@ -724,22 +726,53 @@ fn apply(entry: &Entry, file: &Path) -> Result<PathBuf> {
         listener();
     }
 
+    let game = entry.job.game;
     let manager = entry.engine.mod_manager().context("no mod manager")?;
-    let old = entry.replace.as_ref().map(|found| found.path.as_path());
-    let (mod_id, path) = mods::install_download(manager, file, old)?;
+    let mut files = vec![file.to_path_buf()];
+    let mut enabled = true;
+    if let Some(old) = &entry.replace {
+        let named = file
+            .with_file_name("replace")
+            .join(old.path.file_name().context("invalid mod folder")?);
+        fs::create_dir_all(&named)?;
+        files.insert(0, named);
+        ensure!(
+            PakMods::existing(manager, &files).as_ref() == Some(&old.path),
+            "the installed mod was moved or deleted"
+        );
+        enabled = PakMods::load(game, manager)?
+            .get(&old.id)
+            .is_none_or(|found| found.enabled);
+    }
+    let path = PakMods::install(manager, &[files], entry.replace.is_some())
+        .pop()
+        .context("nothing was installed")??;
 
-    let details = File::mods(entry.job.game);
-    config::set(&details, &format!("{mod_id}.source"), &entry.job.source);
-    let name = format!("{mod_id}.name");
-    if config::get::<String>(&details, &name).is_none() {
-        config::set(&details, &name, &entry.job.source.name);
+    let mut list = PakMods::load(game, manager)?;
+    let id = mods::list(&list.entries)
+        .into_iter()
+        .find(|found| found.path.as_ref() == Some(&path))
+        .map(|found| found.id.clone())
+        .context("the installed mod could not be found")?;
+    config::set(
+        &File::mods(game),
+        &format!("sources.{id}"),
+        &entry.job.source,
+    );
+    let mut details = mods::Details::load(game, &id);
+    if details.name.is_empty() {
+        details.name = entry.job.source.name.clone();
+        details.save(game, &id);
+    }
+    if !enabled && let Some(found) = list.get_mut(&id) {
+        found.set_enabled(&manager.naming(), false)?;
     }
     Ok(path)
 }
 
 fn source(game: &str, id: &str, path: &Path) -> Option<Source> {
     let file = File::mods(game);
-    let key = format!("{id}.source");
+    let key = format!("sources.{id}");
     if let Some(source) = config::get(&file, &key) {
         return Some(source);
     }

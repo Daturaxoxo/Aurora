@@ -248,7 +248,7 @@ impl Engine for Nte {
     fn launcher(&self) -> Option<&dyn crate::Launcher> {
         Some(self)
     }
-    fn mod_manager(&self) -> Option<&dyn ModManager> {
+    fn mod_manager(&self) -> Option<&dyn crate::ModManager> {
         Some(self)
     }
     fn model_viewer(&self) -> Option<&dyn ModelViewer> {

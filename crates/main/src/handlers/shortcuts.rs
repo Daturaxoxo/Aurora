@@ -1,6 +1,6 @@
 use crate::{Console, Hotkey, MainWindow, Menu, Preferences, Shortcuts};
 use shared::config::{self, File, Value, key};
-use slint::winit_030::winit::event::{ElementState, KeyEvent, WindowEvent};
+use slint::winit_030::winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use slint::winit_030::winit::keyboard::{Key, ModifiersState, NamedKey};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -133,6 +133,16 @@ pub fn listen(
             }
             EventResult::Propagate
         }
+        WindowEvent::MouseInput {
+            state: ElementState::Pressed,
+            button: button @ (MouseButton::Back | MouseButton::Forward),
+            ..
+        } => match main.upgrade().filter(|w| std::ptr::eq(w.window(), window)) {
+            Some(w) if crate::handlers::pages::mods::navigate(&w, *button == MouseButton::Forward) => {
+                EventResult::PreventDefault
+            }
+            _ => EventResult::Propagate,
+        },
         WindowEvent::KeyboardInput { event, .. } => {
             main.upgrade().map_or(EventResult::Propagate, |w| {
                 handle(&w, event, modifiers.get(), escape_closes(&w))
