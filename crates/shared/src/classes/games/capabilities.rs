@@ -253,7 +253,8 @@ pub struct RemoteCharacter {
 
 pub trait GameBananaSupport: Send + Sync {
     fn remote_game_id(&self) -> u32;
-    fn characters(&self) -> &[RemoteCharacter] {
+    fn character_category(&self) -> u32;
+    fn fallback_characters(&self) -> &[RemoteCharacter] {
         &[]
     }
 }

@@ -41,6 +41,23 @@ pub struct ModProfile {
     pub files: Vec<GbModFile>,
 }
 
+#[derive(Debug, Clone)]
+pub struct Character {
+    pub category: u32,
+    pub name: String,
+    pub icon: Vec<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CharacterCategory {
+    #[serde(rename = "_idRow")]
+    pub id: u32,
+    #[serde(rename = "_sName")]
+    pub name: String,
+    #[serde(rename = "_sIconUrl", default)]
+    pub icon_url: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct SubfeedResponse {
     #[serde(rename = "_aRecords")]

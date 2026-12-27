@@ -7,7 +7,7 @@ const MODS: ModNaming = ModNaming {
     extensions: &["pak", "utoc", "ucas"],
     toggle_extensions: &["pak"],
     disabled_suffix: ".disabled",
-    bypass_suffix: None,
+    bypass_suffix: Some(".llc"),
     display_suffixes: &["_P"],
 };
 
