@@ -16,4 +16,14 @@ toml = { workspace = true, features = ["preserve_order"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ureq = "3.5"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = [
+    "bzip2",
+    "deflate",
+    "deflate64",
+    "lzma",
+    "ppmd",
+    "xz",
+    "zstd",
+] }
+archive = "1.0"
+unrar = { package = "unrar-ng", version = "0.7" }

@@ -221,7 +221,7 @@ fn mirror_package(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn sync_dir(src: &Path, dst: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(src: &Path, dst: &Path) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;

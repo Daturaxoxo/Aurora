@@ -1,4 +1,5 @@
 use crate::config::{File, key};
+use archive::{ArchiveExtractor, ArchiveFormat};
 use log::*;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -12,6 +13,7 @@ use ureq::http::{Response, StatusCode};
 const CHUNK: usize = 64 * 1024;
 const REPORT_EVERY: Duration = Duration::from_millis(100);
 const MEGABYTE: u64 = 1024 * 1024;
+const MAX_EXTRACTED: usize = 30 * 1024 * MEGABYTE as usize;
 
 pub fn online() -> bool {
     crate::config::get_or(&File::Settings, key::ONLINE, true)
@@ -115,10 +117,48 @@ pub fn etag(url: &str) -> io::Result<String> {
         .ok_or_else(|| io::Error::other("no etag"))
 }
 
+fn extension(path: &Path) -> String {
+    path.extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase()
+}
+
+pub fn is_archive(path: &Path) -> bool {
+    matches!(extension(path).as_str(), "zip" | "rar" | "7z")
+}
+
 pub fn extract(archive: &Path, dir: &Path) -> io::Result<()> {
-    let file = fs::File::open(archive)?;
-    let mut zip = zip::ZipArchive::new(file).map_err(io::Error::other)?;
-    zip.extract(dir).map_err(io::Error::other)
+    match extension(archive).as_str() {
+        "rar" => unrar::Archive::new(archive)
+            .open_for_processing()
+            .and_then(|rar| rar.extract_all(dir))
+            .map_err(io::Error::other),
+        "7z" => extract_7z(archive, dir),
+        _ => {
+            let file = fs::File::open(archive)?;
+            let mut zip = zip::ZipArchive::new(file).map_err(io::Error::other)?;
+            zip.extract(dir).map_err(io::Error::other)
+        }
+    }
+}
+
+fn extract_7z(archive: &Path, dir: &Path) -> io::Result<()> {
+    let files = ArchiveExtractor::new()
+        .with_max_file_size(MAX_EXTRACTED)
+        .with_max_total_size(MAX_EXTRACTED)
+        .extract(&fs::read(archive)?, ArchiveFormat::SevenZ)
+        .map_err(io::Error::other)?;
+    for file in files {
+        let target = dir.join(file.path());
+        if let Some(data) = file.data() {
+            fs::create_dir_all(target.parent().unwrap_or(dir))?;
+            fs::write(&target, data)?;
+        } else if file.is_directory() {
+            fs::create_dir_all(&target)?;
+        }
+    }
+    Ok(())
 }
 
 struct Split {

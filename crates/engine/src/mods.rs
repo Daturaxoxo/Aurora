@@ -1,11 +1,12 @@
-use crate::{ModManager, ModNaming};
+use crate::{ModManager, ModNaming, package};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use jwalk::WalkDir;
 use log::*;
 use serde::{Deserialize, Serialize};
 use shared::config::{self, File, Value, key};
-use std::collections::HashSet;
+use shared::downloads;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -42,6 +43,41 @@ pub struct Group {
 }
 
 impl PakMods {
+    pub fn install(manager: &dyn ModManager, paths: Vec<PathBuf>) -> Vec<Result<PathBuf>> {
+        let naming = manager.naming();
+        let mut mods = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
+        for path in paths {
+            let key = if path.is_file() && is_mod_file(&path, &naming) {
+                path.with_extension("")
+            } else {
+                path.clone()
+            };
+            mods.entry(key).or_default().push(path);
+        }
+        
+        mods.values()
+            .map(|files| {
+                install_mod(manager, files)
+                    .with_context(|| format!("could not install {}", files[0].display()))
+            })
+            .collect()
+    }
+
+    pub fn install_url(manager: &dyn ModManager, url: &str, file_name: &str) -> Result<PathBuf> {
+        ensure!(downloads::online(), "offline, can't download {file_name}");
+        
+        let file_name = Path::new(file_name)
+            .file_name()
+            .context("invalid file name")?;
+        let file = config::root().join("downloads").join(file_name);
+        downloads::fetch(url, &file, |_, _| {})?;
+        
+        let installed = install_mod(manager, std::slice::from_ref(&file));
+        let _ = fs::remove_file(&file);
+        
+        installed
+    }
+
     pub fn load(game: &str, manager: &dyn ModManager) -> Result<Self> {
         let mut found = scan(manager)?;
         let mut mods = config::get(&File::game(game), key::MODS_LAYOUT)
@@ -88,6 +124,66 @@ impl PakMods {
         children(&mut self.entries, from_parent)?.insert(from_i, entry);
         None
     }
+}
+
+fn install_mod(manager: &dyn ModManager, files: &[PathBuf]) -> Result<PathBuf> {
+    let dirs = manager.mod_dirs().context("no mod folders")?;
+    
+    let source = &files[0];
+    let stem = if source.is_dir() {
+        source.file_name()
+    } else {
+        source.file_stem()
+    };
+    
+    let dir = dirs.first().context("no mod folders")?;
+    let target = dir.join(stem.context("invalid file name")?);
+    ensure!(!target.exists(), "a mod with this name already exists");
+
+    let staging = dir.with_file_name(format!("AuroraInstalling-{}", name(&target)));
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
+    }
+    fs::create_dir_all(dir)?;
+    
+    let result = fill(&staging, files, &manager.naming())
+        .and_then(|()| fs::rename(&staging, &target).context("could not move the mod into place"));
+    if let Err(e) = result {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+    
+    info!("installed {}", target.display());
+    Ok(target)
+}
+
+fn fill(staging: &Path, files: &[PathBuf], naming: &ModNaming) -> Result<()> {
+    fs::create_dir_all(staging)?;
+    
+    for file in files {
+        if file.is_dir() {
+            package::sync_dir(file, staging)?;
+        } else if is_mod_file(file, naming) {
+            fs::copy(file, staging.join(name(file)))?;
+        } else if downloads::is_archive(file) {
+            downloads::extract(file, staging)?;
+        } else {
+            bail!("unsupported file type");
+        }
+    }
+    let _ = fs::remove_file(staging.join(ID_FILE));
+    is_enabled(staging, naming).context("no mod files found")?;
+    
+    Ok(())
+}
+
+fn is_mod_file(path: &Path, naming: &ModNaming) -> bool {
+    let file = name(path).to_lowercase();
+    let file = file.strip_suffix(naming.disabled_suffix).unwrap_or(&file);
+    naming
+        .extensions
+        .iter()
+        .any(|ext| file.ends_with(&format!(".{ext}")))
 }
 
 fn scan(manager: &dyn ModManager) -> Result<Vec<Mod>> {
