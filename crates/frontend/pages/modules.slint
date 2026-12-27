@@ -156,12 +156,14 @@ component Warning inherits Rectangle {
                 color: Theme.primary-text;
                 font-size: 12px;
                 font-weight: 500;
+                min-width: 0px;
                 wrap: word-wrap;
             }
             Text {
                 text: root.warning.hint;
                 color: Theme.secondary-text;
                 font-size: 12px;
+                min-width: 0px;
                 wrap: word-wrap;
             }
         }
@@ -317,6 +319,7 @@ component Notes inherits Rectangle {
         text: Strings.modules-notes-placeholder;
         color: Theme.tertiary-text;
         font-size: 12px;
+        min-width: 0px;
         wrap: word-wrap;
     }
 
@@ -327,6 +330,7 @@ component Notes inherits Rectangle {
         height: parent.height - 20px;
         text <=> Modules.note;
         single-line: false;
+        min-width: 0px;
         wrap: word-wrap;
         color: Theme.primary-text;
         selection-background-color: Theme.selection;
@@ -433,6 +437,7 @@ component Details inherits Rectangle {
                 text: Modules.detail.description;
                 color: Theme.secondary-text;
                 font-size: 12px;
+                min-width: 0px;
                 wrap: word-wrap;
             }
 
@@ -490,6 +495,7 @@ component Details inherits Rectangle {
                     text: Modules.imports.length == 0 && !Modules.detail.loading ? Strings.modules-imports-none : Strings.modules-imports-hint;
                     color: Theme.secondary-text;
                     font-size: 12px;
+                    min-width: 0px;
                     wrap: word-wrap;
                 }
                 Imports { }

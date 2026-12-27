@@ -7,14 +7,16 @@ use serde::{Deserialize, Serialize};
 use shared::config::{self, File, Value, key};
 use shared::downloads;
 use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(crate) const AURORA_MOD_DIR: &str = "AuroraMods";
 const ID_FILE: &str = ".aurora-id";
+pub const ICON_FILE: &str = "icon.png";
 const V2_GROUP_PREFIX: &str = "AU GRP - ";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Entry {
     Mod(Mod),
@@ -27,7 +29,7 @@ pub struct PakMods {
     pub entries: Vec<Entry>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Mod {
     pub id: String,
     #[serde(skip)]
@@ -36,14 +38,82 @@ pub struct Mod {
     pub enabled: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Group {
     pub name: String,
+    #[serde(default)]
+    pub collapsed: bool,
     pub entries: Vec<Entry>,
 }
 
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Details {
+    pub name: String,
+    pub note: String,
+    pub character: String,
+    pub icon: String,
+    pub tags: Vec<String>,
+}
+
+impl Details {
+    pub fn load(game: &str, id: &str) -> Self {
+        config::get(&File::mods(game), id).unwrap_or_default()
+    }
+
+    pub fn save(&self, game: &str, id: &str) {
+        config::set(&File::mods(game), id, self);
+    }
+}
+
+impl Mod {
+    pub fn title(&self, naming: &ModNaming) -> String {
+        let folder = self.path.as_deref().map(name).unwrap_or_default();
+        naming
+            .ignored_suffixes
+            .iter()
+            .find_map(|suffix| folder.strip_suffix(suffix))
+            .unwrap_or(&folder)
+            .to_string()
+    }
+
+    pub fn files(&self) -> Vec<(PathBuf, u64)> {
+        self.path
+            .iter()
+            .flat_map(WalkDir::new)
+            .flatten()
+            .filter(|entry| entry.file_type().is_file())
+            .filter_map(|entry| Some((entry.path(), entry.metadata().ok()?.len())))
+            .collect()
+    }
+
+    pub fn set_enabled(&mut self, naming: &ModNaming, enabled: bool) -> Result<()> {
+        for (path, _) in self.files() {
+            let file = name(&path);
+            let lower = file.to_lowercase();
+            let active = lower.strip_suffix(naming.disabled_suffix);
+            let toggles = naming
+                .toggle_extensions
+                .iter()
+                .any(|ext| active.unwrap_or(&lower).ends_with(&format!(".{ext}")));
+            if !toggles || active.is_none() == enabled {
+                continue;
+            }
+            let renamed = if enabled {
+                file[..file.len() - naming.disabled_suffix.len()].to_string()
+            } else {
+                format!("{file}{}", naming.disabled_suffix)
+            };
+            fs::rename(&path, path.with_file_name(renamed))
+                .with_context(|| format!("could not rename {file}"))?;
+        }
+        self.enabled = enabled;
+        Ok(())
+    }
+}
+
 impl PakMods {
-    pub fn install(manager: &dyn ModManager, paths: Vec<PathBuf>) -> Vec<Result<PathBuf>> {
+    pub fn sources(manager: &dyn ModManager, paths: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
         let naming = manager.naming();
         let mut mods = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
         for path in paths {
@@ -54,16 +124,38 @@ impl PakMods {
             };
             mods.entry(key).or_default().push(path);
         }
-        
-        mods.values()
+        mods.into_values().collect()
+    }
+
+    pub fn existing(manager: &dyn ModManager, files: &[PathBuf]) -> Option<PathBuf> {
+        let folder = folder_name(files.first()?)?;
+        manager
+            .mod_dirs()?
+            .iter()
+            .map(|dir| dir.join(folder))
+            .find(|path| path.exists())
+    }
+
+    pub fn install(
+        manager: &dyn ModManager,
+        sources: &[Vec<PathBuf>],
+        replace: bool,
+    ) -> Vec<Result<PathBuf>> {
+        sources
+            .iter()
             .map(|files| {
-                install_mod(manager, files)
+                install_mod(manager, files, replace)
                     .with_context(|| format!("could not install {}", files[0].display()))
             })
             .collect()
     }
 
-    pub fn install_url(manager: &dyn ModManager, url: &str, file_name: &str) -> Result<PathBuf> {
+    pub fn install_url(
+        manager: &dyn ModManager,
+        url: &str,
+        file_name: &str,
+        replace: bool,
+    ) -> Result<PathBuf> {
         ensure!(downloads::online(), "offline, can't download {file_name}");
         
         let file_name = Path::new(file_name)
@@ -72,24 +164,20 @@ impl PakMods {
         let file = config::root().join("downloads").join(file_name);
         downloads::fetch(url, &file, |_, _| {})?;
         
-        let installed = install_mod(manager, std::slice::from_ref(&file));
+        let installed = install_mod(manager, std::slice::from_ref(&file), replace);
         let _ = fs::remove_file(&file);
         
         installed
     }
 
     pub fn load(game: &str, manager: &dyn ModManager) -> Result<Self> {
-        let mut found = scan(manager)?;
+        let dirs = manager.mod_dirs().context("no mod folders")?;
+        let mut found = scan(&dirs, &manager.naming());
         let mut mods = config::get(&File::game(game), key::MODS_LAYOUT)
             .map(|entries| Self { entries })
-            .or_else(|| {
-                let path = manager.layout_backup()?;
-                let text = fs::read_to_string(&path).ok()?;
-                toml::from_str(&text)
-                    .inspect_err(|e| warn!("could not read {}: {e}", path.display()))
-                    .ok()
-            })
+            .or_else(|| Self::read(&manager.layout_backup()?))
             .unwrap_or_default();
+        dedupe(&mut mods.entries, &mut HashSet::new());
         sync(&mut mods.entries, &mut found);
         mods.entries.extend(found.into_iter().map(Entry::Mod));
         Ok(mods)
@@ -98,17 +186,126 @@ impl PakMods {
     pub fn save(&self, game: &str, manager: &dyn ModManager) {
         config::set(&File::game(game), key::MODS_LAYOUT, &self.entries);
         let backup = || -> Result<()> {
-            let path = manager.layout_backup().context("no backup location")?;
-            fs::write(path, toml::to_string(self)?)?;
-            Ok(())
+            self.write(&manager.layout_backup().context("no backup location")?)
         };
         if let Err(e) = backup() {
             warn!("could not back up the mod layout: {e:#}");
         }
     }
 
+    fn read(path: &Path) -> Option<Self> {
+        let text = fs::read_to_string(path).ok()?;
+        toml::from_str(&text)
+            .inspect_err(|e| warn!("could not read {}: {e}", path.display()))
+            .ok()
+    }
+
+    fn write(&self, path: &Path) -> Result<()> {
+        fs::write(path, toml::to_string(self)?)?;
+        Ok(())
+    }
+
+    pub fn groups(&self) -> impl Iterator<Item = &Group> {
+        self.entries.iter().filter_map(|entry| match entry {
+            Entry::Group(group) => Some(group),
+            _ => None,
+        })
+    }
+
+    pub fn group_mut(&mut self, index: usize) -> Option<&mut Group> {
+        let index = self.group_index(index)?;
+        match &mut self.entries[index] {
+            Entry::Group(group) => Some(group),
+            _ => None,
+        }
+    }
+
+    fn group_index(&self, index: usize) -> Option<usize> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| matches!(entry, Entry::Group(_)))
+            .nth(index)
+            .map(|(i, _)| i)
+    }
+
+    pub fn ungroup(&mut self, index: usize) {
+        if let Some(index) = self.group_index(index)
+            && let Entry::Group(group) = self.entries.remove(index)
+        {
+            self.entries.splice(index..index, group.entries);
+        }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Mod> {
+        list(&self.entries).into_iter().find(|m| m.id == id)
+    }
+
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut Mod> {
+        let path = locate(&self.entries, id)?;
+        let (&index, parent) = path.split_last()?;
+        match children(&mut self.entries, parent)?.get_mut(index)? {
+            Entry::Mod(found) => Some(found),
+            _ => None,
+        }
+    }
+
+    pub fn delete(&mut self, id: &str) -> Result<()> {
+        let folder = self.get(id).and_then(|m| m.path.clone());
+        let folder = folder.context("the mod's folder is missing")?;
+        fs::remove_dir_all(&folder)
+            .with_context(|| format!("could not delete {}", folder.display()))?;
+        if let Some(path) = locate(&self.entries, id)
+            && let Some((&index, parent)) = path.split_last()
+            && let Some(entries) = children(&mut self.entries, parent)
+        {
+            entries.remove(index);
+        }
+        Ok(())
+    }
+
+    pub fn move_to_group(&mut self, ids: &[String], group: Option<usize>) {
+        for id in ids {
+            let mut to = Vec::new();
+            if let Some(group) = group {
+                let Some(index) = self.group_index(group) else {
+                    return;
+                };
+                to.push(index);
+            }
+            to.push(usize::MAX);
+            if let Some(from) = locate(&self.entries, id) {
+                self.move_entry(&from, &to);
+            }
+        }
+    }
+
+    pub fn place(&mut self, ids: &[String], target: &str, mut after: bool) {
+        let mut target = target;
+        for id in ids {
+            if id != target
+                && let (Some(from), Some(mut to)) =
+                    (locate(&self.entries, id), locate(&self.entries, target))
+            {
+                if let Some(last) = to.last_mut() {
+                    *last += after as usize;
+                }
+                self.move_entry(&from, &to);
+                (target, after) = (id, true);
+            }
+        }
+    }
+
     pub fn move_entry(&mut self, from: &[usize], to: &[usize]) -> Option<()> {
+        if to.len() > from.len() && to.starts_with(from) {
+            return None;
+        }
         let (&from_i, from_parent) = from.split_last()?;
+        let mut to = to.to_vec();
+        let depth = from_parent.len();
+        if to.len() > depth && to.starts_with(from_parent) && to[depth] > from_i {
+            to[depth] -= 1;
+        }
         let (&to_i, to_parent) = to.split_last()?;
 
         let source = children(&mut self.entries, from_parent)?;
@@ -126,33 +323,86 @@ impl PakMods {
     }
 }
 
-fn install_mod(manager: &dyn ModManager, files: &[PathBuf]) -> Result<PathBuf> {
-    let dirs = manager.mod_dirs().context("no mod folders")?;
-    
-    let source = &files[0];
-    let stem = if source.is_dir() {
+pub fn list(entries: &[Entry]) -> Vec<&Mod> {
+    entries
+        .iter()
+        .flat_map(|entry| match entry {
+            Entry::Mod(m) if m.path.is_some() => vec![m],
+            Entry::Group(group) => list(&group.entries),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+pub(crate) fn exclude(entries: &mut Vec<Entry>, ids: &[String]) {
+    entries.retain_mut(|entry| match entry {
+        Entry::Mod(found) => !ids.contains(&found.id),
+        Entry::Group(group) => {
+            let empty = group.entries.is_empty();
+            exclude(&mut group.entries, ids);
+            empty || !group.entries.is_empty()
+        }
+        Entry::Invalid(_) => true,
+    });
+}
+
+fn locate(entries: &[Entry], id: &str) -> Option<Vec<usize>> {
+    entries.iter().enumerate().find_map(|(i, entry)| {
+        let mut path = match entry {
+            Entry::Mod(m) if m.id == id => Vec::new(),
+            Entry::Group(group) => locate(&group.entries, id)?,
+            _ => return None,
+        };
+        path.insert(0, i);
+        Some(path)
+    })
+}
+
+fn folder_name(source: &Path) -> Option<&OsStr> {
+    if source.is_dir() {
         source.file_name()
     } else {
         source.file_stem()
-    };
-    
-    let dir = dirs.first().context("no mod folders")?;
-    let target = dir.join(stem.context("invalid file name")?);
-    ensure!(!target.exists(), "a mod with this name already exists");
+    }
+}
 
-    let staging = dir.with_file_name(format!("AuroraInstalling-{}", name(&target)));
-    if staging.exists() {
-        fs::remove_dir_all(&staging)?;
+fn install_mod(manager: &dyn ModManager, files: &[PathBuf], replace: bool) -> Result<PathBuf> {
+    let dirs = manager.mod_dirs().context("no mod folders")?;
+    let dir = dirs.first().context("no mod folders")?;
+    let folder = folder_name(&files[0]).context("invalid file name")?;
+    let folder = folder.to_string_lossy();
+
+    let existing = PakMods::existing(manager, files).filter(|_| replace);
+    let target = existing
+        .clone()
+        .unwrap_or_else(|| dir.join(unique(&folder, |name| dir.join(name).exists())));
+    let staging = dir.with_file_name(format!("AuroraInstalling-{folder}"));
+    let replaced = dir.with_file_name(format!("AuroraReplaced-{folder}"));
+    for leftover in [&staging, &replaced] {
+        if leftover.exists() {
+            fs::remove_dir_all(leftover)?;
+        }
     }
     fs::create_dir_all(dir)?;
-    
-    let result = fill(&staging, files, &manager.naming())
-        .and_then(|()| fs::rename(&staging, &target).context("could not move the mod into place"));
+
+    let result = fill(&staging, files, &manager.naming()).and_then(|()| {
+        if existing.is_some() {
+            for file in [ID_FILE, ICON_FILE] {
+                let _ = fs::copy(target.join(file), staging.join(file));
+            }
+            fs::rename(&target, &replaced).context("could not replace the old version")?;
+        }
+        fs::rename(&staging, &target).context("could not move the mod into place")
+    });
     if let Err(e) = result {
         let _ = fs::remove_dir_all(&staging);
+        if replaced.exists() {
+            let _ = fs::rename(&replaced, &target);
+        }
         return Err(e);
     }
-    
+    let _ = fs::remove_dir_all(&replaced);
+
     info!("installed {}", target.display());
     Ok(target)
 }
@@ -177,7 +427,7 @@ fn fill(staging: &Path, files: &[PathBuf], naming: &ModNaming) -> Result<()> {
     Ok(())
 }
 
-fn is_mod_file(path: &Path, naming: &ModNaming) -> bool {
+pub(crate) fn is_mod_file(path: &Path, naming: &ModNaming) -> bool {
     let file = name(path).to_lowercase();
     let file = file.strip_suffix(naming.disabled_suffix).unwrap_or(&file);
     naming
@@ -186,16 +436,12 @@ fn is_mod_file(path: &Path, naming: &ModNaming) -> bool {
         .any(|ext| file.ends_with(&format!(".{ext}")))
 }
 
-fn scan(manager: &dyn ModManager) -> Result<Vec<Mod>> {
-    let naming = manager.naming();
+pub(crate) fn scan(dirs: &[PathBuf], naming: &ModNaming) -> Vec<Mod> {
     let mut ids = HashSet::new();
-    Ok(manager
-        .mod_dirs()
-        .context("no mod folders")?
-        .iter()
+    dirs.iter()
         .flat_map(|dir| folders(dir))
         .filter_map(|path| {
-            let enabled = is_enabled(&path, &naming)?;
+            let enabled = is_enabled(&path, naming)?;
             let id = unique_id(&path, &mut ids);
             Some(Mod {
                 id,
@@ -203,7 +449,7 @@ fn scan(manager: &dyn ModManager) -> Result<Vec<Mod>> {
                 enabled,
             })
         })
-        .collect())
+        .collect()
 }
 
 fn is_enabled(path: &Path, naming: &ModNaming) -> Option<bool> {
@@ -236,6 +482,19 @@ fn unique_id(path: &Path, ids: &mut HashSet<String>) -> String {
     }
     ids.insert(id.clone());
     id
+}
+
+fn dedupe(entries: &mut Vec<Entry>, seen: &mut HashSet<String>) {
+    entries.reverse();
+    entries.retain_mut(|entry| match entry {
+        Entry::Mod(found) => seen.insert(found.id.clone()),
+        Entry::Group(group) => {
+            dedupe(&mut group.entries, seen);
+            true
+        }
+        Entry::Invalid(_) => true,
+    });
+    entries.reverse();
 }
 
 fn sync(entries: &mut [Entry], found: &mut Vec<Mod>) {
@@ -272,7 +531,14 @@ fn folders(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn name(path: &Path) -> String {
+pub(crate) fn unique(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    std::iter::once(name.to_string())
+        .chain((2..).map(|n| format!("{name} ({n})")))
+        .find(|name| !taken(name))
+        .unwrap_or_default()
+}
+
+pub(crate) fn name(path: &Path) -> String {
     path.file_name()
         .unwrap_or_default()
         .to_string_lossy()
@@ -289,14 +555,7 @@ pub fn migrate_v2(game: &str, manager: &dyn ModManager) -> Result<()> {
             };
             let mut moved = Vec::new();
             for source in folders(&folder) {
-                let base = name(&source);
-                let mut target = dir.join(&base);
-                for n in 2.. {
-                    if !target.exists() {
-                        break;
-                    }
-                    target = dir.join(format!("{base} ({n})"));
-                }
+                let target = dir.join(unique(&name(&source), |name| dir.join(name).exists()));
                 match fs::rename(&source, &target) {
                     Ok(()) => moved.push(target),
                     Err(e) => warn!("could not move {}: {e}", source.display()),
@@ -316,13 +575,18 @@ pub fn migrate_v2(game: &str, manager: &dyn ModManager) -> Result<()> {
                 matches!(e, Entry::Mod(m) if m.path.as_ref().is_some_and(|p| moved.contains(p)))
             })
             .collect();
-        mods.entries.push(Entry::Group(Group { name, entries }));
+        mods.entries.push(Entry::Group(Group {
+            name,
+            entries,
+            ..Default::default()
+        }));
     }
     mods.save(game, manager);
 
     let file = File::mods(game);
     let mut details = config::snapshot(&file);
-    for found in scan(manager)? {
+    let dirs = manager.mod_dirs().context("no mod folders")?;
+    for found in scan(&dirs, &manager.naming()) {
         let folder = found.path.as_deref().map(name).unwrap_or_default();
         if details.get(&folder).is_some_and(Value::is_table)
             && let Some(entry) = details.remove(&folder)
@@ -331,5 +595,6 @@ pub fn migrate_v2(game: &str, manager: &dyn ModManager) -> Result<()> {
         }
     }
     config::replace(&file, details);
+    
     Ok(())
 }

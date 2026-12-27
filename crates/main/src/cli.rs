@@ -149,7 +149,7 @@ impl Cli {
                 for warning in report.warnings {
                     eprintln!("Warning: {warning}");
                 }
-                
+
                 Ok(())
             }
             Command::Troubleshoot => bail!("troubleshoot is not implemented yet"),
@@ -228,7 +228,7 @@ fn play(game: &'static dyn Engine, vanilla: bool) -> Result<()> {
         .filter(|(id, _)| *id == game.id())
         .map(|(_, status)| status)
         .take_while(|status| *status != GameStatus::Idle)
-        .fold(false, |ran, status| ran || status == GameStatus::Running);
+        .any(|status| status == GameStatus::Running);
     ensure!(ran, "{game} did not start");
 
     Ok(())

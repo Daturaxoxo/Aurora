@@ -25,6 +25,10 @@ impl ModManager for Sp {
         Some(self.pak_path()?.join("AuroraLayout.toml"))
     }
 
+    fn profiles_dir(&self) -> Option<PathBuf> {
+        Some(self.pak_path()?.with_file_name("AuroraProfiles"))
+    }
+
     fn naming(&self) -> ModNaming {
         NAMING
     }

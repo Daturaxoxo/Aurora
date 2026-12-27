@@ -415,6 +415,8 @@ component Banner inherits Rectangle {
                     color: Theme.primary-text;
                     font-size: 24px;
                     font-weight: 700;
+                    max-width: 320px;
+                    overflow: elide;
                 }
                 if root.show-name && root.greeting.after != "": Text {
                     text: root.greeting.after;

@@ -37,6 +37,7 @@ export global Confirm {
     }
 
     public function reply(yes: bool) {
+        if !Confirm.open { return; }
         Confirm.answer-owner = Confirm.owner;
         Confirm.answer = yes;
         Confirm.answers += 1;
@@ -152,18 +153,21 @@ export component ConfirmDialog inherits Rectangle {
                             color: Theme.primary-text;
                             font-size: 16px;
                             font-weight: 600;
+                            min-width: 0px;
                             wrap: word-wrap;
                         }
                         Text {
                             text: Confirm.message;
                             color: Theme.secondary-text;
                             font-size: 13px;
+                            min-width: 0px;
                             wrap: word-wrap;
                         }
                         if Confirm.note != "": Text {
                             text: Confirm.note;
                             color: Theme.tertiary-text;
                             font-size: 12px;
+                            min-width: 0px;
                             wrap: word-wrap;
                         }
                     }

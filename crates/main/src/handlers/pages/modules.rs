@@ -620,7 +620,7 @@ fn warning_row(strings: &Strings<'_>, warn: Warn, file: &str, proxy: &str) -> Mo
     }
 }
 
-fn size_text(bytes: u64) -> String {
+pub(super) fn size_text(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} B"),
         1024..1_048_576 => format!("{} KB", bytes.div_ceil(1024)),

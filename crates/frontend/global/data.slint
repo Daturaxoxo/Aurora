@@ -317,7 +317,7 @@ export enum ModStatus {
 }
 
 export struct ModRow {
-    id: int,
+    id: string,
     name: string,
     author: string,
     version: string,
@@ -524,6 +524,7 @@ export global Mods {
     in-out property <int> importer;
     in-out property <bool> as-profile;
     in-out property <bool> droppable;
+    in-out property <bool> dragging;
     in-out property <bool> hovering;
     in-out property <bool> hover-valid;
     in-out property <string> hover-name;

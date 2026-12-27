@@ -133,6 +133,7 @@ pub enum File {
     Game(String),
     Mods(String),
     Launch(String),
+    Profiles(String),
 }
 
 struct Bundled {
@@ -159,6 +160,10 @@ impl File {
         Self::Launch(id.to_string())
     }
 
+    pub fn profiles(id: &str) -> Self {
+        Self::Profiles(id.to_string())
+    }
+
     pub fn path(&self) -> PathBuf {
         match self {
             Self::Settings => root().join("settings.toml"),
@@ -166,6 +171,7 @@ impl File {
             Self::Game(id) => root().join("games").join(folder(id)).join("game.toml"),
             Self::Mods(id) => root().join("games").join(folder(id)).join("mods.toml"),
             Self::Launch(id) => root().join("games").join(folder(id)).join("launch.toml"),
+            Self::Profiles(id) => root().join("games").join(folder(id)).join("profiles.toml"),
         }
     }
 }
@@ -428,13 +434,14 @@ fn defaults(file: &File) -> &'static Table {
 }
 
 fn bundled(file: &File) -> &'static Bundled {
-    static BUNDLED: LazyLock<[Bundled; 5]> = LazyLock::new(|| {
+    static BUNDLED: LazyLock<[Bundled; 6]> = LazyLock::new(|| {
         [
             parse_bundled("settings", include_str!("../defaults/settings.toml")),
             parse_bundled("state", include_str!("../defaults/state.toml")),
             parse_bundled("game", include_str!("../defaults/game.toml")),
             parse_bundled("mods", include_str!("../defaults/mods.toml")),
             parse_bundled("launch", include_str!("../defaults/launch.toml")),
+            parse_bundled("profiles", include_str!("../defaults/profiles.toml")),
         ]
     });
     let index = match file {
@@ -443,6 +450,7 @@ fn bundled(file: &File) -> &'static Bundled {
         File::Game(_) => 2,
         File::Mods(_) => 3,
         File::Launch(_) => 4,
+        File::Profiles(_) => 5,
     };
     &BUNDLED[index]
 }

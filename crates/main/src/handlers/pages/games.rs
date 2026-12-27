@@ -63,6 +63,7 @@ pub fn register(main_window: &MainWindow) {
                 match w.global::<Navigation>().get_current() {
                     Page::LuaScripting => super::lua::refresh(&w),
                     Page::ThirdPartyModules => super::modules::refresh(&w),
+                    Page::ModManager => super::mods::load(&w),
                     Page::Addons => super::addons::refresh(&w),
                     _ => {}
                 }

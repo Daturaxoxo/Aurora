@@ -1,12 +1,25 @@
+use super::modules::size_text;
+use crate::handlers::{toasts, viewer};
 use crate::library::images;
-use crate::{Files, Icons, MainWindow, MenuOption, ModCharacter, ModDetail, ModGroup, ModIcon, ModIconSource, ModPick, ModProfile, ModRow, ModStatus, Mods, Strings};
+use crate::{
+    Console, Files, Icons, LaunchOptions, MainWindow, Menu, MenuOption, ModCharacter, ModDetail,
+    ModFile, ModGroup, ModIcon, ModIconSource, ModPick, ModProfile, ModRow, ModStatus, Mods,
+    Strings, ToastKind, ToastStyle,
+};
+use anyhow::{Context, Error, Result};
+use engine::ModManager;
+use engine::mods::{self, Details, Entry, Group, ICON_FILE, Mod, PakMods};
+use engine::profiles::{Export, Profiles};
 use image::DynamicImage;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use log::*;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 include!(concat!(env!("OUT_DIR"), "/characters.rs"));
 
@@ -24,48 +37,41 @@ const BANNER: (f32, f32) = (1280.0, 400.0);
 
 const ALL: &str = "*";
 const UNCATEGORIZED: &str = "?";
+const CUSTOM_ICON: &str = "*";
 const HIDDEN: &[&str] = &["default", "zero"];
 const RENAMED: &[(&str, &str)] = &[("mc", "Zero")];
-const IMPORTABLE: &[&str] = &["zip", "7z", "rar", "pak", "utoc", "ucas", "auprofile"];
+const IMPORTABLE: &[&str] = &["zip", "7z", "rar", "pak", "utoc", "ucas"];
 
-// absolute slop -d
-
-#[derive(Clone, Default)]
-struct Picture {
-    source: ModIconSource,
-    name: SharedString,
-    image: Option<Rc<DynamicImage>>,
-}
-
-#[derive(Clone, Default)]
-struct Extra {
-    detail: ModDetail,
-    original: Option<Rc<DynamicImage>>,
-    picture: Picture,
-}
-
-#[derive(Clone, Default)]
-struct Profile {
-    name: SharedString,
-    description: SharedString,
-    created: SharedString,
-    used: SharedString,
-    enabled: HashSet<i32>,
+#[derive(Default)]
+struct State {
+    game: String,
+    mods: Option<PakMods>,
 }
 
 #[derive(Default)]
-struct Profiles {
-    active: usize,
-    list: Vec<Profile>,
+struct Draft {
+    icon: String,
+    file: Option<PathBuf>,
+}
+
+#[derive(Default)]
+struct Bundle {
+    sources: Vec<Vec<PathBuf>>,
+    ids: Vec<String>,
+    file: PathBuf,
+    profile: usize,
 }
 
 thread_local! {
-    static GAME: RefCell<String> = const { RefCell::new(String::new()) };
-    static EXTRAS: RefCell<HashMap<i32, Extra>> = RefCell::default();
-    static PROFILES: RefCell<Profiles> = RefCell::default();
-    static DRAFT: RefCell<Picture> = RefCell::default();
+    static STATE: RefCell<State> = RefCell::default();
+    static BUSY: Cell<bool> = const { Cell::new(false) };
+    static IMAGES: RefCell<HashMap<(String, i32), Image>> = RefCell::default();
+    static WANTED: RefCell<Vec<(Mod, String)>> = const { RefCell::new(Vec::new()) };
+    static DRAFT: RefCell<Draft> = RefCell::default();
+    static BUNDLE: RefCell<Bundle> = RefCell::default();
     static HELD: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     static DROPPED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+    static LAST: RefCell<(SharedString, SharedString)> = RefCell::default();
 }
 
 macro_rules! handler {
@@ -85,8 +91,14 @@ macro_rules! handler {
 pub fn register(w: &MainWindow) {
     let mods = w.global::<Mods>();
     mods.on_refresh(handler!(w, || load(w)));
+    mods.on_reload(handler!(w, || load(w)));
     mods.on_enter(handler!(w, |scope| enter(w, &scope)));
-    mods.on_filter(handler!(w, || recount(w)));
+    mods.on_filter(handler!(w, || render(w)));
+    mods.on_matches(|name, query| {
+        let text: &str = &name;
+        let query: &str = &query;
+        text.to_lowercase().contains(&query.trim().to_lowercase())
+    });
     mods.on_clear_checks(handler!(w, || {
         let mods = w.global::<Mods>();
         mods.set_character_checks(checks(mods.get_character_checks().row_count()));
@@ -99,17 +111,17 @@ pub fn register(w: &MainWindow) {
     bind_icon(w);
     bind_profiles(w);
     bind_transfer(w);
+    bind_stubs(w);
 }
 
 pub fn rescale(w: &MainWindow) {
-    if GAME.with_borrow(String::is_empty) {
+    if STATE.with_borrow(|state| state.game.is_empty()) {
         return;
     }
-    draw(w);
-    recount(w);
+    IMAGES.take();
+    draw_characters(w);
+    render(w);
     sort_characters(w);
-    draw_banner(w);
-    show_detail(w);
 }
 
 pub fn hover(w: &MainWindow, path: Option<&Path>) {
@@ -119,7 +131,10 @@ pub fn hover(w: &MainWindow, path: Option<&Path>) {
             Some(path) => held.push(path.to_path_buf()),
             None => held.clear(),
         }
-        held.iter().filter(|path| importable(path)).map(|path| file_name(path)).collect()
+        held.iter()
+            .filter(|path| importable(path))
+            .map(|path| file_name(path))
+            .collect()
     });
     mods.set_hovering(path.is_some() && mods.get_droppable());
     if mods.get_hovering() {
@@ -138,15 +153,56 @@ pub fn dropped(w: &MainWindow, path: &Path) {
     }
 }
 
+pub fn navigate(w: &MainWindow, forward: bool) -> bool {
+    let mods = w.global::<Mods>();
+    let console = w.global::<Console>();
+    if !mods.get_droppable()
+        || mods.get_dragging()
+        || w.global::<Menu>().get_open()
+        || w.global::<LaunchOptions>().get_open()
+        || (console.get_open() && !console.get_detached())
+    {
+        return false;
+    }
+    let viewing = mods.get_viewing() >= 0;
+    let picking = mods.get_scope().is_empty();
+    if !forward {
+        if viewing {
+            mods.set_viewing(-1);
+        } else if !picking {
+            enter(w, "");
+        }
+        return true;
+    }
+    let (scope, id) = LAST.with_borrow(Clone::clone);
+    if viewing {
+        return true;
+    }
+    if picking {
+        if !scope.is_empty() {
+            enter(w, &scope);
+            LAST.set((scope, id));
+        }
+    } else if let Some(index) = mods.get_rows().iter().position(|row| row.id == id) {
+        mods.invoke_open(index as i32);
+    }
+    true
+}
+
 // [PRIVATE]
 fn accept_dropped(w: &MainWindow) {
-    let paths: Vec<String> = DROPPED.take().iter().filter(|path| importable(path)).map(|path| path.display().to_string()).collect();
+    let paths: Vec<String> = DROPPED
+        .take()
+        .iter()
+        .filter(|path| importable(path))
+        .map(|path| path.display().to_string())
+        .collect();
     hover(w, None);
     let mods = w.global::<Mods>();
     if paths.is_empty() || !mods.get_droppable() {
         return;
     }
-    mods.set_as_profile(paths[0].to_lowercase().ends_with(".auprofile"));
+    mods.set_as_profile(false);
     let files = w.global::<Files>();
     files.set_picked_owner(mods.get_importer());
     files.set_picked_path(paths.join("\n").into());
@@ -155,62 +211,121 @@ fn accept_dropped(w: &MainWindow) {
 
 fn bind_rows(w: &MainWindow) {
     let mods = w.global::<Mods>();
-    mods.on_select(handler!(w, |index, on| edit_rows(w, |i, row| if i == index { row.selected = on })));
-    mods.on_toggle(handler!(w, |index, on| edit_rows(w, |i, row| if i == index { row.enabled = on })));
-    mods.on_set_note(handler!(w, |index, text| edit_rows(w, |i, row| if i == index { row.note = text.clone() })));
-    mods.on_rename(handler!(w, |index, name| edit_rows(w, |i, row| if i == index && !name.trim().is_empty() { row.name = name.trim().into() })));
-
-    mods.on_select_shown(handler!(w, || edit_rows(w, |_, row| row.selected |= row.shown)));
-    mods.on_clear_selection(handler!(w, || edit_rows(w, |_, row| row.selected = false)));
-    mods.on_enable_selected(handler!(w, || edit_rows(w, |_, row| row.enabled |= row.selected)));
-    mods.on_disable_selected(handler!(w, || edit_rows(w, |_, row| row.enabled &= !row.selected)));
-    mods.on_enable_all(handler!(w, || edit_rows(w, |_, row| row.enabled |= row.shown)));
-    mods.on_disable_all(handler!(w, || edit_rows(w, |_, row| row.enabled &= !row.shown)));
-
-    mods.on_move_to(handler!(w, |index, group| edit_rows(w, |i, row| if targeted(index, i, row) {
-        row.group = group;
-        row.selected = false;
+    mods.on_select(handler!(w, |index, on| select(w, |i, row| if i == index {
+        row.selected = on
     })));
+    mods.on_select_shown(handler!(w, || select(w, |_, row| row.selected |= row.shown)));
+    mods.on_clear_selection(handler!(w, || select(w, |_, row| row.selected = false)));
+
+    mods.on_toggle(handler!(w, |index, on| enable(w, on, |i, _| i == index)));
+    mods.on_enable_selected(handler!(w, || enable(w, true, |_, row| row.selected)));
+    mods.on_disable_selected(handler!(w, || enable(w, false, |_, row| row.selected)));
+    mods.on_enable_all(handler!(w, || enable(w, true, |_, row| row.shown)));
+    mods.on_disable_all(handler!(w, || enable(w, false, |_, row| row.shown)));
+
+    mods.on_move_to(handler!(w, |index, group| move_to(
+        w,
+        &take_targets(w, index),
+        group
+    )));
     mods.on_assign(handler!(w, |index, slug| assign(w, index, &slug)));
-    mods.on_place(handler!(w, |index, target, after| place(w, index, target as usize, after)));
-    mods.on_delete(handler!(w, |index| remove(w, |i, _| i == index)));
-    mods.on_delete_selected(handler!(w, || remove(w, |_, row| row.selected)));
+    mods.on_place(handler!(w, |index, target, after| {
+        let Some(target) = ids(w, |i, _| i == target).pop() else {
+            return;
+        };
+        let moved = take_targets(w, index);
+        edit(w, |mods, _| {
+            mods.place(&moved, &target, after);
+            Ok(())
+        });
+    }));
+
+    mods.on_rename(handler!(w, |index, name| if !name.trim().is_empty() {
+        edit_details(w, &ids(w, |i, _| i == index), |details| {
+            details.name = name.trim().into()
+        });
+        load(w);
+    }));
+    mods.on_set_note(handler!(w, |index, text| {
+        let game = STATE.with_borrow(|state| state.game.clone());
+        update(&w.global::<Mods>().get_rows(), |i, row| {
+            if i == index {
+                row.note = text.clone();
+                let details = Details {
+                    note: text.to_string(),
+                    ..Details::load(&game, &row.id)
+                };
+                details.save(&game, &row.id);
+            }
+        });
+    }));
+
+    mods.on_delete(handler!(w, |index| delete(
+        w,
+        &ids(w, |i, _| i == index),
+        None
+    )));
+    mods.on_delete_selected(handler!(w, || delete(
+        w,
+        &ids(w, |_, row| row.selected),
+        None
+    )));
 }
 
 fn bind_groups(w: &MainWindow) {
     let mods = w.global::<Mods>();
-    mods.on_toggle_group(handler!(w, |group, on| edit_rows(w, |_, row| if row.shown && row.group == group { row.enabled = on })));
-    mods.on_select_group(handler!(w, |group, on| edit_rows(w, |_, row| if row.shown && row.group == group { row.selected = on })));
-    mods.on_collapse_group(handler!(w, |index| edit_groups(w, |i, group| group.collapsed ^= i == index)));
+    mods.on_toggle_group(handler!(w, |group, on| enable(w, on, |_, row| row.shown
+        && row.group == group)));
+    mods.on_select_group(handler!(w, |group, on| select(w, |_, row| {
+        if row.shown && row.group == group {
+            row.selected = on
+        }
+    })));
+    mods.on_collapse_group(handler!(w, |index| edit_groups(w, |i, group| group
+        .collapsed ^=
+        i == index)));
     mods.on_collapse_all(handler!(w, || edit_groups(w, |_, group| group.collapsed = true)));
     mods.on_expand_all(handler!(w, || edit_groups(w, |_, group| group.collapsed = false)));
-    mods.on_rename_group(handler!(w, |index, name| edit_groups(w, |i, group| if i == index && !name.trim().is_empty() { group.name = name.trim().into() })));
-    mods.on_ungroup(handler!(w, |group| dissolve(w, group)));
-    mods.on_delete_group(handler!(w, |group| {
-        remove(w, |_, row| row.group == group);
-        dissolve(w, group);
-    }));
-
-    mods.on_create_group(handler!(w, |name, moving, index| {
-        if name.trim().is_empty() {
-            return;
+    mods.on_rename_group(handler!(w, |index, name| edit_groups(w, |i, group| {
+        if i == index && !name.trim().is_empty() {
+            group.name = name.trim().into()
         }
-        let mods = w.global::<Mods>();
-        let mut groups: Vec<ModGroup> = mods.get_groups().iter().collect();
-        groups.push(ModGroup { name: name.trim().into(), empty: true, ..Default::default() });
-        let created = groups.len() as i32 - 1;
-        mods.set_groups(model(groups));
-        if moving { mods.invoke_move_to(index, created) } else { recount(w) }
-    }));
+    })));
+    mods.on_ungroup(handler!(w, |group| edit(w, |mods, _| {
+        mods.ungroup(group as usize);
+        Ok(())
+    })));
+    mods.on_delete_group(handler!(w, |group| delete(
+        w,
+        &ids(w, |_, row| row.group == group),
+        Some(group as usize)
+    )));
+    mods.on_create_group(handler!(
+        w,
+        |name, moving, index| if !name.trim().is_empty() {
+            let moved = if moving {
+                take_targets(w, index)
+            } else {
+                Vec::new()
+            };
+            edit(w, |mods, _| {
+                create_group(mods, name.trim(), &moved);
+                Ok(())
+            });
+        }
+    ));
 
-    mods.on_matches(|name, query| matches(&name, &query));
     mods.on_begin_adding(handler!(w, || {
         let mods = w.global::<Mods>();
         mods.set_add_checks(checks(mods.get_rows().row_count()));
     }));
     mods.on_add_to_group(handler!(w, |group| {
         let picked = w.global::<Mods>().get_add_checks();
-        edit_rows(w, |i, row| if picked.row_data(i as usize) == Some(true) { row.group = group });
+        move_to(
+            w,
+            &ids(w, |i, _| picked.row_data(i as usize) == Some(true)),
+            group,
+        );
     }));
 }
 
@@ -220,165 +335,763 @@ fn bind_details(w: &MainWindow) {
         let mods = w.global::<Mods>();
         mods.set_viewer_tab(0);
         mods.set_viewing(index);
-        draw_banner(w);
+        if let Some(row) = mods.get_rows().row_data(index as usize) {
+            LAST.with_borrow_mut(|last| last.1 = row.id);
+        }
         show_detail(w);
     }));
     mods.on_set_character(handler!(w, |index, pick| {
-        let slug = roster().get((pick - 1) as usize).map_or(UNCATEGORIZED, |(slug, _)| *slug);
+        let slug = roster()
+            .get((pick - 1) as usize)
+            .map_or("", |(slug, _)| *slug);
         assign(w, index, slug);
     }));
-    mods.on_toggle_file(handler!(w, |file, on| {
-        update(&w.global::<Mods>().get_detail().files, |i, entry| if i == file { entry.enabled = on });
-        show_detail(w);
-    }));
-    mods.on_add_tag(handler!(w, |index, text| edit_tags(w, index, |detail, tags| {
-        let tag = text.trim();
-        if !tag.is_empty() && !detail.tags.iter().chain(tags.iter().cloned()).any(|known| same(&known, tag)) {
-            tags.push(tag.into());
+    mods.on_add_tag(handler!(w, |index, text| edit_details(
+        w,
+        &ids(w, |i, _| i == index),
+        |details| {
+            let tag = text.trim();
+            if !tag.is_empty()
+                && !details
+                    .tags
+                    .iter()
+                    .any(|known| known.to_lowercase() == tag.to_lowercase())
+            {
+                details.tags.push(tag.into());
+            }
         }
-    })));
-    mods.on_remove_tag(handler!(w, |index, tag| edit_tags(w, index, |_, tags| if (tag as usize) < tags.len() {
-        tags.remove(tag as usize);
-    })));
+    )));
+    mods.on_remove_tag(handler!(w, |index, tag| edit_details(
+        w,
+        &ids(w, |i, _| i == index),
+        |details| if (tag as usize) < details.tags.len() {
+            details.tags.remove(tag as usize);
+        }
+    )));
+    mods.on_reveal(handler!(w, |index| if let Some(path) = folder(w, index) {
+        open_folder(w, &path)
+    }));
+    mods.on_open_folder(handler!(w, || {
+        let game = STATE.with_borrow(|state| state.game.clone());
+        if let Some(dir) = manager(&game)
+            .ok()
+            .and_then(|manager| manager.mod_dirs()?.into_iter().next())
+        {
+            let _ = fs::create_dir_all(&dir);
+            open_folder(w, &dir);
+        }
+    }));
+    mods.on_view_3d(handler!(w, |index| if let Some(path) = folder(w, index) {
+        viewer::open(path)
+    }));
 }
 
 fn bind_icon(w: &MainWindow) {
     let mods = w.global::<Mods>();
     mods.on_begin_icon(handler!(w, |index| {
         let mods = w.global::<Mods>();
-        mods.set_icon_people(model(mods.get_characters().iter().filter(|who| who.slug != UNCATEGORIZED).collect()));
-        mods.set_icon(ModIcon { index, ..Default::default() });
-        draft(w, extra(w, index).picture);
+        mods.set_icon_people(model(
+            mods.get_characters()
+                .iter()
+                .filter(|who| who.slug != UNCATEGORIZED)
+                .collect(),
+        ));
+        mods.set_icon(ModIcon {
+            index,
+            ..Default::default()
+        });
+        if let Some((icon, image)) = with_mod(w, index, |game, found| {
+            let icon = Details::load(game, &found.id).icon;
+            let image = picture(found, &icon);
+            (icon, image)
+        }) {
+            draft(w, icon, None, image);
+        }
     }));
     mods.on_icon_original(handler!(w, || {
-        let original = extra(w, w.global::<Mods>().get_icon().index).original;
-        draft(w, Picture { image: original, ..Default::default() });
-    }));
-    mods.on_icon_from_character(handler!(w, |slug| {
-        let image = character(&slug).and_then(images::decode).map(Rc::new);
-        draft(w, Picture { source: ModIconSource::Character, name: slug, image });
-    }));
+        let index = w.global::<Mods>().get_icon().index;
+        let image = with_mod(w, index, |game, found| {
+            let custom = Details::load(game, &found.id).icon == CUSTOM_ICON;
+            picture(found, "").filter(|_| !custom)
+        });
+        draft(w, String::new(), None, image.flatten());
+    })); //TODO(IMPORTANT): use the GameBanana picture once there is a backend for it
+    mods.on_icon_from_character(handler!(w, |slug| draft(
+        w,
+        slug.to_string(),
+        None,
+        character(&slug).and_then(images::decode)
+    )));
     mods.on_icon_from_file(handler!(w, |path| {
-        match std::fs::read(path.as_str()).ok().and_then(|bytes| images::decode(&bytes)) {
-            Some(image) => draft(w, Picture { source: ModIconSource::Custom, name: path, image: Some(Rc::new(image)) }),
+        match fs::read(path.as_str())
+            .ok()
+            .and_then(|bytes| images::decode(&bytes))
+        {
+            Some(image) => draft(
+                w,
+                CUSTOM_ICON.into(),
+                Some(path.as_str().into()),
+                Some(image),
+            ),
             None => {
                 let mods = w.global::<Mods>();
-                mods.set_icon(ModIcon { failed: true, ..mods.get_icon() });
+                mods.set_icon(ModIcon {
+                    failed: true,
+                    ..mods.get_icon()
+                });
             }
         }
     }));
     mods.on_save_icon(handler!(w, || {
         let index = w.global::<Mods>().get_icon().index;
-        edit_extra(w, index, |extra| extra.picture = DRAFT.take());
-        let scale = w.window().scale_factor();
-        edit_rows(w, |i, row| if i == index { draw_row(row, scale) });
-        draw_banner(w);
+        let Draft { icon, file } = DRAFT.take();
+        let saved = with_mod(w, index, |game, found| Details::load(game, &found.id).icon);
+        if let Some(target) = folder(w, index).map(|folder| folder.join(ICON_FILE)) {
+            let result = match file {
+                Some(file) => fs::copy(file, target).map(drop),
+                None if icon.is_empty() && saved.as_deref() == Some(CUSTOM_ICON) => {
+                    fs::remove_file(target)
+                }
+                None => Ok(()),
+            };
+            if let Err(e) = result {
+                return fail(w, &e.into());
+            }
+        }
+        let ids = ids(w, |i, _| i == index);
+        IMAGES.with_borrow_mut(|images| images.retain(|(key, _), _| !ids.contains(key)));
+        edit_details(w, &ids, |details| details.icon = icon.clone());
     }));
 }
 
 fn bind_profiles(w: &MainWindow) {
     let mods = w.global::<Mods>();
-    mods.on_use_profile(handler!(w, |index| edit_profiles(w, |profiles| {
-        profiles.active = index as usize;
-        profiles.list[profiles.active].used = now();
+    mods.on_use_profile(handler!(w, |index| job(w, None, move |game, manager| {
+        Profiles::load(game, manager)?.switch(game, manager, index as usize)
     })));
-    mods.on_create_profile(handler!(w, |name, description, copy| edit_profiles(w, |profiles| {
-        let enabled = if copy { profiles.list[profiles.active].enabled.clone() } else { HashSet::new() };
-        let name = profiles.unique(None, &name);
-        profiles.list.push(Profile { name, description, created: now(), used: now(), enabled });
-        profiles.active = profiles.list.len() - 1;
-    })));
-    mods.on_edit_profile(handler!(w, |index, name, description| edit_profiles(w, |profiles| {
-        let name = profiles.unique(Some(index as usize), &name);
-        let profile = &mut profiles.list[index as usize];
-        profile.name = name;
-        profile.description = description;
-    })));
-    mods.on_duplicate_profile(handler!(w, |index| edit_profiles(w, |profiles| {
-        let index = index as usize;
-        let source = profiles.list[index].clone();
-        let name = profiles.unique(None, &format!("{} {}", source.name, w.global::<Strings>().get_mods_profile_suffix()));
-        profiles.list.insert(index + 1, Profile { name, created: now(), used: SharedString::default(), ..source });
-        profiles.active += (profiles.active > index) as usize;
-    })));
-    mods.on_delete_profile(handler!(w, |index| edit_profiles(w, |profiles| {
-        let index = index as usize;
-        if profiles.list.len() < 2 {
-            return;
+    mods.on_create_profile(handler!(w, |name, description, copy| job(
+        w,
+        None,
+        move |game, manager| {
+            let mut profiles = Profiles::load(game, manager)?;
+            let source = copy.then_some(profiles.active);
+            let index = profiles.create(game, manager, &name, &description, source)?;
+            profiles.switch(game, manager, index)
         }
-        profiles.list.remove(index);
-        if index == profiles.active {
-            profiles.active = 0;
-            profiles.list[0].used = now();
-        } else if index < profiles.active {
-            profiles.active -= 1;
+    )));
+    mods.on_edit_profile(handler!(w, |index, name, description| job(
+        w,
+        None,
+        move |game, manager| {
+            Profiles::load(game, manager)?.edit(game, manager, index as usize, &name, &description)
         }
+    )));
+    mods.on_duplicate_profile(handler!(w, |index| {
+        let suffix = w.global::<Strings>().get_mods_profile_suffix();
+        job(w, None, move |game, manager| {
+            let mut profiles = Profiles::load(game, manager)?;
+            let source = profiles
+                .list
+                .get(index as usize)
+                .context("unknown profile")?;
+            let (name, description) = (
+                format!("{} {suffix}", source.name),
+                source.description.clone(),
+            );
+            profiles
+                .create(game, manager, &name, &description, Some(index as usize))
+                .map(drop)
+        })
+    }));
+    mods.on_delete_profile(handler!(w, |index| job(w, None, move |game, manager| {
+        Profiles::load(game, manager)?.delete(game, manager, index as usize)
     })));
 }
 
 fn bind_transfer(w: &MainWindow) {
     let mods = w.global::<Mods>();
-    mods.on_begin_import(handler!(w, |paths, profile| begin_import(w, &paths, profile)));
-    mods.on_begin_export(handler!(w, |index| {
-        let (name, enabled) = PROFILES.with_borrow(|profiles| {
-            let profile = &profiles.list[index as usize];
-            (profile.name.clone(), profile.enabled.clone())
-        });
-        let scale = w.window().scale_factor();
-        let picks: Vec<ModPick> = w.global::<Mods>().get_rows().iter().filter(|row| enabled.contains(&row.id)).map(|row| {
-            let detail = EXTRAS.with_borrow(|extras| extras.get(&row.id).map(|extra| extra.detail.clone())).unwrap_or_default();
-            ModPick {
-                name: row.name,
-                face: portrait(&row.slug, PICK, scale),
-                files: detail.files.row_count() as i32,
-                size: detail.size,
-                remote: detail.remote,
-                installed: true,
-                checked: true,
-            }
-        }).collect();
-        show_bundle(w, picks, name, SharedString::default());
+    mods.on_begin_import(handler!(w, |paths, profile| begin_import(
+        w, &paths, profile
+    )));
+    mods.on_import_mods(handler!(w, |group, keep| import_mods(w, group, keep)));
+    mods.on_import_profile(handler!(w, |name| {
+        let (_, ids) = checked(w);
+        let file = BUNDLE.with_borrow(|bundle| bundle.file.clone());
+        job(
+            w,
+            Some(w.global::<Strings>().get_mods_import_profile_done()),
+            move |game, manager| {
+                Profiles::load(game, manager)?.import(game, manager, &file, &name, &ids)
+            },
+        );
     }));
-    mods.on_check_bundle(handler!(w, |index| check_bundle(w, |i, pick| pick.checked ^= i == index)));
+    mods.on_begin_export(handler!(
+        w,
+        |index| if let Err(e) = begin_export(w, index as usize) {
+            fail(w, &e)
+        }
+    ));
+    mods.on_export_profile(handler!(w, |light| export_profile(w, light)));
+    mods.on_check_bundle(handler!(w, |index| check_bundle(w, |i, pick| pick
+        .checked ^=
+        i == index)));
     mods.on_check_all_bundle(handler!(w, |on| check_bundle(w, |_, pick| pick.checked = on)));
+}
+
+fn bind_stubs(w: &MainWindow) {
+    let mods = w.global::<Mods>();
+    //TODO(IMPORTANT): these need a GameBanana backend
+    mods.on_check_updates(handler!(w, || unavailable(w)));
+    mods.on_update_all(handler!(w, || unavailable(w)));
+    mods.on_update(handler!(w, |_index| unavailable(w)));
+    mods.on_reinstall(handler!(w, |_index| unavailable(w)));
+    mods.on_open_page(handler!(w, |_index| unavailable(w)));
+    mods.on_open_author(handler!(w, |_index| unavailable(w)));
+    //TODO(IMPORTANT): there is no backend for finding and fixing problems with mods
+    mods.on_analyse(handler!(w, || unavailable(w)));
+    mods.on_repair(handler!(w, |_index| unavailable(w)));
+    //TODO(IMPORTANT): the backend can only toggle whole mods
+    mods.on_toggle_file(handler!(w, |_file, _on| unavailable(w)));
+}
+
+fn manager(game: &str) -> Result<&'static dyn ModManager> {
+    engine::get(game)
+        .and_then(|engine| engine.mod_manager())
+        .context("this game doesn't support mods")
+}
+
+fn fail(w: &MainWindow, e: &Error) {
+    error!("mod manager: {e:#}");
+    toasts::show(
+        w,
+        ToastKind::Danger,
+        ToastStyle::Card,
+        &w.global::<Strings>().get_mods_failed(),
+        &format!("{e:#}"),
+    );
+}
+
+fn unavailable(w: &MainWindow) {
+    toasts::show(
+        w,
+        ToastKind::Info,
+        ToastStyle::Card,
+        &w.global::<Strings>().get_mods_unavailable(),
+        "",
+    );
+}
+
+fn busy(w: &MainWindow) -> bool {
+    if BUSY.get() {
+        toasts::show(
+            w,
+            ToastKind::Warning,
+            ToastStyle::Card,
+            &w.global::<Strings>().get_mods_busy(),
+            "",
+        );
+    }
+
+    BUSY.get()
+}
+
+/// Runs something slow in the background and reloads the mods after it
+fn job(
+    w: &MainWindow,
+    done: Option<SharedString>,
+    run: impl FnOnce(&str, &dyn ModManager) -> Result<()> + Send + 'static,
+) {
+    if !busy(w) {
+        background(w, done, run);
+    }
+}
+
+fn background(
+    w: &MainWindow,
+    done: Option<SharedString>,
+    run: impl FnOnce(&str, &dyn ModManager) -> Result<()> + Send + 'static,
+) {
+    BUSY.set(true);
+    let game = STATE.with_borrow(|state| state.game.clone());
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let manager = manager(&game)
+            .ok()
+            .filter(|manager| manager.mod_dirs().is_some());
+        let result = manager.map_or(Ok(()), |manager| run(&game, manager));
+        let loaded = manager.map(|manager| read(&game, manager));
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            BUSY.set(false);
+            match (result, done) {
+                (Err(e), _) => fail(&w, &e),
+                (Ok(()), Some(done)) => {
+                    toasts::show(&w, ToastKind::Success, ToastStyle::Card, &done, "");
+                }
+                _ => {}
+            }
+            if engine::active_id().unwrap_or_default() != game {
+                return load(&w);
+            }
+            let (list, profiles, names) = match loaded {
+                Some(Ok((list, profiles, names))) => (Some(list), profiles, names),
+                Some(Err(e)) => {
+                    fail(&w, &e);
+                    Default::default()
+                }
+                None => Default::default(),
+            };
+            STATE.set(State { game, mods: list });
+            show_profiles(&w, &profiles, names);
+            render(&w);
+            sort_characters(&w);
+        });
+    });
+}
+
+fn read(
+    game: &str,
+    manager: &dyn ModManager,
+) -> Result<(PakMods, Profiles, Vec<Vec<SharedString>>)> {
+    let list = PakMods::load(game, manager)?;
+    let profiles = Profiles::load(game, manager)?;
+    let names = (0..profiles.list.len())
+        .map(|i| -> Result<Vec<SharedString>> {
+            let found = profiles.mods(manager, i)?;
+            Ok(found
+                .iter()
+                .map(|found| display_title(&Details::load(game, &found.id), found, manager))
+                .collect())
+        })
+        .collect::<Result<_>>()?;
+
+    Ok((list, profiles, names))
+}
+
+fn decode(w: &MainWindow, wanted: Vec<(Mod, String)>) {
+    if wanted.is_empty() {
+        return;
+    }
+    let scale = w.window().scale_factor();
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        for (found, icon) in wanted {
+            let Some(source) = picture(&found, &icon) else {
+                continue;
+            };
+            let [thumb, cover] =
+                [THUMB, COVER].map(|(width, height)| images::frame(&source, width, height, scale));
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                let (thumb, cover) = (Image::from_rgba8(thumb), Image::from_rgba8(cover));
+                IMAGES.with_borrow_mut(|images| {
+                    images.insert((found.id.clone(), THUMB.0 as i32), thumb.clone());
+                    images.insert((found.id.clone(), COVER.0 as i32), cover.clone());
+                });
+                update(&w.global::<Mods>().get_rows(), |_, row| {
+                    if row.id == found.id {
+                        row.thumb = thumb.clone();
+                        row.cover = cover.clone();
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn decode_banner(w: &MainWindow, found: Mod) {
+    let scale = w.window().scale_factor();
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let Some(source) = picture(&found, CUSTOM_ICON) else {
+            return;
+        };
+        let banner = images::frame(&source, BANNER.0, BANNER.1, scale);
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            let banner = Image::from_rgba8(banner);
+            let key = (found.id.clone(), BANNER.0 as i32);
+            IMAGES.with_borrow_mut(|images| images.insert(key, banner.clone()));
+            let mods = w.global::<Mods>();
+            let viewed = mods.get_rows().row_data(mods.get_viewing() as usize);
+            if viewed.is_some_and(|row| row.id == found.id) {
+                mods.set_banner(banner);
+            }
+        });
+    });
+}
+
+fn decode_characters(w: &MainWindow) {
+    let scale = w.window().scale_factor();
+    let game = engine::active_id().unwrap_or_default();
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        for (_, slug, bytes) in CHARACTERS.iter().filter(|(id, ..)| *id == game) {
+            let Some(source) = images::decode(bytes) else {
+                continue;
+            };
+            let art = images::resize(&source, CARD.0, CARD.1, scale);
+            let squares = [OPTION, BADGE, PICK, PORTRAIT, CHIP, FACE]
+                .map(|size| (size, images::resize(&source, size, size, scale)));
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                IMAGES.with_borrow_mut(|images| {
+                    images.extend(squares.map(|(size, pixels)| {
+                        ((slug.to_string(), size as i32), Image::from_rgba8(pixels))
+                    }));
+                });
+                let mods = w.global::<Mods>();
+                let art = Image::from_rgba8(art);
+                update(&mods.get_characters(), |_, who| {
+                    if who.slug == *slug {
+                        who.art = art.clone();
+                        who.face = portrait(slug, FACE);
+                        who.chip = portrait(slug, CHIP);
+                    }
+                });
+                let name = display_name(slug);
+                for options in [mods.get_character_options(), mods.get_character_picks()] {
+                    update(&options, |_, option| {
+                        if option.text == name {
+                            option.icon = portrait(slug, OPTION);
+                        }
+                    });
+                }
+            });
+        }
+        let _ = weak.upgrade_in_event_loop(|w| render(&w));
+    });
+}
+
+fn edit(w: &MainWindow, change: impl FnOnce(&mut PakMods, &dyn ModManager) -> Result<()>) {
+    if busy(w) {
+        return;
+    }
+    let result = STATE.with_borrow_mut(|state| {
+        let manager = manager(&state.game)?;
+        let mods = state.mods.as_mut().context("the mods aren't loaded")?;
+        let result = change(mods, manager);
+        mods.save(&state.game, manager);
+        result
+    });
+    if let Err(e) = result {
+        fail(w, &e);
+    }
+    render(w);
+}
+
+fn edit_groups(w: &MainWindow, change: impl Fn(i32, &mut Group)) {
+    edit(w, |mods, _| {
+        for i in 0..mods.groups().count() {
+            if let Some(group) = mods.group_mut(i) {
+                change(i as i32, group);
+            }
+        }
+        Ok(())
+    });
+}
+
+fn edit_details(w: &MainWindow, ids: &[String], change: impl Fn(&mut Details)) {
+    let game = STATE.with_borrow(|state| state.game.clone());
+    for id in ids {
+        let mut details = Details::load(&game, id);
+        change(&mut details);
+        details.save(&game, id);
+    }
+    render(w);
+}
+
+fn select(w: &MainWindow, change: impl FnMut(i32, &mut ModRow)) {
+    update(&w.global::<Mods>().get_rows(), change);
+    render(w);
+}
+
+fn ids(w: &MainWindow, pick: impl Fn(i32, &ModRow) -> bool) -> Vec<String> {
+    w.global::<Mods>()
+        .get_rows()
+        .iter()
+        .enumerate()
+        .filter(|(i, row)| pick(*i as i32, row))
+        .map(|(_, row)| row.id.into())
+        .collect()
+}
+
+fn take_targets(w: &MainWindow, index: i32) -> Vec<String> {
+    let ids = ids(w, |i, row| i == index || (index < 0 && row.selected));
+    update(&w.global::<Mods>().get_rows(), |_, row| {
+        row.selected = false
+    });
+    ids
+}
+
+fn with_mod<R>(w: &MainWindow, index: i32, read: impl FnOnce(&str, &Mod) -> R) -> Option<R> {
+    let id = ids(w, |i, _| i == index).pop()?;
+    STATE.with_borrow(|state| Some(read(&state.game, state.mods.as_ref()?.get(&id)?)))
+}
+
+fn folder(w: &MainWindow, index: i32) -> Option<PathBuf> {
+    with_mod(w, index, |_, found| found.path.clone())?
+}
+
+fn open_folder(w: &MainWindow, path: &Path) {
+    if let Err(e) = open::that_detached(path) {
+        fail(w, &e.into());
+    }
+}
+
+fn enable(w: &MainWindow, on: bool, pick: impl Fn(i32, &ModRow) -> bool) {
+    let ids = ids(w, pick);
+    edit(w, |mods, manager| {
+        let mut result = Ok(());
+        for id in &ids {
+            if let Some(found) = mods.get_mut(id) {
+                result = result.and(found.set_enabled(&manager.naming(), on));
+            }
+        }
+        result
+    });
+}
+
+fn delete(w: &MainWindow, ids: &[String], group: Option<usize>) {
+    edit(w, |mods, _| {
+        let mut result = Ok(());
+        for id in ids {
+            result = result.and(mods.delete(id));
+        }
+        if let Some(group) = group.filter(|_| result.is_ok()) {
+            mods.ungroup(group);
+        }
+        result
+    });
+    load(w);
+}
+
+fn move_to(w: &MainWindow, ids: &[String], group: i32) {
+    edit(w, |mods, _| {
+        mods.move_to_group(ids, usize::try_from(group).ok());
+        Ok(())
+    });
+}
+
+fn create_group(mods: &mut PakMods, name: &str, ids: &[String]) {
+    mods.entries.push(Entry::Group(Group {
+        name: name.into(),
+        ..Default::default()
+    }));
+    let index = mods.groups().count() - 1;
+    mods.move_to_group(ids, Some(index));
+}
+
+fn assign(w: &MainWindow, index: i32, slug: &str) {
+    edit_details(w, &take_targets(w, index), |details| {
+        details.character = known(slug).into()
+    });
 }
 
 fn begin_import(w: &MainWindow, paths: &str, profile: bool) {
     let mods = w.global::<Mods>();
     let strings = w.global::<Strings>();
     let icons = w.global::<Icons>();
-    let scale = w.window().scale_factor();
-    let paths: Vec<&Path> = paths.lines().map(Path::new).collect();
-    let rows: Vec<ModRow> = mods.get_rows().iter().collect();
-    let picks: Vec<ModPick> = paths.iter().filter(|_| !profile).map(|path| {
-        let name = title(path);
-        let owned = rows.iter().find(|row| same(&row.name, &name));
-        let slug = owned.map_or_else(|| guess(&name), |row| row.slug.clone());
-        ModPick {
-            name: name.into(),
-            face: portrait(&slug, PICK, scale),
-            size: std::fs::metadata(path).ok().filter(|meta| meta.is_file()).map_or(0.0, |meta| meta.len() as f32 / 1_048_576.0),
-            installed: owned.is_some(),
-            checked: true,
-            ..Default::default()
-        }
-    }).collect();
+    let game = STATE.with_borrow(|state| state.game.clone());
+    let Ok(manager) = manager(&game) else { return };
+    let paths: Vec<PathBuf> = paths.lines().map(PathBuf::from).collect();
+    let Some(first) = paths.first() else { return };
+    let name = title(first);
+    let names: Vec<String> = paths.iter().map(|path| file_name(path)).collect();
+    let mut bundle = Bundle {
+        file: first.clone(),
+        ..Default::default()
+    };
 
-    let name = paths.first().map(|path| title(path)).unwrap_or_default();
-    let option = |text: SharedString| MenuOption { text, icon: icons.get_modmanager_group(), ..Default::default() };
+    //TODO(IMPORTANT): import .auprofile files, their mods have to be downloaded from GameBanana
+    let pack = if paths.len() == 1 {
+        Export::read(first)
+    } else {
+        None
+    };
+    mods.set_as_profile(profile || pack.is_some());
+    if let Some(pack) = pack {
+        let picks = pack
+            .mods
+            .values()
+            .map(|details| ModPick {
+                name: details.name.as_str().into(),
+                face: portrait(&details.character, PICK),
+                checked: true,
+                ..Default::default()
+            })
+            .collect();
+        bundle.ids = pack.mods.into_keys().collect();
+        return show_bundle(w, bundle, picks, pack.name.into(), source_label(w, &names));
+    }
+    if !profile {
+        bundle.sources = PakMods::sources(manager, paths);
+    }
+
+    let picks = bundle
+        .sources
+        .iter()
+        .map(|files| {
+            let name = title(&files[0]);
+            let size: u64 = files
+                .iter()
+                .filter_map(|path| fs::metadata(path).ok())
+                .filter(|meta| meta.is_file())
+                .map(|meta| meta.len())
+                .sum();
+            ModPick {
+                face: portrait(guess(&name).as_str(), PICK),
+                name: name.into(),
+                size: size as f32 / 1_048_576.0,
+                installed: PakMods::existing(manager, files).is_some(),
+                checked: true,
+                ..Default::default()
+            }
+        })
+        .collect();
+    let option = |text: SharedString| MenuOption {
+        text,
+        icon: icons.get_modmanager_group(),
+        ..Default::default()
+    };
     let mut groups = vec![
-        MenuOption { text: strings.get_mods_no_group(), icon: icons.get_close(), ..Default::default() },
-        option(slint::format!("{} \"{name}\"", strings.get_mods_import_new_group())),
+        MenuOption {
+            text: strings.get_mods_no_group(),
+            icon: icons.get_close(),
+            ..Default::default()
+        },
+        option(slint::format!(
+            "{} \"{name}\"",
+            strings.get_mods_import_new_group()
+        )),
     ];
     groups.extend(mods.get_groups().iter().map(|group| option(group.name)));
     mods.set_bundle_groups(model(groups));
-
-    let names: Vec<String> = paths.iter().map(|path| file_name(path)).collect();
-    show_bundle(w, picks, name.into(), source_label(w, &names));
+    show_bundle(w, bundle, picks, name.into(), source_label(w, &names));
 }
 
-fn show_bundle(w: &MainWindow, picks: Vec<ModPick>, name: SharedString, source: SharedString) {
+fn import_mods(w: &MainWindow, group: i32, keep: bool) {
     let mods = w.global::<Mods>();
+    let (sources, _) = checked(w);
+    let name = mods.get_bundle_name();
+    let scope = known(&mods.get_scope()).to_string();
+    job(
+        w,
+        Some(w.global::<Strings>().get_mods_import_done()),
+        move |game, manager| {
+            let (installed, failed): (Vec<_>, Vec<_>) = PakMods::install(manager, &sources, !keep)
+                .into_iter()
+                .partition(Result::is_ok);
+            let installed: Vec<PathBuf> = installed.into_iter().flatten().collect();
+            let mut list = PakMods::load(game, manager)?;
+            let ids: Vec<String> = mods::list(&list.entries)
+                .into_iter()
+                .filter(|found| {
+                    found
+                        .path
+                        .as_ref()
+                        .is_some_and(|path| installed.contains(path))
+                })
+                .map(|found| found.id.clone())
+                .collect();
+            for id in &ids {
+                let mut details = Details::load(game, id);
+                if details.character.is_empty() {
+                    let title = list
+                        .get(id)
+                        .map(|found| found.title(&manager.naming()))
+                        .unwrap_or_default();
+                    details.character = guess(&title).into();
+                    if details.character.is_empty() {
+                        details.character = scope.clone();
+                    }
+                    details.save(game, id);
+                }
+            }
+            match group {
+                _ if ids.is_empty() => {}
+                0 => {}
+                1 => create_group(&mut list, &name, &ids),
+                _ => list.move_to_group(&ids, Some(group as usize - 2)),
+            }
+            list.save(game, manager);
+            failed.into_iter().try_for_each(|result| result.map(drop))
+        },
+    );
+}
+
+fn begin_export(w: &MainWindow, index: usize) -> Result<()> {
+    let game = STATE.with_borrow(|state| state.game.clone());
+    let manager = manager(&game)?;
+    let profiles = Profiles::load(&game, manager)?;
+    let found = profiles.mods(manager, index)?;
+    let picks = found
+        .iter()
+        .map(|found| {
+            let details = Details::load(&game, &found.id);
+            let files = found.files();
+            let bytes: u64 = files.iter().map(|(_, size)| size).sum();
+            let size = bytes as f32 / 1_048_576f32;
+
+            ModPick {
+                name: display_title(&details, found, manager),
+                face: portrait(&details.character, PICK),
+                files: files.len() as i32,
+                size,
+                installed: true,
+                checked: true,
+                ..Default::default()
+            }
+        })
+        .collect();
+    let name = profiles
+        .list
+        .get(index)
+        .map(|profile| profile.name.as_str().into())
+        .unwrap_or_default();
+    let bundle = Bundle {
+        profile: index,
+        ids: found.into_iter().map(|found| found.id).collect(),
+        ..Default::default()
+    };
+    show_bundle(w, bundle, picks, name, SharedString::default());
+
+    Ok(())
+}
+
+fn export_profile(w: &MainWindow, light: bool) {
+    if light {
+        //TODO(IMPORTANT): export .auprofile files, they need mods that can be downloaded from GameBanana
+        return unavailable(w);
+    }
+    let (_, ids) = checked(w);
+    let index = BUNDLE.with_borrow(|bundle| bundle.profile);
+    let name = w
+        .global::<Mods>()
+        .get_bundle_name()
+        .replace(|c: char| "<>:\"/\\|?*".contains(c), "_");
+    let Some(file) = rfd::FileDialog::new()
+        .add_filter("ZIP", &["zip"])
+        .set_file_name(format!("{name}.zip"))
+        .save_file()
+    else {
+        return;
+    };
+
+    job(
+        w,
+        Some(w.global::<Strings>().get_mods_export_done()),
+        move |game, manager| {
+            Profiles::load(game, manager)?.export(game, manager, index, &ids, &file)
+        },
+    );
+}
+
+fn show_bundle(
+    w: &MainWindow,
+    bundle: Bundle,
+    picks: Vec<ModPick>,
+    name: SharedString,
+    source: SharedString,
+) {
+    let mods = w.global::<Mods>();
+    BUNDLE.set(bundle);
     mods.set_bundle(model(picks));
     mods.set_bundle_name(name);
     mods.set_bundle_source(source);
@@ -388,328 +1101,467 @@ fn show_bundle(w: &MainWindow, picks: Vec<ModPick>, name: SharedString, source: 
 fn check_bundle(w: &MainWindow, change: impl FnMut(i32, &mut ModPick)) {
     let mods = w.global::<Mods>();
     update(&mods.get_bundle(), change);
-    let checked: Vec<ModPick> = mods.get_bundle().iter().filter(|pick| pick.checked).collect();
+    let checked: Vec<ModPick> = mods
+        .get_bundle()
+        .iter()
+        .filter(|pick| pick.checked)
+        .collect();
     mods.set_bundle_count(checked.len() as i32);
     mods.set_bundle_installed(checked.iter().filter(|pick| pick.installed).count() as i32);
     mods.set_bundle_size(checked.iter().map(|pick| pick.size).sum());
-    mods.set_bundle_local_size(checked.iter().filter(|pick| !pick.remote).map(|pick| pick.size).sum());
+    mods.set_bundle_local_size(
+        checked
+            .iter()
+            .filter(|pick| !pick.remote)
+            .map(|pick| pick.size)
+            .sum(),
+    );
 }
 
-fn load(w: &MainWindow) {
-    let game = engine::active_id().unwrap_or_default();
-    if GAME.with_borrow(|loaded| loaded == game) {
+fn checked(w: &MainWindow) -> (Vec<Vec<PathBuf>>, Vec<String>) {
+    let picks = w.global::<Mods>().get_bundle();
+    let ticked = |i: usize| picks.row_data(i).is_some_and(|pick| pick.checked);
+    BUNDLE.with_borrow(|bundle| {
+        (
+            bundle
+                .sources
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| ticked(*i))
+                .map(|(_, files)| files.clone())
+                .collect(),
+            bundle
+                .ids
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| ticked(*i))
+                .map(|(_, id)| id.clone())
+                .collect(),
+        )
+    })
+}
+
+pub fn load(w: &MainWindow) {
+    if BUSY.get() {
         return;
     }
-    GAME.set(game.to_string());
-
     let mods = w.global::<Mods>();
-    EXTRAS.take();
-    PROFILES.set(Profiles {
-        active: 0,
-        list: vec![Profile { name: w.global::<Strings>().get_mods_profile_default(), created: now(), used: now(), ..Default::default() }],
+    let game = engine::active_id().unwrap_or_default();
+    let first = STATE.with_borrow(|state| state.game != game);
+    if first {
+        IMAGES.take();
+        LAST.take();
+        mods.set_viewing(-1);
+        mods.set_scope(SharedString::default());
+        mods.set_character_checks({
+            let count = roster().len();
+            model(vec![false; count])
+        });
+        draw_characters(w);
+        STATE.set(State {
+            game: game.into(),
+            mods: None,
+        });
+        render(w);
+    }
+
+    background(w, None, move |game, manager| {
+        if first {
+            mods::migrate_v2(game, manager)?;
+        }
+        Ok(())
     });
-    mods.set_viewing(-1);
-    mods.set_scope(SharedString::default());
-    mods.set_groups(model(Vec::new()));
-    mods.set_rows(model(Vec::new()));
-    mods.set_character_checks(checks(roster().len()));
-    draw(w);
-    recount(w);
-    sort_characters(w);
 }
 
 fn enter(w: &MainWindow, scope: &str) {
     let mods = w.global::<Mods>();
     mods.set_scope(scope.into());
     if scope.is_empty() {
-        recount(w);
+        render(w);
         sort_characters(w);
         return;
     }
+    LAST.set((scope.into(), SharedString::default()));
     mods.set_query(SharedString::default());
     mods.set_tab(0);
     mods.set_everything(scope == ALL);
     mods.set_scope_name(if scope == ALL {
         w.global::<Strings>().get_mods_all_mods()
     } else {
-        mods.get_characters().iter().find(|who| who.slug == scope).map(|who| who.name).unwrap_or_default()
+        mods.get_characters()
+            .iter()
+            .find(|who| who.slug == scope)
+            .map(|who| who.name)
+            .unwrap_or_default()
     });
-    edit_rows(w, |_, row| row.selected = false);
+    select(w, |_, row| row.selected = false);
 }
 
-fn draw(w: &MainWindow) {
+fn draw_characters(w: &MainWindow) {
     let mods = w.global::<Mods>();
     let strings = w.global::<Strings>();
-    let scale = w.window().scale_factor();
     let mut options = Vec::new();
     let mut cards = Vec::new();
     for (slug, name) in roster() {
-        let Some(source) = character(slug).and_then(images::decode) else { continue };
-        let square = |size: f32| images::resize(&source, size, size, scale);
-        options.push(MenuOption { text: name.as_str().into(), icon: square(OPTION), picture: true, ..Default::default() });
-        cards.push(ModCharacter { slug: slug.into(), name: name.into(), art: images::resize(&source, CARD.0, CARD.1, scale), face: square(FACE), chip: square(CHIP), ..Default::default() });
+        options.push(MenuOption {
+            text: name.as_str().into(),
+            picture: true,
+            ..Default::default()
+        });
+        cards.push(ModCharacter {
+            slug: slug.into(),
+            name: name.into(),
+            ..Default::default()
+        });
     }
-    cards.push(ModCharacter { slug: UNCATEGORIZED.into(), name: strings.get_mods_uncategorized(), ..Default::default() });
+    cards.push(ModCharacter {
+        slug: UNCATEGORIZED.into(),
+        name: strings.get_mods_uncategorized(),
+        ..Default::default()
+    });
     mods.set_characters(model(cards));
     mods.set_character_options(model(options.clone()));
-    options.insert(0, MenuOption { text: strings.get_mods_not_set(), icon: w.global::<Icons>().get_shared_unknown(), ..Default::default() });
-    mods.set_character_picks(model(options));
-    update(&mods.get_rows(), |_, row| draw_row(row, scale));
-}
-
-fn draw_row(row: &mut ModRow, scale: f32) {
-    let picture = EXTRAS.with_borrow(|extras| extras.get(&row.id).and_then(|extra| extra.picture.image.clone()));
-    let sized = |size: (f32, f32)| picture.as_ref().map(|image| images::frame(image, size.0, size.1, scale)).unwrap_or_default();
-    row.thumb = sized(THUMB);
-    row.cover = sized(COVER);
-    row.character = portrait(&row.slug, BADGE, scale);
-}
-
-fn draw_banner(w: &MainWindow) {
-    let mods = w.global::<Mods>();
-    if mods.get_viewing() < 0 {
-        return;
-    }
-    let extra = extra(w, mods.get_viewing());
-    let image = if extra.picture.source == ModIconSource::Custom { extra.picture.image } else { extra.original };
-    mods.set_banner(image.map(|image| images::frame(&image, BANNER.0, BANNER.1, w.window().scale_factor())).unwrap_or_default());
-}
-
-fn show_detail(w: &MainWindow) {
-    let mods = w.global::<Mods>();
-    let index = mods.get_viewing();
-    let Some(row) = mods.get_rows().row_data(index as usize) else { return };
-    let mut detail = extra(w, index).detail;
-    let found = roster().into_iter().enumerate().find(|(_, (slug, _))| row.slug == *slug);
-    detail.index = index;
-    detail.files_enabled = detail.files.iter().filter(|file| file.enabled).count() as i32;
-    detail.character = portrait(&row.slug, PORTRAIT, w.window().scale_factor());
-    (detail.character_pick, detail.character_name) = match found {
-        Some((i, (_, name))) => (i as i32 + 1, name.into()),
-        None => (0, w.global::<Strings>().get_mods_not_set()),
-    };
-    mods.set_detail(detail);
-}
-
-fn draft(w: &MainWindow, picture: Picture) {
-    let mods = w.global::<Mods>();
-    let index = mods.get_icon().index;
-    let Extra { original, picture: saved, .. } = extra(w, index);
-    mods.set_icon(ModIcon {
-        index,
-        source: picture.source,
-        slug: if picture.source == ModIconSource::Character { picture.name.clone() } else { SharedString::default() },
-        label: match picture.source {
-            ModIconSource::Original => SharedString::default(),
-            ModIconSource::Custom => file_name(Path::new(picture.name.as_str())).into(),
-            ModIconSource::Character => display_name(&picture.name).into(),
+    options.insert(
+        0,
+        MenuOption {
+            text: strings.get_mods_not_set(),
+            icon: w.global::<Icons>().get_shared_unknown(),
+            ..Default::default()
         },
-        preview: picture.image.as_ref().map(|image| images::frame(image, PREVIEW.0, PREVIEW.1, w.window().scale_factor())).unwrap_or_default(),
-        has_original: original.is_some(),
-        failed: false,
-        changed: (picture.source, &picture.name) != (saved.source, &saved.name),
-    });
-    DRAFT.set(picture);
+    );
+    mods.set_character_picks(model(options));
+    decode_characters(w);
 }
 
-fn assign(w: &MainWindow, index: i32, slug: &str) {
-    let face = portrait(slug, BADGE, w.window().scale_factor());
-    let slug = if slug == UNCATEGORIZED { "" } else { slug };
-    edit_rows(w, |i, row| if targeted(index, i, row) {
-        row.slug = slug.into();
-        row.character = face.clone();
-        row.selected = false;
-    });
-    show_detail(w);
-}
-
-fn place(w: &MainWindow, index: i32, target: usize, after: bool) {
-    let model = w.global::<Mods>().get_rows();
-    let Some(landing) = model.row_data(target) else { return };
-    let (mut moved, mut rows): (Vec<_>, Vec<_>) = model.iter().enumerate().partition(|(i, row)| targeted(index, *i as i32, row));
-    let Some(at) = rows.iter().position(|(i, _)| *i == target) else { return };
-    for (_, row) in &mut moved {
-        row.group = landing.group;
-        row.selected = false;
+fn rows(game: &str, list: &PakMods, sort: i32) -> Vec<ModRow> {
+    let Ok(manager) = manager(game) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(&Mod, i32)> = Vec::new();
+    for (i, group) in list.groups().enumerate() {
+        found.extend(
+            mods::list(&group.entries)
+                .into_iter()
+                .map(|found| (found, i as i32)),
+        );
     }
-    let at = at + after as usize;
-    rows.splice(at..at, moved);
-    edit_rows(w, |i, row| *row = rows[i as usize].1.clone());
+    for entry in list
+        .entries
+        .iter()
+        .filter(|entry| matches!(entry, Entry::Mod(_)))
+    {
+        found.extend(
+            mods::list(std::slice::from_ref(entry))
+                .into_iter()
+                .map(|found| (found, -1)),
+        );
+    }
+    if sort == 3 || sort == 4 {
+        found.sort_by_cached_key(|(found, _)| {
+            fs::metadata(found.path.as_ref()?).ok()?.created().ok()
+        });
+    }
+
+    let mut rows: Vec<ModRow> = found
+        .into_iter()
+        .map(|(found, group)| {
+            let details = Details::load(game, &found.id);
+            let slug = known(&details.character);
+            let thumb = cached(&found.id, THUMB.0, || {
+                WANTED.with_borrow_mut(|wanted| wanted.push((found.clone(), details.icon.clone())));
+            });
+            ModRow {
+                id: found.id.as_str().into(),
+                name: display_title(&details, found, manager),
+                note: details.note.as_str().into(),
+                status: ModStatus::Local,
+                thumb,
+                cover: cached(&found.id, COVER.0, || {}),
+                character: portrait(slug, BADGE),
+                slug: slug.into(),
+                enabled: found.enabled,
+                group,
+                ..Default::default()
+            }
+        })
+        .collect();
+    match sort {
+        1 | 2 => rows.sort_by_cached_key(|row| row.name.to_lowercase()),
+        6 => rows.sort_by_key(|row| !row.enabled),
+        _ => {} //TODO(IMPORTANT): 5 sorts by the last update, which needs a GameBanana backend
+    }
+    if sort == 2 || sort == 3 {
+        rows.reverse();
+    }
+    rows
 }
 
-fn remove(w: &MainWindow, doomed: impl Fn(i32, &ModRow) -> bool) {
-    let mods = w.global::<Mods>();
-    let (gone, kept): (Vec<_>, Vec<_>) = mods.get_rows().iter().enumerate().partition(|(i, row)| doomed(*i as i32, row));
-    EXTRAS.with_borrow_mut(|extras| gone.iter().for_each(|(_, row)| {
-        extras.remove(&row.id);
-    }));
-    mods.set_viewing(-1);
-    mods.set_rows(model(kept.into_iter().map(|(_, row)| row).collect()));
-    recount(w);
-}
-
-fn dissolve(w: &MainWindow, group: i32) {
-    let mods = w.global::<Mods>();
-    mods.set_groups(model(mods.get_groups().iter().enumerate().filter(|(i, _)| *i as i32 != group).map(|(_, group)| group).collect()));
-    edit_rows(w, |_, row| if row.group == group {
-        row.group = -1;
-    } else if row.group > group {
-        row.group -= 1;
-    });
-}
-
-fn edit_rows(w: &MainWindow, change: impl FnMut(i32, &mut ModRow)) {
-    update(&w.global::<Mods>().get_rows(), change);
-    recount(w);
-}
-
-fn edit_groups(w: &MainWindow, change: impl FnMut(i32, &mut ModGroup)) {
-    update(&w.global::<Mods>().get_groups(), change);
-}
-
-fn edit_profiles(w: &MainWindow, change: impl FnOnce(&mut Profiles)) {
-    let enabled = PROFILES.with_borrow_mut(|profiles| {
-        change(profiles);
-        profiles.list[profiles.active].enabled.clone()
-    });
-    edit_rows(w, |_, row| row.enabled = enabled.contains(&row.id));
-}
-
-fn edit_extra(w: &MainWindow, index: i32, change: impl FnOnce(&mut Extra)) {
-    let Some(row) = w.global::<Mods>().get_rows().row_data(index as usize) else { return };
-    EXTRAS.with_borrow_mut(|extras| change(extras.entry(row.id).or_default()));
-}
-
-fn edit_tags(w: &MainWindow, index: i32, change: impl FnOnce(&ModDetail, &mut Vec<SharedString>)) {
-    edit_extra(w, index, |extra| {
-        let mut tags = extra.detail.own_tags.iter().collect();
-        change(&extra.detail, &mut tags);
-        extra.detail.own_tags = model(tags);
-    });
-    show_detail(w);
-}
-
-fn extra(w: &MainWindow, index: i32) -> Extra {
-    let id = w.global::<Mods>().get_rows().row_data(index as usize).map(|row| row.id);
-    id.and_then(|id| EXTRAS.with_borrow(|extras| extras.get(&id).cloned())).unwrap_or_default()
-}
-
-fn targeted(index: i32, i: i32, row: &ModRow) -> bool {
-    i == index || (index < 0 && row.selected)
-}
-
-fn recount(w: &MainWindow) {
+fn render(w: &MainWindow) {
     let mods = w.global::<Mods>();
     let (scope, query, tab) = (mods.get_scope(), mods.get_query(), mods.get_tab());
+    let old: HashMap<SharedString, ModRow> = mods
+        .get_rows()
+        .iter()
+        .map(|row| (row.id.clone(), row))
+        .collect();
+    let viewed = mods
+        .get_rows()
+        .row_data(mods.get_viewing() as usize)
+        .map(|row| row.id);
+    let (mut all, groups): (Vec<ModRow>, Vec<(String, bool)>) =
+        STATE.with_borrow(|state| match &state.mods {
+            Some(list) => (
+                rows(&state.game, list, mods.get_sort()),
+                list.groups()
+                    .map(|group| (group.name.clone(), group.collapsed))
+                    .collect(),
+            ),
+            None => (Vec::new(), Vec::new()),
+        });
+    decode(w, WANTED.take());
+
+    let ticks = mods.get_character_checks();
+    let ticked: Vec<&str> = roster()
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| scope == ALL && ticks.row_data(*i) == Some(true))
+        .map(|(_, (slug, _))| slug)
+        .collect();
     let listed = |row: &ModRow| scope == ALL || scope == slug_or_unknown(row);
     let mut slots = HashMap::new();
-    update(&mods.get_rows(), |_, row| {
-        if !scope.is_empty() {
+    for row in &mut all {
+        let old = old.get(&row.id);
+        //TODO(IMPORTANT): the category, NSFW and outdated filters need a GameBanana backend
+        row.shown = if scope.is_empty() {
+            old.is_some_and(|old| old.shown)
+        } else {
             let in_tab = match tab {
                 1 => row.enabled,
                 2 => !row.enabled,
                 3 => row.status == ModStatus::Update,
                 _ => true,
             };
-            row.shown = listed(row) && in_tab && matches(&format!("{} {}", row.name, row.author), &query);
-            row.selected &= row.shown;
-        }
+            listed(row) && in_tab && (ticked.is_empty() || ticked.contains(&row.slug.as_str())) && {
+                let text: &str = &format!("{} {}", row.name, row.author);
+                let query: &str = &query;
+                text.to_lowercase().contains(&query.trim().to_lowercase())
+            }
+        };
+        row.selected = row.shown && old.is_some_and(|old| old.selected);
         let slot = slots.entry(row.group).or_insert(0);
         row.slot = *slot;
         *slot += row.shown as i32;
-    });
-
-    let all: Vec<ModRow> = mods.get_rows().iter().collect();
-    mods.set_total(all.len() as i32);
-    update(&mods.get_characters(), |_, who| {
-        let owned = || all.iter().filter(|row| who.slug == slug_or_unknown(row));
-        let (count, updates) = (owned().count(), owned().filter(|row| row.status == ModStatus::Update).count());
-        who.count = count as i32;
-        who.updates = updates as i32;
-    });
-    show_profiles(w, &all);
-    if scope.is_empty() {
-        return;
     }
 
-    let tally = |test: &dyn Fn(&ModRow) -> bool| all.iter().filter(|row| listed(row) && test(row)).count() as i32;
-    mods.set_count_all(tally(&|_| true));
-    mods.set_count_enabled(tally(&|row| row.enabled));
-    mods.set_count_disabled(tally(&|row| !row.enabled));
-    mods.set_count_updates(tally(&|row| row.status == ModStatus::Update));
+    let count = |test: &dyn Fn(&ModRow) -> bool| {
+        all.iter().filter(|row| row.shown && test(row)).count() as i32
+    };
+    let groups = groups
+        .into_iter()
+        .zip(0..)
+        .map(|((name, collapsed), i)| ModGroup {
+            name: name.into(),
+            collapsed,
+            count: count(&|row| row.group == i),
+            enabled_count: count(&|row| row.group == i && row.enabled),
+            selected_count: count(&|row| row.group == i && row.selected),
+            empty: !all.iter().any(|row| row.group == i),
+        })
+        .collect();
+    mods.set_groups(fill(mods.get_groups(), groups));
+    mods.set_rows(fill(mods.get_rows(), all.clone()));
+    mods.set_total(all.len() as i32);
+    update(&mods.get_characters(), |_, who| {
+        who.count = all
+            .iter()
+            .filter(|row| who.slug == slug_or_unknown(row))
+            .count() as i32
+    });
 
-    let count = |test: &dyn Fn(&ModRow) -> bool| all.iter().filter(|row| row.shown && test(row)).count() as i32;
+    if !scope.is_empty() {
+        let tally = |test: &dyn Fn(&ModRow) -> bool| {
+            all.iter().filter(|row| listed(row) && test(row)).count() as i32
+        };
+        mods.set_count_all(tally(&|_| true));
+        mods.set_count_enabled(tally(&|row| row.enabled));
+        mods.set_count_disabled(tally(&|row| !row.enabled));
+        mods.set_count_updates(tally(&|row| row.status == ModStatus::Update));
+    }
     mods.set_shown(count(&|_| true));
     mods.set_selected(count(&|row| row.selected));
     mods.set_selected_grouped(count(&|row| row.selected && row.group >= 0));
     mods.set_ungrouped(count(&|row| row.group < 0));
 
-    edit_groups(w, |i, group| {
-        group.count = count(&|row| row.group == i);
-        group.enabled_count = count(&|row| row.group == i && row.enabled);
-        group.selected_count = count(&|row| row.group == i && row.selected);
-        group.empty = !all.iter().any(|row| row.group == i);
-    });
+    if let Some(viewed) = viewed {
+        mods.set_viewing(
+            all.iter()
+                .position(|row| row.id == viewed)
+                .map_or(-1, |index| index as i32),
+        );
+        show_detail(w);
+    }
 }
 
-fn show_profiles(w: &MainWindow, rows: &[ModRow]) {
+fn show_detail(w: &MainWindow) {
+    let mods = w.global::<Mods>();
+    let index = mods.get_viewing();
+    let shown = with_mod(w, index, |game, found| {
+        let details = Details::load(game, &found.id);
+        let suffix = manager(game)
+            .map(|manager| manager.naming().disabled_suffix)
+            .unwrap_or_default();
+        let files = found.files();
+        let person = roster()
+            .into_iter()
+            .zip(1..)
+            .find(|((slug, _), _)| details.character == *slug);
+        let shown: Vec<ModFile> = files
+            .iter()
+            .map(|(path, size)| {
+                let name = file_name(path);
+                ModFile {
+                    enabled: !name.to_lowercase().ends_with(suffix),
+                    name: name.into(),
+                    size: size_text(*size).into(),
+                }
+            })
+            .collect();
+        let (character_pick, character_name) = match person {
+            Some(((_, name), pick)) => (pick, name.into()),
+            None => (0, w.global::<Strings>().get_mods_not_set()),
+        };
+        let banner = if ["", CUSTOM_ICON].contains(&details.icon.as_str()) {
+            cached(&found.id, BANNER.0, || decode_banner(w, found.clone()))
+        } else {
+            Image::default()
+        };
+
+        let bytes: u64 = files.iter().map(|(_, size)| size).sum();
+        let size = bytes as f32 / 1_048_576f32;
+
+        let detail = ModDetail {
+            index,
+            character: portrait(&details.character, PORTRAIT),
+            character_name,
+            character_pick,
+            size,
+            files_enabled: shown.iter().filter(|file| file.enabled).count() as i32,
+            installed: found
+                .path
+                .as_ref()
+                .and_then(|path| fs::metadata(path).ok()?.created().ok())
+                .map(when)
+                .unwrap_or_default(),
+            own_tags: model(details.tags.iter().map(|tag| tag.as_str().into()).collect()),
+            files: model(shown),
+            ..Default::default()
+        };
+        (detail, banner)
+    });
+    if let Some((detail, banner)) = shown {
+        mods.set_detail(detail);
+        mods.set_banner(banner);
+    }
+}
+
+fn draft(w: &MainWindow, icon: String, file: Option<PathBuf>, image: Option<DynamicImage>) {
+    let mods = w.global::<Mods>();
+    let index = mods.get_icon().index;
+    let saved =
+        with_mod(w, index, |game, found| Details::load(game, &found.id).icon).unwrap_or_default();
+    let (source, slug, label) = match icon.as_str() {
+        "" => (ModIconSource::Original, "", String::new()),
+        CUSTOM_ICON => (
+            ModIconSource::Custom,
+            "",
+            file.as_deref().map(file_name).unwrap_or_default(),
+        ),
+        slug => (ModIconSource::Character, slug, display_name(slug)),
+    };
+    mods.set_icon(ModIcon {
+        index,
+        source,
+        slug: slug.into(),
+        label: label.into(),
+        preview: image
+            .map(|image| images::frame(&image, PREVIEW.0, PREVIEW.1, w.window().scale_factor()))
+            .map(Image::from_rgba8)
+            .unwrap_or_default(),
+        has_original: saved != CUSTOM_ICON
+            && folder(w, index).is_some_and(|folder| folder.join(ICON_FILE).is_file()),
+        failed: false,
+        changed: icon != saved || file.is_some(),
+    });
+    DRAFT.set(Draft { icon, file });
+}
+
+fn show_profiles(w: &MainWindow, profiles: &Profiles, names: Vec<Vec<SharedString>>) {
     let mods = w.global::<Mods>();
     let strings = w.global::<Strings>();
     let icons = w.global::<Icons>();
-    let (active, shown) = PROFILES.with_borrow_mut(|profiles| {
-        if let Some(profile) = profiles.list.get_mut(profiles.active) {
-            profile.enabled = rows.iter().filter(|row| row.enabled).map(|row| row.id).collect();
-        }
-        let shown: Vec<ModProfile> = profiles.list.iter().map(|profile| {
-            let names: Vec<SharedString> = rows.iter().filter(|row| profile.enabled.contains(&row.id)).map(|row| row.name.clone()).collect();
-            ModProfile {
-                name: profile.name.clone(),
-                description: profile.description.clone(),
-                created: profile.created.clone(),
-                used: profile.used.clone(),
-                count: names.len() as i32,
-                mods: model(names),
+    let shown: Vec<ModProfile> = profiles
+        .list
+        .iter()
+        .zip(names)
+        .map(|(profile, names)| ModProfile {
+            name: profile.name.as_str().into(),
+            description: profile.description.as_str().into(),
+            created: when(profile.created),
+            used: profile.used.map(when).unwrap_or_default(),
+            count: names.len() as i32,
+            mods: model(names),
+        })
+        .collect();
+
+    let mut options: Vec<MenuOption> = shown
+        .iter()
+        .map(|profile| {
+            let label = if profile.count == 1 {
+                strings.get_mods_mod()
+            } else {
+                strings.get_mods_mods()
+            };
+            MenuOption {
+                text: profile.name.clone(),
+                details: slint::format!("{} {label}", profile.count),
+                icon: icons.get_settings_people(),
+                ..Default::default()
             }
-        }).collect();
-        (profiles.active, shown)
+        })
+        .collect();
+    options.push(MenuOption {
+        text: strings.get_mods_profile_new(),
+        icon: icons.get_shared_file_add(),
+        ..Default::default()
     });
-
-    let mut options: Vec<MenuOption> = shown.iter().map(|profile| {
-        let label = if profile.count == 1 { strings.get_mods_mod_enabled_one() } else { strings.get_mods_mods_enabled_many() };
-        MenuOption { text: profile.name.clone(), details: slint::format!("{} {label}", profile.count), icon: icons.get_settings_people(), ..Default::default() }
-    }).collect();
-    options.push(MenuOption { text: strings.get_mods_profile_new(), icon: icons.get_shared_file_add(), ..Default::default() });
-    options.push(MenuOption { text: strings.get_mods_profile_manage(), icon: icons.get_shared_edit(), ..Default::default() });
+    options.push(MenuOption {
+        text: strings.get_mods_profile_manage(),
+        icon: icons.get_shared_edit(),
+        ..Default::default()
+    });
     mods.set_profile_options(model(options));
-
-    let current = mods.get_profiles();
-    if current.row_count() == shown.len() {
-        update(&current, |i, profile| *profile = shown[i as usize].clone());
-    } else {
-        mods.set_profiles(model(shown));
-    }
-    mods.set_profile(active as i32);
+    mods.set_profiles(fill(mods.get_profiles(), shown));
+    mods.set_profile(profiles.active as i32);
 }
 
 fn sort_characters(w: &MainWindow) {
     let mods = w.global::<Mods>();
     let mut cards: Vec<ModCharacter> = mods.get_characters().iter().collect();
-    cards.sort_by_key(|who| (who.slug == UNCATEGORIZED, who.count == 0, who.name.to_lowercase()));
+    cards.sort_by_key(|who| {
+        (
+            who.slug == UNCATEGORIZED,
+            who.count == 0,
+            who.name.to_lowercase(),
+        )
+    });
     mods.set_characters(model(cards));
-}
-
-impl Profiles {
-    fn unique(&self, own: Option<usize>, name: &str) -> SharedString {
-        let name = name.trim();
-        let free = |name: &str| !self.list.iter().enumerate().any(|(i, profile)| Some(i) != own && same(&profile.name, name));
-        let numbered = (2..).map(|n| format!("{name} ({n})"));
-        std::iter::once(name.to_string()).chain(numbered).find(|name| free(name)).unwrap_or_default().into()
-    }
 }
 
 fn update<T: Clone + PartialEq + 'static>(items: &ModelRc<T>, mut change: impl FnMut(i32, &mut T)) {
     for i in 0..items.row_count() {
-        let Some(before) = items.row_data(i) else { continue };
+        let Some(before) = items.row_data(i) else {
+            continue;
+        };
         let mut item = before.clone();
         change(i as i32, &mut item);
         if item != before {
@@ -726,60 +1578,140 @@ fn checks(count: usize) -> ModelRc<bool> {
     model(vec![false; count])
 }
 
-fn now() -> SharedString {
-    slint::format!("{}", jiff::ZonedDateTime::now().strftime("%-d %b %Y, %H:%M"))
+fn fill<T: Clone + PartialEq + 'static>(current: ModelRc<T>, items: Vec<T>) -> ModelRc<T> {
+    if current.row_count() != items.len() {
+        return model(items);
+    }
+    update(&current, |i, item| *item = items[i as usize].clone());
+    current
 }
 
-fn matches(text: &str, query: &str) -> bool {
-    text.to_lowercase().contains(&query.trim().to_lowercase())
+fn when(time: SystemTime) -> SharedString {
+    Timestamp::try_from(time)
+        .map(|time| {
+            slint::format!(
+                "{}",
+                time.to_zoned_datetime(TimeZone::system())
+                    .strftime("%-d %b %Y, %H:%M")
+            )
+        })
+        .unwrap_or_default()
 }
 
-fn same(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
+fn display_title(details: &Details, found: &Mod, manager: &dyn ModManager) -> SharedString {
+    if details.name.is_empty() {
+        found.title(&manager.naming()).into()
+    } else {
+        details.name.as_str().into()
+    }
+}
+
+fn picture(found: &Mod, icon: &str) -> Option<DynamicImage> {
+    match icon {
+        "" | CUSTOM_ICON => images::decode(&fs::read(found.path.as_ref()?.join(ICON_FILE)).ok()?),
+        slug => images::decode(character(slug)?),
+    }
+}
+
+fn known(slug: &str) -> &str {
+    if character(slug).is_some() { slug } else { "" }
 }
 
 fn importable(path: &Path) -> bool {
-    path.is_dir() || path.extension().is_some_and(|kind| IMPORTABLE.iter().any(|known| kind.eq_ignore_ascii_case(known)))
+    path.is_dir()
+        || path.extension().is_some_and(|kind| {
+            IMPORTABLE
+                .iter()
+                .any(|known| kind.eq_ignore_ascii_case(known))
+        })
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn title(path: &Path) -> String {
-    if path.is_dir() { file_name(path) } else { path.file_stem().unwrap_or_default().to_string_lossy().into_owned() }
+    if path.is_dir() {
+        file_name(path)
+    } else {
+        path.file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    }
 }
 
 fn source_label(w: &MainWindow, names: &[String]) -> SharedString {
     match names {
         [only] => only.into(),
-        many => slint::format!("{} {}", many.len(), w.global::<Strings>().get_mods_drop_files()),
+        many => slint::format!(
+            "{} {}",
+            many.len(),
+            w.global::<Strings>().get_mods_drop_files()
+        ),
     }
 }
 
 fn slug_or_unknown(row: &ModRow) -> &str {
-    if row.slug.is_empty() { UNCATEGORIZED } else { &row.slug }
+    if row.slug.is_empty() {
+        UNCATEGORIZED
+    } else {
+        &row.slug
+    }
 }
 
 fn guess(text: &str) -> SharedString {
-    let text = format!(" {} ", text.to_lowercase().replace(|c: char| !c.is_alphanumeric(), " "));
-    roster().into_iter().find(|(_, name)| text.contains(&format!(" {} ", name.to_lowercase()))).map(|(slug, _)| slug.into()).unwrap_or_default()
+    let text = format!(
+        " {} ",
+        text.to_lowercase()
+            .replace(|c: char| !c.is_alphanumeric(), " ")
+    );
+    roster()
+        .into_iter()
+        .find(|(_, name)| text.contains(&format!(" {} ", name.to_lowercase())))
+        .map(|(slug, _)| slug.into())
+        .unwrap_or_default()
 }
 
 fn roster() -> Vec<(&'static str, String)> {
     let game = engine::active_id().unwrap_or_default();
-    let mut people: Vec<_> = CHARACTERS.iter().filter(|(id, slug, _)| *id == game && !HIDDEN.contains(slug)).map(|(_, slug, _)| (*slug, display_name(slug))).collect();
+    let mut people: Vec<_> = CHARACTERS
+        .iter()
+        .filter(|(id, slug, _)| *id == game && !HIDDEN.contains(slug))
+        .map(|(_, slug, _)| (*slug, display_name(slug)))
+        .collect();
     people.sort_by_key(|(_, name)| name.to_lowercase());
     people
 }
 
 fn character(slug: &str) -> Option<&'static [u8]> {
     let game = engine::active_id()?;
-    CHARACTERS.iter().find(|(id, known, _)| *id == game && *known == slug).map(|(_, _, bytes)| *bytes)
+    CHARACTERS
+        .iter()
+        .find(|(id, known, _)| *id == game && *known == slug)
+        .map(|(_, _, bytes)| *bytes)
 }
 
-fn portrait(slug: &str, size: f32, scale: f32) -> Image {
-    character(slug).and_then(|bytes| images::fit(bytes, size, size, scale)).unwrap_or_default()
+fn portrait(slug: &str, size: f32) -> Image {
+    IMAGES.with_borrow(|images| {
+        images
+            .get(&(slug.to_string(), size as i32))
+            .cloned()
+            .unwrap_or_default()
+    })
+}
+
+fn cached(id: &str, width: f32, request: impl FnOnce()) -> Image {
+    let key = (id.to_string(), width as i32);
+    if let Some(image) = IMAGES.with_borrow(|images| images.get(&key).cloned()) {
+        return image;
+    }
+    IMAGES.with_borrow_mut(|images| images.insert(key, Image::default()));
+    request();
+    Image::default()
 }
 
 fn display_name(slug: &str) -> String {
@@ -791,7 +1723,11 @@ fn display_name(slug: &str) -> String {
         if c.is_uppercase() && out.ends_with(char::is_lowercase) {
             out.push(' ');
         }
-        if out.is_empty() { out.extend(c.to_uppercase()) } else { out.push(c) }
+        if out.is_empty() {
+            out.extend(c.to_uppercase())
+        } else {
+            out.push(c)
+        }
     }
     out
 }

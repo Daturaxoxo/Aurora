@@ -23,6 +23,11 @@ impl ModManager for Nte {
         )
     }
 
+    fn profiles_dir(&self) -> Option<PathBuf> {
+        let paks = self.client_dir()?.join(super::PAKS_PATH);
+        Some(paks.with_file_name("AuroraProfiles"))
+    }
+
     fn naming(&self) -> ModNaming {
         NAMING
     }

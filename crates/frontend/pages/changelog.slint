@@ -203,6 +203,7 @@ component ReleaseHeader inherits Rectangle {
                 text: root.release.summary;
                 color: Theme.primary-text.with-alpha(0.85);
                 font-size: 14px;
+                min-width: 0px;
                 wrap: word-wrap;
             }
         }
@@ -252,6 +253,7 @@ component HighlightCard inherits Rectangle {
                 text: root.text;
                 color: Theme.secondary-text;
                 font-size: 13px;
+                min-width: 0px;
                 wrap: word-wrap;
             }
         }
@@ -290,12 +292,14 @@ component ChangeLine inherits VerticalLayout {
             color: Theme.primary-text;
             font-size: 14px;
             font-weight: 500;
+            min-width: 0px;
             wrap: word-wrap;
         }
         if root.change.details != "": Text {
             text: root.change.details;
             color: Theme.secondary-text;
             font-size: 13px;
+            min-width: 0px;
             wrap: word-wrap;
         }
     }

@@ -245,6 +245,10 @@ impl Engine for Sp {
         Some(self)
     }
 
+    fn mod_manager(&self) -> Option<&dyn crate::ModManager> {
+        Some(self)
+    }
+
     fn model_viewer(&self) -> Option<&dyn ModelViewer> {
         Some(self)
     }
