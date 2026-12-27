@@ -13,6 +13,11 @@ use ureq::http::{Response, StatusCode};
 const CHUNK: usize = 64 * 1024;
 const REPORT_EVERY: Duration = Duration::from_millis(100);
 const MEGABYTE: u64 = 1024 * 1024;
+const MAX_READ: u64 = 32 * MEGABYTE;
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const BACKOFF: Duration = Duration::from_millis(500);
+const MAX_BACKOFF: Duration = Duration::from_secs(10);
 const MAX_EXTRACTED: usize = 30 * 1024 * MEGABYTE as usize;
 
 pub fn online() -> bool {
@@ -66,11 +71,7 @@ pub fn fetch_controlled(
     control: &Control,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> io::Result<()> {
-    let retries: u32 = if crate::config::get_or(&File::Settings, key::RETRY_ON_FAILURE, true) {
-        crate::config::get_or::<f64>(&File::Settings, key::RETRY_COUNT, 3.0).max(0.0) as u32
-    } else {
-        0
-    };
+    let retries = retries();
     let split = Split::configured();
     let mut attempt = 0;
     loop {
@@ -91,6 +92,38 @@ pub fn fetch_controlled(
             }
         }
     }
+}
+
+pub fn read(url: &str) -> io::Result<Vec<u8>> {
+    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(agent);
+    if !online() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            "online connections are turned off",
+        ));
+    }
+    let retries = retries();
+    let mut attempt = 0;
+    loop {
+        let (error, wait) = match read_once(&AGENT, url) {
+            Ok(body) => return Ok(body),
+            Err((error, wait)) => (error, wait),
+        };
+        if attempt >= retries || is_rejection(&error) {
+            return Err(error);
+        }
+        let wait = wait.unwrap_or(BACKOFF * (1 << attempt.min(4)));
+        attempt += 1;
+        warn!("reading {url} failed ({error}), retrying ({attempt}/{retries})");
+        std::thread::sleep(wait.min(MAX_BACKOFF));
+    }
+}
+
+pub fn is_rejection(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::InvalidInput
+    )
 }
 
 pub fn size(url: &str) -> io::Result<u64> {
@@ -186,6 +219,56 @@ fn extract_7z(archive: &Path, dir: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn retries() -> u32 {
+    if crate::config::get_or(&File::Settings, key::RETRY_ON_FAILURE, true) {
+        crate::config::get_or::<f64>(&File::Settings, key::RETRY_COUNT, 3.0).max(0.0) as u32
+    } else {
+        0
+    }
+}
+
+fn read_once(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, (io::Error, Option<Duration>)> {
+    let mut response = agent
+        .get(url)
+        .config()
+        .http_status_as_error(false)
+        .timeout_connect(Some(connect_timeout()))
+        .timeout_global(Some(READ_TIMEOUT))
+        .build()
+        .call()
+        .map_err(|e| (io::Error::other(e), None))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let wait = response
+            .headers()
+            .get("retry-after")
+            .and_then(|value| value.to_str().ok()?.trim().parse().ok())
+            .map(Duration::from_secs);
+        let kind = match status {
+            StatusCode::NOT_FOUND | StatusCode::GONE => io::ErrorKind::NotFound,
+            StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT => io::ErrorKind::Other,
+            _ if status.is_client_error() => io::ErrorKind::InvalidInput,
+            _ => io::ErrorKind::Other,
+        };
+        return Err((
+            io::Error::new(kind, format!("the server answered with {status}")),
+            wait,
+        ));
+    }
+
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_READ)
+        .read_to_vec()
+        .map_err(|e| (io::Error::other(e), None))?;
+    if body.is_empty() {
+        return Err((io::Error::other("the server sent an empty answer"), None));
+    }
+    Ok(body)
 }
 
 struct Split {
@@ -486,12 +569,16 @@ fn chunk(
     out.flush()
 }
 
-fn agent() -> ureq::Agent {
-    let timeout = Duration::from_secs_f64(
+fn connect_timeout() -> Duration {
+    Duration::from_secs_f64(
         crate::config::get_or::<f64>(&File::Settings, key::CONNECTION_TIMEOUT, 5.0).max(1.0),
-    );
+    )
+}
+
+fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_connect(Some(timeout))
+        .timeout_connect(Some(connect_timeout()))
+        .timeout_per_read(Some(IDLE_TIMEOUT))
         .user_agent(user_agent())
         .build()
         .into()
