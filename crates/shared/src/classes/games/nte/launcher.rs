@@ -11,6 +11,7 @@ use crate::classes::games::{
 };
 
 use anyhow::{Result, anyhow};
+use std::path::{Path, PathBuf};
 
 const START_METHODS: &[StartMethodDescriptor] = &[
     StartMethodDescriptor {
@@ -31,10 +32,39 @@ const START_METHODS: &[StartMethodDescriptor] = &[
 ];
 
 const PROTON_DLL_OVERRIDES: &[&str] = &["version", "dsound", "dwmapi"];
+const EPIC_APP: &str = "b675fd2fd3354d48960f4c1eaa6af466";
+
+fn epic_launch_plan(root: &Path) -> LaunchPlan {
+    LaunchPlan {
+        executable: PathBuf::new(),
+        uri: Some(format!(
+            "com.epicgames.launcher://apps/{EPIC_APP}?action=launch&silent=true"
+        )),
+        working_directory: root.to_path_buf(),
+        arguments: Vec::new(),
+        environment: Vec::new(),
+        compatibility: Some(CompatRequirement::EpicLauncher {
+            app: EPIC_APP.to_string(),
+        }),
+        dll_overrides: PROTON_DLL_OVERRIDES
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+    }
+}
 
 impl LauncherSupport for Nte {
     fn start_methods(&self) -> &[StartMethodDescriptor] {
         START_METHODS
+    }
+
+    #[cfg(target_os = "linux")]
+    fn heroic_uri(
+        &self,
+        installation: &crate::classes::games::InstallationFacts,
+    ) -> Option<String> {
+        (installation.distribution() == Distribution::Epic.key())
+            .then(|| format!("heroic://launch?appName={EPIC_APP}&runner=legendary"))
     }
 
     fn launch_plan(&self, request: &LaunchRequest<'_>) -> Result<LaunchPlan> {
@@ -58,6 +88,10 @@ impl LauncherSupport for Nte {
 
         let start_method = StartMethod::from_id(request.start_method)
             .ok_or_else(|| anyhow!("unsupported method: {}", request.start_method))?;
+
+        if distribution == Distribution::Epic && request.platform == LaunchPlatform::Linux {
+            return Ok(epic_launch_plan(root));
+        }
 
         let executable = root.join(version.spec().launcher_process);
         if !executable.is_file() {
@@ -101,7 +135,7 @@ impl LauncherSupport for Nte {
 mod tests {
     use super::*;
     use crate::classes::games::{InstallationFacts, nte::NTE};
-    use std::{fs, path::PathBuf};
+    use std::fs;
 
     fn install(name: &str, launcher: &str) -> PathBuf {
         let root =
@@ -113,7 +147,7 @@ mod tests {
     }
 
     fn plan(
-        root: &std::path::Path,
+        root: &Path,
         version: Version,
         distribution: Distribution,
         method: &str,

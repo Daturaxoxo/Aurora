@@ -18,6 +18,7 @@ use anyhow::Result;
 use log::*;
 pub use process::any_running;
 pub use session::PakSession;
+use shared::classes::games::launch::CompatRequirement;
 pub use state::PakEngine;
 
 impl PakEngine {
@@ -68,8 +69,14 @@ impl ModEngine for PakEngine {
                 format!("{} addon problem(s), see the logs. {first}", warnings.len()),
             );
         }
-        let result =
-            launched.map(|()| Box::new(PakSession::start(self, hooks)) as Box<dyn ModSession>);
+        let store_launch = request
+            .plan
+            .compatibility
+            .as_ref()
+            .is_some_and(|c| *c != CompatRequirement::Proton);
+        let result = launched.map(|()| {
+            Box::new(PakSession::start(self, hooks, store_launch)) as Box<dyn ModSession>
+        });
         OperationOutcome::from_result(request.tag.clone(), result, records)
     }
 

@@ -14,6 +14,7 @@ use sysinfo::Pid;
 
 // This is intentionally high, because when the launcher updates and restarts it takes a while.
 const LAUNCHER_GRACE_SECS: u32 = 10;
+const STORE_LAUNCHER_GRACE_SECS: u32 = 30;
 
 // Below are configurations on how Aurora handles session handoff launchers.
 // We've had some issues with low end computers & some people on Linux (ugh!) not being able to launch the game since Aurora exited the second HTGame.exe closed. -Daturas
@@ -55,6 +56,7 @@ pub(super) struct Monitor {
     pub pak: &'static dyn PakSupport,
     pub installation: InstallationFacts,
     pub ignore_checksum: bool,
+    pub store_launch: bool,
     pub events: EventSink,
     pub stop: Arc<AtomicBool>,
 }
@@ -71,7 +73,12 @@ impl Monitor {
         );
 
         let mut seen = HashSet::new();
-        match self.wait_for_launcher(LAUNCHER_GRACE_SECS, &mut seen) {
+        let grace_secs = if self.store_launch {
+            STORE_LAUNCHER_GRACE_SECS
+        } else {
+            LAUNCHER_GRACE_SECS
+        };
+        match self.wait_for_launcher(grace_secs, &mut seen) {
             Some(SessionExit::GameExited) => {}
             Some(exit) => return Ok(self.finish(exit)),
             None => return Ok(SessionExit::Stopped),
@@ -168,7 +175,7 @@ impl Monitor {
         let mut watch_names = vec![launcher_process];
         watch_names.extend(self.targets.helper_processes.iter().copied());
         #[cfg(not(target_os = "windows"))]
-        {
+        if !self.store_launch {
             watch_names.push("wineserver");
         }
 

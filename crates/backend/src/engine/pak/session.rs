@@ -18,7 +18,7 @@ pub struct PakSession {
 }
 
 impl PakSession {
-    pub(super) fn start(engine: &PakEngine, hooks: SessionHooks) -> Self {
+    pub(super) fn start(engine: &PakEngine, hooks: SessionHooks, store_launch: bool) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let tag = hooks.events.tag().clone();
         let monitor = Monitor {
@@ -26,6 +26,7 @@ impl PakSession {
             pak: engine.pak,
             installation: engine.installation.clone(),
             ignore_checksum: engine.settings.ignore_checksum,
+            store_launch,
             events: hooks.events,
             stop: stop.clone(),
         };
