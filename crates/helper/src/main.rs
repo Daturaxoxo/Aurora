@@ -2,7 +2,7 @@
 #![cfg(windows)]
 
 use anyhow::{Context, Result, bail, ensure};
-use engine::{Engine, LaunchInfo, StartMethod};
+use engine::{Engine, LaunchInfo, StartMethod, mods};
 use ipc::{Action, Request};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
@@ -66,9 +66,51 @@ fn pin(dir: &Path, create: bool) -> Result<Vec<File>> {
     Ok(held)
 }
 
+fn moddable(engine: &dyn Engine, bin: &Path, path: &Path, action: &Action) -> bool {
+    let (Some(manager), Some(game)) = (engine.mod_manager(), bin.ancestors().nth(2)) else {
+        return false;
+    };
+    if matches!(action, Action::Link { .. }) && !mods::is_mod_file(path, &manager.naming()) {
+        return false;
+    }
+
+    let content = game.join("Content");
+    let paks = content.join("Paks");
+    if path == paks.join(mods::LAYOUT_FILE) {
+        return matches!(action, Action::Write(_));
+    }
+
+    let staged = path
+        .strip_prefix(&paks)
+        .ok()
+        .and_then(|relative| relative.iter().next())
+        .is_some_and(|folder| {
+            let folder = folder.to_string_lossy();
+            [mods::INSTALLING_PREFIX, mods::REPLACED_PREFIX]
+                .iter()
+                .any(|prefix| folder.starts_with(prefix))
+        });
+
+    staged
+        || [
+            paks.join(mods::AURORA_MOD_DIR),
+            paks.join(mods::USER_MOD_DIR),
+            content.join(mods::PROFILES_DIR),
+        ]
+        .iter()
+        .any(|dir| {
+            path.starts_with(dir) && (path != dir || matches!(action, Action::Directory(_)))
+        })
+}
+
 fn allowed(engine: &dyn Engine, root: &Path, bin: &Path, path: &Path, action: &Action) -> bool {
     if !local(path) {
         return false;
+    }
+
+    let moddable = moddable(engine, bin, path, action);
+    if moddable || matches!(action, Action::Rename { .. } | Action::Link { .. }) {
+        return moddable;
     }
 
     let file = matches!(action, Action::Write(_) | Action::RemoveFile(_));
@@ -127,23 +169,40 @@ fn apply(Request { game, root, action }: Request, data: &mut dyn Read) -> Result
         .context("Unrecognized game installation")?;
     let _bin = pin(&bin, false)?;
 
-    let path = match &action {
+    let (source, path) = match &action {
         Action::Launch { direct } => return launch(engine, &root, *direct).map(drop),
         Action::Stop(pids) => return stop(engine, &root, pids),
         Action::Directory(p)
         | Action::Write(p)
         | Action::RemoveFile(p)
-        | Action::RemoveFolder(p) => p,
+        | Action::RemoveFolder(p) => (None, p),
+        Action::Rename { from, to } | Action::Link { from, to } => (Some(from), to),
     };
-    ensure!(
-        allowed(engine, &root, &bin, path, &action),
-        "Refused target {}",
-        path.display()
-    );
+    for path in source.into_iter().chain([path]) {
+        ensure!(
+            allowed(engine, &root, &bin, path, &action),
+            "Refused target {}",
+            path.display()
+        );
+    }
 
     let dir = path.parent().context("Missing parent")?;
     if matches!(action, Action::Directory(_)) {
         pin(path, true)?;
+        return Ok(());
+    }
+    if let Some(from) = source {
+        let _from = pin(from.parent().context("Missing parent")?, false)?;
+        let _to = pin(dir, false)?;
+        ensure!(
+            from.symlink_metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+            "Refused link"
+        );
+        if matches!(action, Action::Link { .. }) {
+            fs::hard_link(from, path)?;
+        } else {
+            fs::rename(from, path)?;
+        }
         return Ok(());
     }
     let _held = match pin(dir, false) {

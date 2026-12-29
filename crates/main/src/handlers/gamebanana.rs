@@ -765,7 +765,7 @@ fn apply(entry: &Entry, file: &Path) -> Result<PathBuf> {
         details.save(game, &id);
     }
     if !enabled && let Some(found) = list.get_mut(&id) {
-        found.set_enabled(&manager.naming(), false)?;
+        found.set_enabled(manager, false)?;
     }
     Ok(path)
 }

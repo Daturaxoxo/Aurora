@@ -28,6 +28,8 @@ pub enum Action {
     Directory(PathBuf),
     RemoveFile(PathBuf),
     RemoveFolder(PathBuf),
+    Rename { from: PathBuf, to: PathBuf },
+    Link { from: PathBuf, to: PathBuf },
     Stop(Vec<u32>),
 }
 

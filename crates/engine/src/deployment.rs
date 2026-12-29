@@ -23,6 +23,10 @@ fn plan(id: &str, action: Action) -> Result<Request> {
     })
 }
 
+pub fn ready() -> Result<()> {
+    ipc::ready()
+}
+
 pub fn request(id: &str, action: Action, data: &[u8]) -> Result<()> {
     ipc::call(plan(id, action)?, data)
 }
@@ -41,16 +45,33 @@ pub fn directory(id: &str, path: &Path) -> Result<()> {
     request(id, Action::Directory(path.into()), &[])
 }
 
+pub fn remove_file(id: &str, path: &Path) -> Result<()> {
+    request(id, Action::RemoveFile(path.into()), &[])
+}
+
+pub fn remove_folder(id: &str, path: &Path) -> Result<()> {
+    request(id, Action::RemoveFolder(path.into()), &[])
+}
+
+pub fn rename(id: &str, from: &Path, to: &Path) -> Result<()> {
+    let (from, to) = (from.into(), to.into());
+    request(id, Action::Rename { from, to }, &[])
+}
+
+pub fn link(id: &str, from: &Path, to: &Path) -> Result<()> {
+    let (from, to) = (from.into(), to.into());
+    request(id, Action::Link { from, to }, &[])
+}
+
 pub fn remove(id: &str, entry: &Injected) -> Result<()> {
-    let action = match entry {
-        Injected::File(p) => Action::RemoveFile(p.clone()),
-        Injected::Folder(p) => Action::RemoveFolder(p.clone()),
-    };
-    request(id, action, &[])
+    match entry {
+        Injected::File(p) => remove_file(id, p),
+        Injected::Folder(p) => remove_folder(id, p),
+    }
 }
 
 pub fn package(id: &str, src: &Path, dst: &Path, config_path: &Path, contents: &str) -> Result<()> {
-    request(id, Action::RemoveFolder(dst.into()), &[])?;
+    remove_folder(id, dst)?;
 
     for item in jwalk::WalkDir::new(src).skip_hidden(false) {
         let item = item?;

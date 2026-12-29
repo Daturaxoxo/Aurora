@@ -10,6 +10,9 @@ use std::sync::{LazyLock, RwLock};
 pub mod cfg;
 #[cfg(windows)]
 mod deployment;
+#[cfg(not(windows))]
+#[path = "local.rs"]
+mod deployment;
 pub mod launcher;
 pub mod lua;
 pub mod mods;
@@ -429,13 +432,11 @@ impl dyn Launcher {
     }
 }
 
-pub trait ModManager {
+pub trait ModManager: Engine {
     fn mod_dirs(&self) -> Option<Vec<PathBuf>>;
     fn layout_backup(&self) -> Option<PathBuf>;
     fn profiles_dir(&self) -> Option<PathBuf>;
     fn naming(&self) -> ModNaming;
-
-    /* install, toggle, list… */
 }
 pub trait ModelViewer {
     fn content_path(&self) -> Option<PathBuf>;

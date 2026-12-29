@@ -373,12 +373,9 @@ fn bind_details(w: &MainWindow) {
     }));
     mods.on_open_folder(handler!(w, || {
         let game = STATE.with_borrow(|state| state.game.clone());
-        if let Some(dir) = manager(&game)
-            .ok()
-            .and_then(|manager| manager.mod_dirs()?.into_iter().next())
-        {
-            let _ = fs::create_dir_all(&dir);
-            open_folder(w, &dir);
+        match manager(&game).and_then(|manager| PakMods::folder(manager)) {
+            Ok(dir) => open_folder(w, &dir),
+            Err(e) => fail(w, &e),
         }
     }));
     mods.on_view_3d(handler!(w, |index| if let Some(path) = folder(w, index) {
@@ -445,18 +442,15 @@ fn bind_icon(w: &MainWindow) {
     mods.on_save_icon(handler!(w, || {
         let index = w.global::<Mods>().get_icon().index;
         let Draft { icon, file } = DRAFT.take();
-        let saved = with_mod(w, index, |game, found| Details::load(game, &found.id).icon);
-        if let Some(target) = folder(w, index).map(|folder| folder.join(ICON_FILE)) {
-            let result = match file {
-                Some(file) => fs::copy(file, target).map(drop),
-                None if icon.is_empty() && saved.as_deref() == Some(CUSTOM_ICON) => {
-                    fs::remove_file(target)
-                }
-                None => Ok(()),
-            };
-            if let Err(e) = result {
-                return fail(w, &e.into());
+        let saved = with_mod(w, index, |game, found| -> Result<()> {
+            let custom = Details::load(game, &found.id).icon == CUSTOM_ICON;
+            if file.is_some() || (icon.is_empty() && custom) {
+                found.set_icon(manager(game)?, file.as_deref())?;
             }
+            Ok(())
+        });
+        if let Some(Err(e)) = saved {
+            return fail(w, &e);
         }
         let ids = ids(w, |i, _| i == index);
         IMAGES.with_borrow_mut(|images| images.retain(|(key, _), _| !ids.contains(key)));
@@ -841,7 +835,7 @@ fn enable(w: &MainWindow, on: bool, pick: impl Fn(i32, &ModRow) -> bool) {
         let mut result = Ok(());
         for id in &ids {
             if let Some(found) = mods.get_mut(id) {
-                result = result.and(found.set_enabled(&manager.naming(), on));
+                result = result.and(found.set_enabled(manager, on));
             }
         }
         result
@@ -849,10 +843,10 @@ fn enable(w: &MainWindow, on: bool, pick: impl Fn(i32, &ModRow) -> bool) {
 }
 
 fn delete(w: &MainWindow, ids: &[String], group: Option<usize>) {
-    edit(w, |mods, _| {
+    edit(w, |mods, manager| {
         let mut result = Ok(());
         for id in ids {
-            result = result.and(mods.delete(id));
+            result = result.and(mods.delete(manager, id));
         }
         if let Some(group) = group.filter(|_| result.is_ok()) {
             mods.ungroup(group);
