@@ -18,6 +18,7 @@ use crate::classes::games::{Game, InstallationFacts};
 
 const MAX_ANCESTOR_HOPS: usize = 6; // maximum number of ancestor jumps done when searching for the install root
 // ^^ done so if someone selects "C:\Program Files\Neverness To Everness\fhd\Client\WindowsNoEditor\HT\Binaries\Win64", it'll resolve to "C:\Program Files\Neverness To Everness"
+const MAX_DESCENDANT_DEPTH: usize = 3;
 const LIBRARY_FOLDERS: &[&str] = &[
     "common",
     "Games",
@@ -157,29 +158,37 @@ pub fn resolve_game_root(game: &dyn Game, path: &Path) -> Option<(PathBuf, Prove
         }
     }
 
+    let mut level = child_dirs(path);
+    for _ in 0..MAX_DESCENDANT_DEPTH {
+        let found = level.iter().find(|child| {
+            let name = child.file_name().unwrap_or_default().to_string_lossy();
+            (folder_name_matches(game, &name) || has_launcher(game, child))
+                && validate_game_path(game, child)
+        });
+        if let Some(child) = found {
+            info!(
+                "{} is above the install; using {}",
+                path.display(),
+                child.display()
+            );
+            return Some((child.clone(), Provenance::Child));
+        }
+        level = level.iter().flat_map(|dir| child_dirs(dir)).collect();
+    }
+
+    None
+}
+
+fn child_dirs(path: &Path) -> Vec<PathBuf> {
     let mut children: Vec<PathBuf> = fs::read_dir(path)
-        .ok()?
+        .into_iter()
+        .flatten()
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .map(|entry| entry.path())
         .collect();
     children.sort();
-
-    for child in children {
-        let name = child.file_name().unwrap_or_default().to_string_lossy();
-        if (folder_name_matches(game, &name) || has_launcher(game, &child))
-            && validate_game_path(game, &child)
-        {
-            info!(
-                "{} is the parent of the install; using {}",
-                path.display(),
-                child.display()
-            );
-            return Some((child, Provenance::Child));
-        }
-    }
-
-    None
+    children
 }
 
 #[cfg(windows)]

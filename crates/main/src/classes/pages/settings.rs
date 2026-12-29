@@ -15,7 +15,7 @@ use once_cell::sync::Lazy;
 use serde_json::Value;
 use shared::classes::games::{
     EngineKind, Game, InstallationFacts, capabilities::ScaleSetting,
-    locate::transitional_selected_game, pak::Activation, platform::PlatformPaths,
+    locate::transitional_selected_game, pak::Activation, platform::PlatformPaths, registry,
 };
 use shared::config::{self, ConfigChange, ProfileKey, ProfilePatch, key};
 use shared::pathfind::resolve_game_root;
@@ -652,6 +652,19 @@ impl SettingsHandler {
                             }
                             root
                         } else {
+                            if let Some(other) = registry()
+                                .iter()
+                                .find(|other| resolve_game_root(**other, &path).is_some())
+                            {
+                                let name = other.descriptor().display_name;
+                                warn!("{:?} is a {name} folder", path.display());
+                                ToastHandler::show(
+                                    &ww,
+                                    format!("That's a {name} folder, switch to {name} first."),
+                                    "error",
+                                );
+                                return;
+                            }
                             warn!(
                                 "{:?} does not look like a game install (no launcher \
                                  or game files found)",
@@ -678,7 +691,10 @@ impl SettingsHandler {
                                 });
                                 return;
                             }
-                            Err(e) => error!("could not change the game directory: {e:#}"),
+                            Err(e) => {
+                                Self::refuse(&ww, "change the game directory", &e);
+                                return;
+                            }
                         }
 
                         ModManagerHandler::reload(&ww);
