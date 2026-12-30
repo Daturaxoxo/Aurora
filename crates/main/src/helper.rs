@@ -18,7 +18,7 @@ fn start(window: slint::Weak<MainWindow>) {
 }
 
 fn run() -> Result<()> {
-    let path = std::env::current_exe()?.with_file_name("AuroraHelper.exe");
+    let path = std::env::current_exe()?.with_file_name("AuroraEngine.exe");
     let file: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
     let args: Vec<_> = std::process::id()
         .to_string()

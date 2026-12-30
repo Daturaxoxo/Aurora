@@ -1,4 +1,5 @@
 use crate::mods::{self, Details, Entry, Mod, PakMods};
+use crate::storage::Storage;
 use crate::{ModManager, deployment};
 
 use anyhow::{Context, Result, ensure};
@@ -70,7 +71,7 @@ impl Profiles {
         Ok(profiles)
     }
 
-    fn save(&self, game: &str, manager: &dyn ModManager) -> Result<()> {
+    pub(crate) fn save(&self, game: &str, manager: &dyn ModManager) -> Result<()> {
         config::replace(&File::profiles(game), Table::try_from(self)?);
         config::flush();
 
@@ -272,6 +273,7 @@ impl Profiles {
         self.list[index].layout = pack.layout;
         let extract = || -> Result<()> {
             mods::extract(game, file, &self.dir(manager, index)?)?;
+            self.adopt(game, manager, index)?;
             for found in self.mods(manager, index)? {
                 if let Some(path) = found.path.filter(|_| !ids.contains(&found.id)) {
                     deployment::remove_folder(game, &path)?;
@@ -330,15 +332,37 @@ impl Profiles {
     }
 
     fn dirs(&self, manager: &dyn ModManager, index: usize) -> Result<Vec<PathBuf>> {
-        let dirs = manager.mod_dirs().context("no mod folders")?;
+        let storage = manager.storage().context("no mod folders")?;
+        Ok(self.dirs_in(&storage, index))
+    }
+
+    pub(crate) fn dirs_in(&self, storage: &Storage, index: usize) -> Vec<PathBuf> {
         if index == self.active {
-            return Ok(dirs);
+            return storage.dirs.clone();
         }
-        let parked = self.dir(manager, index)?;
-        Ok(dirs
+        let parked = storage.profiles.join(&self.list[index].id);
+        storage
+            .dirs
             .iter()
             .map(|dir| parked.join(mods::name(dir)))
-            .collect())
+            .collect()
+    }
+
+    /// Profiles exported with another loading method have different mod folders
+    fn adopt(&self, game: &str, manager: &dyn ModManager, index: usize) -> Result<()> {
+        let dirs = self.dirs(manager, index)?;
+        for folder in mods::folders(&self.dir(manager, index)?) {
+            if dirs.contains(&folder) {
+                continue;
+            }
+            deployment::directory(game, &dirs[0])?;
+            for path in mods::folders(&folder) {
+                let name = mods::unique(&mods::name(&path), |name| dirs[0].join(name).exists());
+                deployment::rename(game, &path, &dirs[0].join(name))?;
+            }
+            deployment::remove_folder(game, &folder)?;
+        }
+        Ok(())
     }
 
     fn layout(&self, game: &str, manager: &dyn ModManager, index: usize) -> Result<Vec<Entry>> {

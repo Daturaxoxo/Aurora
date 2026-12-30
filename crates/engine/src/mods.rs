@@ -1,3 +1,4 @@
+use crate::storage::SOURCE_FILE;
 use crate::{ModManager, ModNaming, deployment};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -10,8 +11,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const AURORA_MOD_DIR: &str = "AuroraMods";
-pub const USER_MOD_DIR: &str = "~mods";
+/// New mods are installed to the first one
+pub const MOD_DIRS: &[&str] = &["AuroraMods", "~mods"];
 pub const PROFILES_DIR: &str = "AuroraProfiles";
 pub const LAYOUT_FILE: &str = "AuroraLayout.toml";
 pub const INSTALLING_PREFIX: &str = "AuroraInstalling-";
@@ -434,7 +435,7 @@ fn install_mod(manager: &dyn ModManager, files: &[PathBuf], replace: bool) -> Re
 
     let result = fill(manager, &staging, files).and_then(|()| {
         if existing.is_some() {
-            for file in [ID_FILE, ICON_FILE] {
+            for file in [ID_FILE, ICON_FILE, SOURCE_FILE] {
                 let _ = deployment::copy(id, &target.join(file), &staging.join(file));
             }
             deployment::rename(id, &target, &replaced)
@@ -471,7 +472,9 @@ fn fill(manager: &dyn ModManager, staging: &Path, files: &[PathBuf]) -> Result<(
             bail!("unsupported file type");
         }
     }
-    deployment::remove_file(id, &staging.join(ID_FILE))?;
+    for file in [ID_FILE, SOURCE_FILE] {
+        deployment::remove_file(id, &staging.join(file))?;
+    }
     is_enabled(staging, &naming).context("no mod files found")?;
     
     Ok(())
@@ -519,14 +522,20 @@ fn is_enabled(path: &Path, naming: &ModNaming) -> Option<bool> {
     enabled.then_some(true)
 }
 
+pub(crate) fn saved_id(path: &Path) -> Option<String> {
+    let saved = fs::read_to_string(path.join(ID_FILE)).ok()?;
+    let saved = saved.trim();
+    (!saved.is_empty()).then(|| saved.into())
+}
+
 fn unique_id(game: &str, path: &Path, ids: &mut HashSet<String>) -> String {
-    let file = path.join(ID_FILE);
-    if let Ok(saved) = fs::read_to_string(&file) {
-        let saved = saved.trim();
-        if !saved.is_empty() && ids.insert(saved.into()) {
-            return saved.into();
-        }
+    if let Some(saved) = saved_id(path)
+        && ids.insert(saved.clone())
+    {
+        return saved;
     }
+    
+    let file = path.join(ID_FILE);
     let id = format!("{:016x}", fastrand::u64(..));
     if let Err(e) = deployment::write(game, &file, &id) {
         warn!("could not save the mod ID to {}: {e:#}", file.display());
@@ -570,7 +579,7 @@ fn children<'a>(entries: &'a mut Vec<Entry>, path: &[usize]) -> Option<&'a mut V
         })
 }
 
-fn folders(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn folders(dir: &Path) -> Vec<PathBuf> {
     let mut out: Vec<_> = fs::read_dir(dir)
         .into_iter()
         .flatten()

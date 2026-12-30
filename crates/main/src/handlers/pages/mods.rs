@@ -2,14 +2,15 @@ use super::modules::size_text;
 use crate::handlers::{toasts, viewer};
 use crate::library::images;
 use crate::{
-    Console, Files, Icons, LaunchOptions, MainWindow, Menu, MenuOption, ModCharacter, ModDetail,
-    ModFile, ModGroup, ModIcon, ModIconSource, ModPick, ModProfile, ModRow, ModStatus, Mods,
-    Strings, ToastKind, ToastStyle,
+    Config, Console, Files, Icons, LaunchOptions, MainWindow, Menu, MenuOption, ModCharacter,
+    ModDetail, ModFile, ModGroup, ModIcon, ModIconSource, ModMigration, ModPick, ModProfile,
+    ModRow, ModStatus, Mods, Strings, ToastKind, ToastStyle,
 };
 use anyhow::{Context, Error, Result};
 use engine::ModManager;
 use engine::mods::{self, Details, Entry, Group, ICON_FILE, Mod, PakMods};
 use engine::profiles::{Export, Profiles};
+use engine::storage;
 use image::DynamicImage;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -19,6 +20,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 include!(concat!(env!("OUT_DIR"), "/characters.rs"));
@@ -111,6 +114,8 @@ pub fn register(w: &MainWindow) {
     bind_icon(w);
     bind_profiles(w);
     bind_transfer(w);
+    w.global::<ModMigration>()
+        .on_start(handler!(w, |to_aurora| migrate(w, to_aurora)));
     bind_stubs(w);
 }
 
@@ -638,6 +643,60 @@ fn background(
             show_profiles(&w, &profiles, names);
             render(&w);
             sort_characters(&w);
+        });
+    });
+}
+
+fn migrate(w: &MainWindow, to_aurora: bool) {
+    if busy(w) {
+        return;
+    }
+    let Some(game) = engine::active_id() else {
+        return;
+    };
+    BUSY.set(true);
+    
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let migration = w.global::<ModMigration>();
+    migration.set_to_aurora(to_aurora);
+    migration.set_cancelling(false);
+    let cancel = cancelled.clone();
+    migration.on_cancel(handler!(w, || {
+        cancel.store(true, Ordering::SeqCst);
+        w.global::<ModMigration>().set_cancelling(true);
+    }));
+
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let result = manager(game).and_then(|manager| {
+            storage::migrate(manager, to_aurora, &cancelled, |step| {
+                let _ = weak.upgrade_in_event_loop(move |w| {
+                    let migration = w.global::<ModMigration>();
+                    migration.set_current(step.current as i32);
+                    migration.set_total(step.total as i32);
+                    migration.set_name(step.name.into());
+                    migration.set_progress(step.value);
+                    migration.set_finishing(step.finishing);
+                    migration.set_open(true);
+                });
+            })
+        });
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            BUSY.set(false);
+            w.global::<ModMigration>().set_open(false);
+            if engine::active_id() == Some(game) {
+                w.global::<Config>()
+                    .set_mod_loading(storage::asset_loader(game) as i32);
+            }
+            match result {
+                Ok(true) => {
+                    let done = w.global::<Strings>().get_mods_migrate_done();
+                    toasts::show(&w, ToastKind::Success, ToastStyle::Card, &done, "");
+                }
+                Ok(false) => {}
+                Err(e) => fail(&w, &e),
+            }
+            load(&w);
         });
     });
 }

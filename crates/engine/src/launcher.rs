@@ -1,8 +1,8 @@
-use crate::{Engine, Injected, Launcher, lua, modules, monitor, package};
+use crate::{Engine, Injected, Launcher, lua, modules, monitor, package, storage};
 #[cfg(not(windows))]
 use crate::{LaunchInfo, StartMethod};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use log::*;
 use shared::config::{self, File, key};
 use std::fs;
@@ -29,6 +29,8 @@ fn run(
     vanilla: bool,
     allow_mismatch: bool,
 ) -> Result<Option<PathBuf>> {
+    ensure!(!storage::moving(), "the mods are being moved");
+    
     #[cfg(windows)]
     {
         ipc::ready()?;

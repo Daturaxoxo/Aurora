@@ -2,7 +2,7 @@ import { Theme } from "../global/theme.slint";
 import { Motion, Preferences, Sounds, Gestures } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
-import { Mods, ModRow, ModStatus, ModGroup, ModFile, ModCharacter, ModProfile, ModIconSource, ModPick, ModIssue, ModIssueState, Files, PathKind } from "../global/data.slint";
+import { Mods, ModMigration, ModRow, ModStatus, ModGroup, ModFile, ModCharacter, ModProfile, ModIconSource, ModPick, ModIssue, ModIssueState, Files, PathKind } from "../global/data.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { TextField, Dropdown, Toggle, ActionButton, PillSwitch, Checkbox, Badge, CenteredText, ProgressBar } from "../library/controls.slint";
 import { Menu, MenuOption, TipArea } from "../library/overlays.slint";
@@ -4329,4 +4329,45 @@ export component ModsPage inherits Rectangle {
     }
 
     FileDrop { }
+}
+
+export component MigrationDialog inherits DialogShell {
+    open: ModMigration.open;
+    sticky: true;
+    title: ModMigration.to-aurora ? Strings.mods-migrate-title : Strings.mods-migrate-back;
+    hint: ModMigration.name;
+    opened => { root.take-focus(); }
+
+    VerticalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                text: ModMigration.finishing ? Strings.mods-migrate-finishing
+                    : ModMigration.cancelling ? Strings.mods-migrate-cancelling
+                    : Strings.mods-migrate-mod + " " + ModMigration.current + " " + Strings.mods-migrate-of + " " + ModMigration.total;
+                color: Theme.secondary-text;
+                font-size: 12px;
+            }
+            Text {
+                text: round(clamp(ModMigration.progress, 0, 1) * 100) + "%";
+                color: Theme.accent-strong;
+                font-size: 12px;
+                font-weight: 600;
+            }
+        }
+        ProgressBar { value: ModMigration.progress; }
+    }
+
+    HorizontalLayout {
+        alignment: end;
+
+        ActionButton {
+            text: Strings.confirm-cancel;
+            busy: ModMigration.cancelling && !ModMigration.finishing;
+            enabled: !ModMigration.finishing;
+            clicked => { ModMigration.cancel(); }
+        }
+    }
 }

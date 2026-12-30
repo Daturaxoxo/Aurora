@@ -92,15 +92,13 @@ fn moddable(engine: &dyn Engine, bin: &Path, path: &Path, action: &Action) -> bo
         });
 
     staged
-        || [
-            paks.join(mods::AURORA_MOD_DIR),
-            paks.join(mods::USER_MOD_DIR),
-            content.join(mods::PROFILES_DIR),
-        ]
-        .iter()
-        .any(|dir| {
-            path.starts_with(dir) && (path != dir || matches!(action, Action::Directory(_)))
-        })
+        || mods::MOD_DIRS
+            .iter()
+            .map(|dir| paks.join(dir))
+            .chain([content.join(mods::PROFILES_DIR)])
+            .any(|dir| {
+                path.starts_with(&dir) && (path != dir || matches!(action, Action::Directory(_)))
+            })
 }
 
 fn allowed(engine: &dyn Engine, root: &Path, bin: &Path, path: &Path, action: &Action) -> bool {

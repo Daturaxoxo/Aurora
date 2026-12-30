@@ -576,6 +576,19 @@ export global Mods {
     }
 }
 
+export global ModMigration {
+    in-out property <bool> open;
+    in-out property <bool> to-aurora;
+    in-out property <int> current;
+    in-out property <int> total;
+    in-out property <string> name;
+    in-out property <float> progress;
+    in-out property <bool> finishing;
+    in-out property <bool> cancelling;
+    callback start(bool);
+    callback cancel();
+}
+
 export global Addons {
     in-out property <[AddonRow]> rows;
     in-out property <int> selected: -1;
