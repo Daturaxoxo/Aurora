@@ -75,6 +75,7 @@ fn fields() -> Vec<Field> {
             EXIT_AFTER_GAME => exit_after_game,
             CONFIRM_CLOSE_PLAYING => confirm_close_playing,
             CONFIRM_MOD_DELETION => confirm_mod_deletion,
+            APP_NOTIFICATIONS => app_notifications,
             APP_NOTIFICATION_DURATION => app_notification_duration,
             TOAST_POSITION => toast_position,
             TOAST_STACKING => toast_stacking,

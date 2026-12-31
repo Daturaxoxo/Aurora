@@ -9,6 +9,7 @@ exit_after_game = false
 confirm_close_playing = true
 confirm_mod_deletion = true
 game_toasts = { default = true, per_game = true }
+app_notifications = true
 app_notification_duration = 5
 toast_position = { default = "top-right", options = ["top-left", "top-centre", "top-right", "bottom-left", "bottom-centre", "bottom-right"] }
 toast_stacking = { default = "overlap", options = ["overlap", "list"] }

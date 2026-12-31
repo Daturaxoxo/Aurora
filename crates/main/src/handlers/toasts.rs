@@ -133,6 +133,10 @@ fn push(
     action: SharedString,
     run: Option<Action>,
 ) -> i32 {
+    if !main_window.global::<Preferences>().get_app_notifications() {
+        return 0;
+    }
+    
     let id = STATE.with_borrow_mut(|state| {
         let state = state.as_mut()?;
         let id = state.next;

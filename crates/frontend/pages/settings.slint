@@ -7,6 +7,7 @@ import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { TextField, ActionButton, HotkeyField, Hotkey, Slider, PathPicker, PillSwitch, FontPicker, ThemeGrid, ThemeChoice } from "../library/controls.slint";
 import { Games, Links, LaunchOptions, Build, Changelog, Console, Languages, AppWindow, ModMigration } from "../global/data.slint";
 import { Confirm, ConfirmKind } from "../library/dialogs.slint";
+import { Toast, ToastKind, ToastStyle } from "../library/overlays.slint";
 import { SettingsCard, SettingRow, InfoKind, PersonRow, LinkGrid, DropdownRow, ToggleRow, CheckRow, SliderRow, ColorRow } from "../library/layout.slint";
 
 export struct SearchEntry {
@@ -34,7 +35,9 @@ export global SettingsSearch {
         { id: "settings-exit-after-game", title: Strings.settings-exit-after-game, description: Strings.settings-exit-after-game-hint, tab: 0, section: Strings.settings-behaviour, keywords: "quit close" },
         { id: "settings-confirm-close", title: Strings.settings-confirm-close, description: Strings.settings-confirm-close-hint, tab: 0, section: Strings.settings-behaviour, keywords: "prompt ask" },
         { id: "settings-confirm-delete", title: Strings.settings-confirm-delete, description: Strings.settings-confirm-delete-hint, tab: 0, section: Strings.settings-behaviour, keywords: "prompt ask remove" },
+        { id: "settings-test-notification", title: Strings.settings-test-notification, description: Strings.settings-test-notification-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast preview try send" },
         { id: "settings-game-toasts", title: Strings.settings-game-toasts, description: Strings.settings-game-toasts-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast overlay game" },
+        { id: "settings-in-app-notifications", title: Strings.settings-in-app-notifications, description: Strings.settings-in-app-notifications-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast disable enable off" },
         { id: "settings-app-notifications", title: Strings.settings-app-notifications, description: Strings.settings-app-notifications-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast duration time seconds" },
         { id: "settings-toast-position", title: Strings.settings-toast-position, description: Strings.settings-toast-position-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast notifications corner place" },
         { id: "settings-toast-stacking", title: Strings.settings-toast-stacking, description: Strings.settings-toast-stacking-hint, tab: 0, section: Strings.settings-toasts, keywords: "toast notifications pile overlap list" },
@@ -656,15 +659,34 @@ export component SettingsPage inherits Rectangle {
                     title: Strings.settings-toasts;
                     description: Strings.settings-toasts-hint;
 
-                    ToggleRow {
+                    SettingRow {
                         divider: false;
+                        enabled: Preferences.app-notifications;
+                        search-id: "settings-test-notification";
+                        title: Strings.settings-test-notification;
+                        description: Strings.settings-test-notification-hint;
+                        ActionButton {
+                            text: Strings.settings-send;
+                            enabled: Preferences.app-notifications;
+                            clicked => { Toast.show(0, ToastKind.info, ToastStyle.card, Strings.settings-test-notification, Strings.settings-test-notification-message, ""); }
+                        }
+                    }
+                    ToggleRow {
                         search-id: "settings-game-toasts";
                         title: Strings.settings-game-toasts;
                         description: Strings.settings-game-toasts-hint;
                         value <=> Config.game-toasts;
                         default-value: true;
                     }
+                    ToggleRow {
+                        search-id: "settings-in-app-notifications";
+                        title: Strings.settings-in-app-notifications;
+                        description: Strings.settings-in-app-notifications-hint;
+                        value <=> Preferences.app-notifications;
+                        default-value: true;
+                    }
                     SliderRow {
+                        enabled: Preferences.app-notifications;
                         search-id: "settings-app-notifications";
                         title: Strings.settings-app-notifications;
                         description: Strings.settings-app-notifications-hint;
@@ -676,6 +698,7 @@ export component SettingsPage inherits Rectangle {
                         default-value: 5;
                     }
                     DropdownRow {
+                        enabled: Preferences.app-notifications;
                         search-id: "settings-toast-position";
                         title: Strings.settings-toast-position;
                         description: Strings.settings-toast-position-hint;
@@ -691,6 +714,7 @@ export component SettingsPage inherits Rectangle {
                         default-value: 2;
                     }
                     DropdownRow {
+                        enabled: Preferences.app-notifications;
                         search-id: "settings-toast-stacking";
                         title: Strings.settings-toast-stacking;
                         description: Strings.settings-toast-stacking-hint;
@@ -702,6 +726,7 @@ export component SettingsPage inherits Rectangle {
                         default-value: 0;
                     }
                     ToggleRow {
+                        enabled: Preferences.app-notifications;
                         search-id: "settings-toast-sound";
                         title: Strings.settings-toast-sound;
                         description: Strings.settings-toast-sound-hint;
