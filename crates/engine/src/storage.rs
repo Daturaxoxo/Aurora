@@ -1,4 +1,4 @@
-use crate::mods::{self, LAYOUT_FILE, MOD_DIRS, PROFILES_DIR, PakMods};
+use crate::mods::{self, ADDONS_DIR, LAYOUT_FILE, MOD_DIRS, PROFILES_DIR, PakMods};
 use crate::monitor::{self, GameStatus};
 use crate::profiles::Profiles;
 use crate::{ModManager, deployment};
@@ -46,6 +46,7 @@ struct Item {
 
 pub struct Storage {
     pub dirs: Vec<PathBuf>,
+    pub addons: PathBuf,
     pub profiles: PathBuf,
     pub layout: PathBuf,
 }
@@ -54,6 +55,7 @@ impl Storage {
     pub(crate) fn game(paks: &Path) -> Self {
         Self {
             dirs: MOD_DIRS.iter().map(|dir| paks.join(dir)).collect(),
+            addons: paks.join(ADDONS_DIR),
             profiles: paks.with_file_name(PROFILES_DIR),
             layout: paks.join(LAYOUT_FILE),
         }
@@ -61,8 +63,10 @@ impl Storage {
 
     pub(crate) fn aurora(id: &str) -> Self {
         let data = config::root().join("games").join(id);
+        let mods = config::root().join("Mods").join(id);
         Self {
-            dirs: vec![config::root().join("Mods").join(id)],
+            addons: mods.join(ADDONS_DIR),
+            dirs: vec![mods],
             profiles: data.join(PROFILES_DIR),
             layout: data.join(LAYOUT_FILE),
         }

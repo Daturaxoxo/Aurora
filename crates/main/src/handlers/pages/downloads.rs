@@ -1,6 +1,6 @@
 use super::mods::open_folder;
 use crate::handlers::browser::api;
-use crate::handlers::browser::installer::{self, Job};
+use crate::handlers::browser::installer::{self, Job, Target};
 use crate::library::helpers::{model, size_text, update};
 use crate::library::images;
 use crate::{Download, DownloadKind, DownloadState, Downloads, MainWindow};
@@ -66,7 +66,10 @@ fn row(w: &MainWindow, job: &Job) -> Download {
         id: job.id.to_string().into(),
         name: job.source.name.as_str().into(),
         author: job.source.author.as_str().into(),
-        kind: DownloadKind::Mod,
+        kind: match job.target {
+            Target::Mod { .. } => DownloadKind::Mod,
+            Target::Addon(..) => DownloadKind::Addon,
+        },
         thumbnail: thumbnail(w, job),
         state: job.state,
         progress: job.received as f32 / job.total.max(1) as f32,
@@ -86,6 +89,11 @@ fn thumbnail(w: &MainWindow, job: &Job) -> Image {
     }
     THUMBNAILS.with_borrow_mut(|thumbnails| thumbnails.insert(job.id, Image::default()));
     if !job.source.thumbnail.is_empty() {
+        let load = match job.target {
+            Target::Mod { .. } => api::picture,
+            Target::Addon(..) => api::addon_picture,
+        };
+        
         let (id, url, scale, weak) = (
             job.id,
             job.source.thumbnail.clone(),
@@ -93,7 +101,7 @@ fn thumbnail(w: &MainWindow, job: &Job) -> Image {
             w.as_weak(),
         );
         std::thread::spawn(move || {
-            let Some(picture) = api::picture(&url) else {
+            let Some(picture) = load(&url) else {
                 return;
             };
             let picture = images::frame(&picture, THUMBNAIL, THUMBNAIL, scale);

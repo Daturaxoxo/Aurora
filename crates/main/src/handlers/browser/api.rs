@@ -341,7 +341,22 @@ pub fn comments(id: u32, replies: bool, page: u32) -> Result<(Vec<Comment>, bool
 }
 
 pub fn picture(url: &str) -> Option<DynamicImage> {
-    let path = cache_file(url);
+    load_picture(url, cache_file(url))
+}
+
+pub fn addon_picture(url: &str) -> Option<DynamicImage> {
+    let path = config::root()
+        .join("Cache")
+        .join("addons")
+        .join(format!("{:x}", Md5::digest(url)));
+    let picture = load_picture(url, path.clone());
+    if picture.is_none() {
+        let _ = fs::remove_file(path);
+    }
+    picture
+}
+
+fn load_picture(url: &str, path: PathBuf) -> Option<DynamicImage> {
     let file = if path.exists() {
         Ok(path)
     } else {
@@ -353,6 +368,18 @@ pub fn picture(url: &str) -> Option<DynamicImage> {
 }
 
 pub fn pictures(urls: &[String], ready: impl Fn(usize, Option<DynamicImage>) + Sync) {
+    load_pictures(urls, picture, ready);
+}
+
+pub fn addon_pictures(urls: &[String], ready: impl Fn(usize, Option<DynamicImage>) + Sync) {
+    load_pictures(urls, addon_picture, ready);
+}
+
+fn load_pictures(
+    urls: &[String],
+    load: fn(&str) -> Option<DynamicImage>,
+    ready: impl Fn(usize, Option<DynamicImage>) + Sync,
+) {
     let next = AtomicUsize::new(0);
     std::thread::scope(|scope| {
         for _ in 0..6.min(urls.len()) {
@@ -360,7 +387,7 @@ pub fn pictures(urls: &[String], ready: impl Fn(usize, Option<DynamicImage>) + S
                 while let index = next.fetch_add(1, Ordering::Relaxed)
                     && let Some(url) = urls.get(index)
                 {
-                    ready(index, picture(url));
+                    ready(index, load(url));
                 }
             });
         }

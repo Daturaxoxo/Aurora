@@ -1,6 +1,6 @@
-use super::{browser, downloads};
+use super::{addons, browser, downloads};
 use crate::handlers::browser::api::{self, Change};
-use crate::handlers::browser::installer::{self, Installed, Source, Status};
+use crate::handlers::browser::installer::{self, Installed, Source, Status, Target};
 use crate::handlers::browser::text::{blocks, changes, load_pictures};
 use crate::handlers::{toasts, viewer};
 use crate::library::helpers::{date, model, size_text, update, when};
@@ -637,6 +637,10 @@ fn bind_remote(w: &MainWindow) {
                 running.insert(job.id);
             } else if running.remove(&job.id) {
                 let _ = weak.upgrade_in_event_loop(move |w| {
+                    if let Target::Addon(addon, _) = &job.target {
+                        return addons::finished(&w, addon, &job);
+                    }
+                    
                     if job.state == DownloadState::Completed {
                         browser::add_installed(&job.source);
                         toasts::show(
@@ -661,6 +665,7 @@ fn bind_remote(w: &MainWindow) {
                 DRAWING.store(false, Ordering::Relaxed);
                 downloads::refresh(&w);
                 browser::mark(&w);
+                addons::mark(&w);
             });
         }
     });

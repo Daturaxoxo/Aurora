@@ -82,7 +82,14 @@ fn migrate(userdata: &Path, root: &Path) -> io::Result<()> {
         ("addon_variants", "addons.variants"),
         ("screenshot_favorites", "screenshots.favorites"),
     ] {
-        let value = field(source).filter(|value| {
+        let mut value = field(source);
+        if let Some(Json::Object(map)) = &mut value
+            && let Some(variant) = map.remove("optsc")
+        {
+            map.insert("OptiScaler".into(), variant);
+        }
+        
+        let value = value.filter(|value| {
             value.as_object().is_some_and(|map| !map.is_empty())
                 || value.as_array().is_some_and(|list| !list.is_empty())
         });

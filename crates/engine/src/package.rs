@@ -11,7 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const INSTALL_FOLDER: &str = "Everlight";
+pub(crate) const INSTALL_FOLDER: &str = "Everlight";
 const WRAPPERS_FOLDER: &str = "Wrappers";
 const CONFIG_PATH: &str = "Configuration/Everlight.cfg";
 const SIG_PATH: &str = "Configuration/Everlight.sig";
@@ -199,7 +199,7 @@ pub fn install(engine: &dyn Engine, modules_allowed: bool) -> Result<PathBuf> {
     Ok(target)
 }
 
-fn single_folder(dir: &Path) -> io::Result<Option<PathBuf>> {
+pub(crate) fn single_folder(dir: &Path) -> io::Result<Option<PathBuf>> {
     let entries = fs::read_dir(dir)?.collect::<io::Result<Vec<_>>>()?;
     match entries.as_slice() {
         [entry] if entry.file_type()?.is_dir() => Ok(Some(entry.path())),

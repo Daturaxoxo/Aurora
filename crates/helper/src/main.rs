@@ -124,12 +124,17 @@ fn allowed(engine: &dyn Engine, root: &Path, bin: &Path, path: &Path, action: &A
             });
     }
 
-    let package = bin.join("Everlight");
-    if path == package {
-        return !file;
-    }
-    if path.starts_with(&package) {
-        return matches!(action, Action::Directory(_) | Action::Write(_));
+    let addons = bin
+        .ancestors()
+        .nth(2)
+        .map(|game| game.join("Content/Paks").join(mods::ADDONS_DIR));
+    for folder in [Some(bin.join("Everlight")), addons].into_iter().flatten() {
+        if path == folder {
+            return !file;
+        }
+        if path.starts_with(&folder) {
+            return matches!(action, Action::Directory(_) | Action::Write(_));
+        }
     }
 
     if engine.lua().is_none() {

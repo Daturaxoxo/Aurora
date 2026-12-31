@@ -254,9 +254,9 @@ impl Engine for Nte {
     fn model_viewer(&self) -> Option<&dyn ModelViewer> {
         Some(self)
     }
-    // fn addons(&self) -> Option<&dyn Addons> {
-    //     Some(self)
-    // }
+    fn addons(&self) -> Option<&dyn Addons> {
+        Some(self)
+    }
     fn gamebanana(&self) -> Option<&dyn GameBanana> {
         Some(self)
     }
@@ -264,6 +264,8 @@ impl Engine for Nte {
         Some(self)
     }
 }
+
+impl Addons for Nte {}
 
 impl GameBanana for Nte {
     fn game_id(&self) -> u32 {

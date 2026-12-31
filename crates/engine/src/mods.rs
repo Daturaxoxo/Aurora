@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 /// New mods are installed to the first one
 pub const MOD_DIRS: &[&str] = &["AuroraMods", "~mods"];
+pub const ADDONS_DIR: &str = "AuroraAddons";
 pub const PROFILES_DIR: &str = "AuroraProfiles";
 pub const LAYOUT_FILE: &str = "AuroraLayout.toml";
 pub const INSTALLING_PREFIX: &str = "AuroraInstalling-";
@@ -391,7 +392,7 @@ fn folder_name(source: &Path) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
-fn copy_dir(id: &str, from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn copy_dir(id: &str, from: &Path, to: &Path) -> Result<()> {
     deployment::directory(id, to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
@@ -586,7 +587,7 @@ pub(crate) fn folders(dir: &Path) -> Vec<PathBuf> {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_dir())
+        .filter(|p| p.is_dir() && !p.ends_with(ADDONS_DIR))
         .collect();
     out.sort();
     out

@@ -1,4 +1,4 @@
-use crate::{Engine, Injected, Launcher, lua, modules, monitor, package, storage};
+use crate::{Engine, Injected, Launcher, addons, lua, modules, monitor, package, storage};
 #[cfg(not(windows))]
 use crate::{LaunchInfo, StartMethod};
 
@@ -30,7 +30,7 @@ fn run(
     allow_mismatch: bool,
 ) -> Result<Option<PathBuf>> {
     ensure!(!storage::moving(), "the mods are being moved");
-    
+
     #[cfg(windows)]
     {
         ipc::ready()?;
@@ -85,6 +85,7 @@ fn inject(
     if modules_allowed {
         modules::deploy(engine, &installed)?;
     }
+    addons::deploy(engine, &installed)?;
 
     lua::deploy(engine, wrapper_name)?;
     for dest in destinations {
@@ -169,6 +170,11 @@ pub(crate) fn untracked_injections(launcher: &dyn Launcher) -> Result<Vec<Inject
                 entries.push(Injected::File(target));
             }
         }
+    }
+
+    let storage = launcher.mod_manager().and_then(|manager| manager.storage());
+    if let Some(storage) = storage.filter(|storage| storage.addons.is_dir()) {
+        entries.push(Injected::Folder(storage.addons));
     }
 
     if let Some(target) = launcher.lua().and_then(|lua| lua.deploy_dir()) {

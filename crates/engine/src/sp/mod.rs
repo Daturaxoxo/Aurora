@@ -3,8 +3,8 @@ mod mods;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    CompatInfo, CompatLayer, Distribution, Engine, GameBanana, InstallInfo, LaunchInfo, Launcher,
-    ModelViewer, ProcessLaunch, Region, StartMethod, pathfind,
+    Addons, CompatInfo, CompatLayer, Distribution, Engine, GameBanana, InstallInfo, LaunchInfo,
+    Launcher, ModelViewer, ProcessLaunch, Region, StartMethod, pathfind,
 };
 use anyhow::{Context, Result, bail};
 use shared::config::{self, File, key};
@@ -253,10 +253,16 @@ impl Engine for Sp {
         Some(self)
     }
 
+    fn addons(&self) -> Option<&dyn Addons> {
+        Some(self)
+    }
+
     fn gamebanana(&self) -> Option<&dyn GameBanana> {
         Some(self)
     }
 }
+
+impl Addons for Sp {}
 
 impl GameBanana for Sp {
     fn game_id(&self) -> u32 {

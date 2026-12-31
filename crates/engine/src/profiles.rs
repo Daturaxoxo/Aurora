@@ -382,6 +382,9 @@ fn link_dir(manager: &dyn ModManager, from: &Path, to: &Path) -> Result<()> {
     deployment::directory(id, to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
+        if entry.file_name() == mods::ADDONS_DIR {
+            continue;
+        }
         let (from, to) = (entry.path(), to.join(entry.file_name()));
         if entry.file_type()?.is_dir() {
             link_dir(manager, &from, &to)?;
@@ -400,6 +403,9 @@ fn plan(game: &str, from: &[PathBuf], to: &[PathBuf]) -> Result<Vec<(PathBuf, Pa
         deployment::directory(game, to)?;
         for entry in fs::read_dir(from)? {
             let entry = entry?;
+            if entry.file_name() == mods::ADDONS_DIR {
+                continue;
+            }
             moves.push((entry.path(), to.join(entry.file_name())));
         }
     }

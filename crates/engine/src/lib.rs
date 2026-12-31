@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
+pub mod addons;
 pub mod cfg;
 #[cfg(windows)]
 mod deployment;
@@ -302,6 +303,10 @@ fn cleanup_injected(
     entries: Vec<Injected>,
     before_remove: impl FnOnce() -> Result<()>,
 ) -> Result<bool> {
+    if !entries.is_empty() {
+        addons::save_settings(id);
+    }
+    
     let mut before_remove = Some(before_remove);
     let mut remaining = Vec::new();
     let mut failures = Vec::new();
@@ -460,8 +465,10 @@ pub trait ModManager: Engine {
 pub trait ModelViewer {
     fn content_path(&self) -> Option<PathBuf>;
 }
-pub trait Addons {
-    fn addons_dir(&self) -> PathBuf;
+pub trait Addons: Engine {
+    fn addons_dir(&self) -> PathBuf {
+        File::game(self.id()).path().with_file_name("addons")
+    }
 }
 pub trait GameBanana {
     fn game_id(&self) -> u32;
