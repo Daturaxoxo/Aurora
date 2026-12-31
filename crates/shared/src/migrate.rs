@@ -5,31 +5,24 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 const GAME: &str = "nte";
-const LEFTOVERS: &[&str] = &["UserData", "Cache", "Assets", "startup.ico"];
 pub const MIGRATED: &str = "v2.migrated";
 
 // [PUBLIC]
 pub fn from_v2() {
     let root = config::root();
     let userdata = root.join("UserData");
-    if !config::get_or(&File::State, MIGRATED, false) {
-        if !userdata.join("config.json").is_file() {
-            return;
-        }
-        info!("found Aurora V2 data");
-        match migrate(&userdata, &root) {
-            Ok(()) => {
-                config::set(&File::State, MIGRATED, true);
-                config::flush();
-                info!("Aurora V2 data moved over");
-            }
-            Err(e) => {
-                error!("couldn't migrate V2 data, will retry next launch: {e}");
-                return;
-            }
-        }
+    if config::get_or(&File::State, MIGRATED, false) || !userdata.join("config.json").is_file() {
+        return;
     }
-    remove_leftovers(&root);
+    info!("found Aurora V2 data");
+    match migrate(&userdata, &root) {
+        Ok(()) => {
+            config::set(&File::State, MIGRATED, true);
+            config::flush();
+            info!("Aurora V2 data copied over");
+        }
+        Err(e) => error!("couldn't migrate V2 data, will retry next launch: {e}"),
+    }
 }
 
 // [PRIVATE]
@@ -159,7 +152,7 @@ fn copy_verified(source: &Path, folder: &Path, name: &str) -> io::Result<()> {
             source.display()
         )));
     }
-    info!("moved {} to {}", source.display(), target.display());
+    info!("copied {} to {}", source.display(), target.display());
     Ok(())
 }
 
@@ -169,30 +162,5 @@ fn renamed(name: &str, attempt: u32) -> PathBuf {
     match path.extension() {
         Some(extension) => format!("{stem} (v2 {attempt}).{}", extension.to_string_lossy()).into(),
         None => format!("{stem} (v2 {attempt})").into(),
-    }
-}
-
-fn remove_leftovers(root: &Path) {
-    for name in LEFTOVERS {
-        let path = root.join(name);
-        if !path.exists() {
-            continue;
-        }
-        if cfg!(debug_assertions) {
-            debug!("debug build, will not delete V2 file {}", path.display());
-            continue;
-        }
-        let removed = if path.is_dir() {
-            fs::remove_dir_all(&path)
-        } else {
-            fs::remove_file(&path)
-        };
-        match removed {
-            Ok(()) => info!("removed Aurora V2 leftover {}", path.display()),
-            Err(e) => warn!(
-                "couldn't delete V2 file {}, will try again next launch: {e}",
-                path.display()
-            ),
-        }
     }
 }
