@@ -4,7 +4,7 @@ use crate::library::images;
 use crate::{
     Config, Console, Files, Icons, LaunchOptions, MainWindow, Menu, MenuOption, ModCharacter,
     ModDetail, ModFile, ModGroup, ModIcon, ModIconSource, ModMigration, ModPick, ModProfile,
-    ModRow, ModStatus, Mods, Strings, ToastKind, ToastStyle,
+    ModRow, ModStatus, Mods, Navigation, Page, Strings, ToastKind, ToastStyle,
 };
 use anyhow::{Context, Error, Result};
 use engine::ModManager;
@@ -161,7 +161,8 @@ pub fn dropped(w: &MainWindow, path: &Path) {
 pub fn navigate(w: &MainWindow, forward: bool) -> bool {
     let mods = w.global::<Mods>();
     let console = w.global::<Console>();
-    if !mods.get_droppable()
+    if w.global::<Navigation>().get_current() != Page::ModManager
+        || !mods.get_droppable()
         || mods.get_dragging()
         || w.global::<Menu>().get_open()
         || w.global::<LaunchOptions>().get_open()
@@ -196,17 +197,42 @@ pub fn navigate(w: &MainWindow, forward: bool) -> bool {
 
 // [PRIVATE]
 fn accept_dropped(w: &MainWindow) {
+    hover(w, None);
+    
+    let stale =
+        || STATE.with_borrow(|state| state.game != engine::active_id().unwrap_or_default());
+    if stale() {
+        load(w);
+    }
+    
+    if BUSY.get() && (stale() || STATE.with_borrow(|state| state.mods.is_none())) {
+        slint::Timer::single_shot(Duration::from_millis(50), handler!(w, || accept_dropped(w)));
+        return;
+    }
+    
     let paths: Vec<String> = DROPPED
         .take()
         .iter()
         .filter(|path| importable(path))
         .map(|path| path.display().to_string())
         .collect();
-    hover(w, None);
     let mods = w.global::<Mods>();
     if paths.is_empty() || !mods.get_droppable() {
         return;
     }
+    
+    let game = STATE.with_borrow(|state| state.game.clone());
+    if manager(&game).ok().and_then(|manager| manager.mod_dirs()).is_none() {
+        toasts::show(
+            w,
+            ToastKind::Warning,
+            ToastStyle::Card,
+            &w.global::<Strings>().get_home_no_games(),
+            "",
+        );
+        return;
+    }
+    
     mods.set_as_profile(false);
     let files = w.global::<Files>();
     files.set_picked_owner(mods.get_importer());
@@ -1023,7 +1049,12 @@ fn import_mods(w: &MainWindow, group: i32, keep: bool) {
     let mods = w.global::<Mods>();
     let (sources, _) = checked(w);
     let name = mods.get_bundle_name();
-    let scope = known(&mods.get_scope()).to_string();
+    let scope = if w.global::<Navigation>().get_current() == Page::ModManager {
+        known(&mods.get_scope()).to_string()
+    } else {
+        String::new()
+    };
+    
     job(
         w,
         Some(w.global::<Strings>().get_mods_import_done()),
