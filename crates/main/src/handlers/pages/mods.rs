@@ -17,6 +17,7 @@ use engine::profiles::{Export, Profiles};
 use engine::storage;
 use image::DynamicImage;
 use log::*;
+use shared::config::{self, File};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString};
 use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
@@ -46,6 +47,7 @@ const UNCATEGORIZED: &str = "?";
 const CUSTOM_ICON: &str = "*";
 const HIDDEN: &[&str] = &["default", "zero"];
 const RENAMED: &[(&str, &str)] = &[("mc", "Zero")];
+const ALIASES: &[(&str, &str)] = &[("cynthia", "Cynthia II"), ("kaboom", "CaptainKaboom")];
 const IMPORTABLE: &[&str] = &["zip", "7z", "rar", "pak", "utoc", "ucas"];
 
 #[derive(Default)]
@@ -1045,7 +1047,7 @@ fn read(game: &str, manager: &dyn ModManager) -> Result<Loaded> {
             details.name = source.name.clone();
             if details.character.is_empty() {
                 details.character = [&source.subcategory, &source.name]
-                    .map(|text| guess(text))
+                    .map(|text| guess(game, text))
                     .into_iter()
                     .find(|slug| !slug.is_empty())
                     .unwrap_or_default()
@@ -1055,6 +1057,23 @@ fn read(game: &str, manager: &dyn ModManager) -> Result<Loaded> {
         }
         sources.insert(found.id.clone(), source);
     }
+    
+    for found in mods::list(&list.entries) {
+        let key = format!("{}.character", found.id);
+        if config::get::<String>(&File::mods(game), &key).is_some() {
+            continue;
+        }
+        let mut details = Details::load(game, &found.id);
+        let slug = [&details.name, &found.title(&manager.naming())]
+            .into_iter()
+            .map(|text| guess(game, text))
+            .find(|slug| !slug.is_empty());
+        if let Some(slug) = slug {
+            details.character = slug.into();
+            details.save(game, &found.id);
+        }
+    }
+    
     let profiles = Profiles::load(game, manager)?;
     let names = (0..profiles.list.len())
         .map(|i| -> Result<Vec<SharedString>> {
@@ -1342,7 +1361,7 @@ fn begin_import(w: &MainWindow, paths: &str, profile: bool) {
                 .map(|meta| meta.len())
                 .sum();
             ModPick {
-                face: portrait(guess(&name).as_str(), PICK),
+                face: portrait(guess(&game, &name).as_str(), PICK),
                 name: name.into(),
                 size: size as f32 / 1_048_576.0,
                 installed: PakMods::existing(manager, files).is_some(),
@@ -1408,7 +1427,7 @@ fn import_mods(w: &MainWindow, group: i32, keep: bool) {
                         .get(id)
                         .map(|found| found.title(&manager.naming()))
                         .unwrap_or_default();
-                    details.character = guess(&title).into();
+                    details.character = guess(game, &title).into();
                     if details.character.is_empty() {
                         details.character = scope.clone();
                     }
@@ -2229,17 +2248,43 @@ fn slug_or_unknown(row: &ModRow) -> &str {
     }
 }
 
-fn guess(text: &str) -> SharedString {
-    let text = format!(
-        " {} ",
-        text.to_lowercase()
-            .replace(|c: char| !c.is_alphanumeric(), " ")
-    );
-    roster()
-        .into_iter()
-        .find(|(_, name)| text.contains(&format!(" {} ", name.to_lowercase())))
-        .map(|(slug, _)| slug.into())
-        .unwrap_or_default()
+fn guess(game: &str, text: &str) -> SharedString {
+    let words = text
+        .to_lowercase()
+        .replace(|c: char| !c.is_alphanumeric(), " ");
+    let text = format!(" {words} ");
+    let names = searchable_names(game);
+
+    let earliest = |pattern: fn(&str) -> String| {
+        names
+            .iter()
+            .filter_map(|(name, slug)| Some((text.find(&pattern(name))?, *slug)))
+            .min()
+    };
+    let whole_word = earliest(|name| format!(" {name} "));
+    let anywhere = earliest(|name| name.to_string());
+
+    match whole_word.or(anywhere) {
+        Some((_, slug)) => slug.into(),
+        None => SharedString::default(),
+    }
+}
+
+fn searchable_names(game: &str) -> Vec<(String, &'static str)> {
+    let mut names = Vec::new();
+    for (id, slug, _) in CHARACTERS {
+        if *id != game || HIDDEN.contains(slug) {
+            continue;
+        }
+        names.push((slug.to_lowercase(), *slug));
+        names.push((display_name(slug).to_lowercase(), *slug));
+        for (alias, target) in ALIASES {
+            if target == slug {
+                names.push((alias.to_string(), *slug));
+            }
+        }
+    }
+    names
 }
 
 fn roster() -> Vec<(&'static str, String)> {
