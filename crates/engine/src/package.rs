@@ -139,6 +139,15 @@ fn prepare(engine: &dyn Engine, validate: bool) -> Result<()> {
     let source = single_folder(&temp)
         .with_context(|| format!("failed to read {}", temp.display()))?
         .unwrap_or_else(|| temp.clone());
+    // this is not a hack this is a megahack this produces me physical pain but i cba
+    // to change the package in CF and idk what @daturas originally named it so 
+    // lalalalalalalala
+    let misnamed = source.join("Configurations");
+    let config = source.join("Configuration");
+    if misnamed.exists() && !config.exists() {
+        fs::rename(&misnamed, &config)
+            .with_context(|| format!("failed to rename {}", misnamed.display()))?;
+    }
     if validate {
         let checked = crate::cfg::EverlightConfig::load(&source.join(CONFIG_PATH))
             .and_then(|_| find_wrapper(engine, &source));
