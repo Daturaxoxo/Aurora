@@ -22,6 +22,7 @@ pub mod key {
     pub const EXIT_AFTER_GAME: &str = "application.exit_after_game";
     pub const CONFIRM_CLOSE_PLAYING: &str = "application.confirm_close_playing";
     pub const CONFIRM_MOD_DELETION: &str = "application.confirm_mod_deletion";
+    pub const APP_NOTIFICATIONS: &str = "application.app_notifications";
     pub const APP_NOTIFICATION_DURATION: &str = "application.app_notification_duration";
     pub const TOAST_POSITION: &str = "application.toast_position";
     pub const TOAST_STACKING: &str = "application.toast_stacking";
