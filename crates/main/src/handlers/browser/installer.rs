@@ -102,12 +102,12 @@ pub fn source(folder: &Path) -> Option<Source> {
         .filter(|source: &Source| source.mod_id != 0)
 }
 
-pub fn save_source(found: &mut Installed, new: Source) {
+pub fn save_source(game: &str, found: &mut Installed, new: Source) {
     let _installing = INSTALLING.lock().unwrap();
     if found.source == new || source(&found.path).as_ref() != Some(&found.source) {
         return;
     }
-    if let Err(e) = write_source(&found.path, &new) {
+    if let Err(e) = write_source(game, &found.path, &new) {
         warn!(
             "could not save the source of {}: {e:#}",
             found.path.display()
@@ -116,9 +116,12 @@ pub fn save_source(found: &mut Installed, new: Source) {
     found.source = new;
 }
 
-fn write_source(folder: &Path, source: &Source) -> Result<()> {
-    fs::write(folder.join(SOURCE_FILE), serde_json::to_vec_pretty(source)?)?;
-    Ok(())
+fn write_source(game: &str, folder: &Path, source: &Source) -> Result<()> {
+    mods::write_file(
+        game,
+        &folder.join(SOURCE_FILE),
+        serde_json::to_vec_pretty(source)?,
+    )
 }
 
 pub fn check_updates(engine: &dyn Engine) -> Result<Vec<(Installed, Status)>> {
@@ -164,7 +167,7 @@ pub fn check_updates(engine: &dyn Engine) -> Result<Vec<(Installed, Status)>> {
             if new.version.is_empty() && matches!(status, Status::Current) {
                 new.version = listing.version.clone();
             }
-            save_source(&mut found, new);
+            save_source(engine.id(), &mut found, new);
             (found, status)
         })
         .collect())
@@ -447,11 +450,12 @@ fn apply(entry: &Entry, file: &Path) -> Result<PathBuf> {
         .pop()
         .context("nothing was installed")??;
 
-    write_source(&path, &entry.job.source).context("could not save where the mod came from")?;
+    write_source(game, &path, &entry.job.source)
+        .context("could not save where the mod came from")?;
     if let Some(old) = entry.replace.as_ref().filter(|_| !enabled)
         && let Some(found) = PakMods::load(game, manager)?.get_mut(&old.id)
     {
-        found.set_enabled(&manager.naming(), false)?;
+        found.set_enabled(manager, false)?;
     }
     Ok(path)
 }

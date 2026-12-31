@@ -340,6 +340,17 @@ pub fn reset_data(keep: &[&str]) -> bool {
         .iter()
         .filter_map(|key| Some((*key, get::<Value>(&File::State, key)?)))
         .collect();
+    // Mods in Aurora's folder would go missing if this was reset without moving them
+    let loading: Vec<(File, Value)> = fs::read_dir(root().join("games"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|game| {
+            let file = File::game(&game.file_name().to_string_lossy());
+            let value = get::<Value>(&file, key::MOD_LOADING)?;
+            Some((file, value))
+        })
+        .collect();
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     FROZEN.store(true, Ordering::SeqCst);
     store().clear();
@@ -385,8 +396,17 @@ pub fn reset_data(keep: &[&str]) -> bool {
             ok = false;
         }
     }
+    for (file, value) in loading {
+        let mut table = Table::new();
+        table.insert("version".into(), Value::Integer(VERSION));
+        insert(&mut table, key::MOD_LOADING, value);
+        if let Err(e) = write(&file.path(), &table) {
+            error!("reset: could not keep the mod loading method: {e}");
+            ok = false;
+        }
+    }
     info!("reset Aurora's data");
-    ok // ok
+    ok // ok // ok
 }
 
 pub fn flush() {

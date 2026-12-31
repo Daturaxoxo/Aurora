@@ -55,6 +55,11 @@ pub fn resizable(window: &slint::Window, on: bool) {
     });
 }
 
+pub fn center_over(window: &slint::Window, parent: &slint::Window, size: LogicalSize) {
+    let size = size.to_physical(parent.scale_factor());
+    center(window, size, (parent.position(), parent.size()));
+}
+
 // [PRIVATE]
 fn restore(main_window: &MainWindow) {
     if !main_window.global::<Preferences>().get_save_window_size() {

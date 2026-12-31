@@ -11,6 +11,7 @@ use std::{
 use crate::{Engine, InstallInfo};
 
 const MAX_ANCESTOR_HOPS: usize = 6; // maximum number of ancestor jumps done when searching for the install root
+const MAX_DESCENDANT_DEPTH: usize = 3;
 const LIBRARY_FOLDERS: &[&str] = &[
     "common",
     "Games",
@@ -136,29 +137,37 @@ pub fn resolve_game_root(engine: &dyn Engine, path: &Path) -> Option<(PathBuf, P
         return Some((root.to_path_buf(), Provenance::Ancestor));
     }
 
+    let mut level = child_dirs(path);
+    for _ in 0..MAX_DESCENDANT_DEPTH {
+        let found = level.iter().find(|child| {
+            let name = child.file_name().unwrap_or_default().to_string_lossy();
+            (folder_name_matches(engine, &name) || has_launcher(engine, child))
+                && validate_game_path(engine, child)
+        });
+        if let Some(child) = found {
+            info!(
+                "{} is above the install; using {}",
+                path.display(),
+                child.display()
+            );
+            return Some((child.clone(), Provenance::Child));
+        }
+        level = level.iter().flat_map(|dir| child_dirs(dir)).collect();
+    }
+
+    None
+}
+
+fn child_dirs(path: &Path) -> Vec<PathBuf> {
     let mut children: Vec<PathBuf> = fs::read_dir(path)
-        .ok()?
+        .into_iter()
+        .flatten()
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .map(|entry| entry.path())
         .collect();
     children.sort();
-
-    for child in children {
-        let name = child.file_name().unwrap_or_default().to_string_lossy();
-        if (folder_name_matches(engine, &name) || has_launcher(engine, &child))
-            && validate_game_path(engine, &child)
-        {
-            info!(
-                "{} is the parent of the install; using {}",
-                path.display(),
-                child.display()
-            );
-            return Some((child, Provenance::Child));
-        }
-    }
-
-    None
+    children
 }
 
 #[cfg(windows)]

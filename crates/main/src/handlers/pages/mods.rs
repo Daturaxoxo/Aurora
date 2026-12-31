@@ -6,14 +6,15 @@ use crate::handlers::{toasts, viewer};
 use crate::library::helpers::{date, model, size_text, update, when};
 use crate::library::images;
 use crate::{
-    Console, DownloadState, Files, Icons, LaunchOptions, MainWindow, Menu, MenuOption,
-    ModCharacter, ModDetail, ModFile, ModGroup, ModIcon, ModIconSource, ModPick, ModProfile,
-    ModRow, ModStatus, Mods, Strings, ToastKind, ToastStyle,
+    Config, Console, DownloadState, Files, Icons, LaunchOptions, MainWindow, Menu, MenuOption,
+    ModCharacter, ModDetail, ModFile, ModGroup, ModIcon, ModIconSource, ModMigration, ModPick,
+    ModProfile, ModRow, ModStatus, Mods, Strings, ToastKind, ToastStyle,
 };
 use anyhow::{Context, Error, Result};
 use engine::ModManager;
 use engine::mods::{self, Details, Entry, Group, ICON_FILE, Mod, PakMods};
 use engine::profiles::{Export, Profiles};
+use engine::storage;
 use image::DynamicImage;
 use log::*;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString};
@@ -22,8 +23,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 include!(concat!(env!("OUT_DIR"), "/characters.rs"));
@@ -117,6 +118,8 @@ pub fn register(w: &MainWindow) {
     bind_profiles(w);
     bind_transfer(w);
     bind_remote(w);
+    w.global::<ModMigration>()
+        .on_start(handler!(w, |to_aurora| migrate(w, to_aurora)));
     bind_stubs(w);
 }
 
@@ -384,16 +387,13 @@ fn bind_details(w: &MainWindow) {
     }));
     mods.on_open_folder(handler!(w, || {
         let game = STATE.with_borrow(|state| state.game.clone());
-        if let Some(dir) = manager(&game)
-            .ok()
-            .and_then(|manager| manager.mod_dirs()?.into_iter().next())
-        {
-            let _ = fs::create_dir_all(&dir);
-            open_folder(w, &dir);
+        match manager(&game).and_then(|manager| PakMods::folder(manager)) {
+            Ok(dir) => open_folder(w, &dir),
+            Err(e) => fail(w, &e),
         }
     }));
     mods.on_view_3d(handler!(w, |index| if let Some(path) = folder(w, index) {
-        viewer::open(path)
+        viewer::open(w, path)
     }));
 }
 
@@ -465,18 +465,15 @@ fn bind_icon(w: &MainWindow) {
     mods.on_save_icon(handler!(w, || {
         let index = w.global::<Mods>().get_icon().index;
         let Draft { icon, file } = DRAFT.take();
-        let saved = with_mod(w, index, |game, found| Details::load(game, &found.id).icon);
-        if let Some(target) = folder(w, index).map(|folder| folder.join(ICON_FILE)) {
-            let result = match file {
-                Some(file) => fs::copy(file, target).map(drop),
-                None if icon.is_empty() && saved.as_deref() == Some(CUSTOM_ICON) => {
-                    fs::remove_file(target)
-                }
-                None => Ok(()),
-            };
-            if let Err(e) = result {
-                return fail(w, &e.into());
+        let saved = with_mod(w, index, |game, found| -> Result<()> {
+            let custom = Details::load(game, &found.id).icon == CUSTOM_ICON;
+            if file.is_some() || (icon.is_empty() && custom) {
+                found.set_icon(manager(game)?, file.as_deref())?;
             }
+            Ok(())
+        });
+        if let Some(Err(e)) = saved {
+            return fail(w, &e);
         }
         let ids = ids(w, |i, _| i == index);
         IMAGES.with_borrow_mut(|images| images.retain(|(key, _), _| !ids.contains(key)));
@@ -750,7 +747,7 @@ fn check_updates(w: &MainWindow, manual: bool) {
                     nsfw: Some(page.listing.nsfw),
                     ..found.source.clone()
                 };
-                installer::save_source(&mut found, new);
+                installer::save_source(&game, &mut found, new);
                 Some(found)
             })
             .collect();
@@ -948,6 +945,61 @@ fn background(
             if STALE.take() {
                 load(&w);
             }
+        });
+    });
+}
+
+fn migrate(w: &MainWindow, to_aurora: bool) {
+    if busy(w) {
+        return;
+    }
+    let Some(game) = engine::active_id() else {
+        return;
+    };
+    BUSY.set(true);
+
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let migration = w.global::<ModMigration>();
+    migration.set_to_aurora(to_aurora);
+    migration.set_cancelling(false);
+    let cancel = cancelled.clone();
+    migration.on_cancel(handler!(w, || {
+        cancel.store(true, Ordering::SeqCst);
+        w.global::<ModMigration>().set_cancelling(true);
+    }));
+
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let _installing = installer::INSTALLING.lock().unwrap();
+        let result = manager(game).and_then(|manager| {
+            storage::migrate(manager, to_aurora, &cancelled, |step| {
+                let _ = weak.upgrade_in_event_loop(move |w| {
+                    let migration = w.global::<ModMigration>();
+                    migration.set_current(step.current as i32);
+                    migration.set_total(step.total as i32);
+                    migration.set_name(step.name.into());
+                    migration.set_progress(step.value);
+                    migration.set_finishing(step.finishing);
+                    migration.set_open(true);
+                });
+            })
+        });
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            BUSY.set(false);
+            w.global::<ModMigration>().set_open(false);
+            if engine::active_id() == Some(game) {
+                w.global::<Config>()
+                    .set_mod_loading(storage::asset_loader(game) as i32);
+            }
+            match result {
+                Ok(true) => {
+                    let done = w.global::<Strings>().get_mods_migrate_done();
+                    toasts::show(&w, ToastKind::Success, ToastStyle::Card, &done, "");
+                }
+                Ok(false) => {}
+                Err(e) => fail(&w, &e),
+            }
+            load(&w);
         });
     });
 }
@@ -1166,7 +1218,7 @@ fn enable(w: &MainWindow, on: bool, pick: impl Fn(i32, &ModRow) -> bool) {
         let mut result = Ok(());
         for id in &ids {
             if let Some(found) = mods.get_mut(id) {
-                result = result.and(found.set_enabled(&manager.naming(), on));
+                result = result.and(found.set_enabled(manager, on));
             }
         }
         result
@@ -1174,10 +1226,10 @@ fn enable(w: &MainWindow, on: bool, pick: impl Fn(i32, &ModRow) -> bool) {
 }
 
 fn delete(w: &MainWindow, ids: &[String], group: Option<usize>) {
-    edit(w, |mods, _| {
+    edit(w, |mods, manager| {
         let mut result = Ok(());
         for id in ids {
-            result = result.and(mods.delete(id));
+            result = result.and(mods.delete(manager, id));
         }
         if let Some(group) = group.filter(|_| result.is_ok()) {
             mods.ungroup(group);

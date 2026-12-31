@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{Engine, ModManager, ModNaming, mods::AURORA_MOD_DIR, sp::Sp};
+use crate::{Engine, ModManager, ModNaming, sp::Sp};
 
 const NAMING: ModNaming = ModNaming {
     extensions: &["pak", "utoc", "ucas"],
@@ -9,24 +9,9 @@ const NAMING: ModNaming = ModNaming {
     ignored_suffixes: &["_P"],
 };
 
-impl Sp {
-    fn pak_path(&self) -> Option<PathBuf> {
-        Some(self.client_dir(&self.install_dir()?)?.join(super::PAKS))
-    }
-}
-
 impl ModManager for Sp {
-    fn mod_dirs(&self) -> Option<Vec<PathBuf>> {
-        let paks = self.pak_path()?;
-        Some(vec![paks.join(AURORA_MOD_DIR), paks.join("~mods")])
-    }
-
-    fn layout_backup(&self) -> Option<PathBuf> {
-        Some(self.pak_path()?.join("AuroraLayout.toml"))
-    }
-
-    fn profiles_dir(&self) -> Option<PathBuf> {
-        Some(self.pak_path()?.with_file_name("AuroraProfiles"))
+    fn paks_dir(&self) -> Option<PathBuf> {
+        Some(self.client_dir(&self.install_dir()?)?.join(super::PAKS))
     }
 
     fn naming(&self) -> ModNaming {

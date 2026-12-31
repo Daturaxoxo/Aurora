@@ -1,5 +1,6 @@
 use crate::mods::{self, Details, Entry, Mod, PakMods};
-use crate::{ModManager, ModNaming};
+use crate::storage::Storage;
+use crate::{ModManager, deployment};
 
 use anyhow::{Context, Result, ensure};
 use jwalk::WalkDir;
@@ -9,7 +10,6 @@ use shared::config::{self, File, Table};
 use shared::downloads;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -71,15 +71,14 @@ impl Profiles {
         Ok(profiles)
     }
 
-    fn save(&self, game: &str, manager: &dyn ModManager) -> Result<()> {
+    pub(crate) fn save(&self, game: &str, manager: &dyn ModManager) -> Result<()> {
         config::replace(&File::profiles(game), Table::try_from(self)?);
         config::flush();
 
         let backup = || -> Result<()> {
             let dir = root(manager)?;
-            fs::create_dir_all(&dir)?;
-            fs::write(dir.join(BACKUP_FILE), toml::to_string(self)?)?;
-            Ok(())
+            deployment::directory(game, &dir)?;
+            deployment::write(game, &dir.join(BACKUP_FILE), toml::to_string(self)?)
         };
         if let Err(e) = backup() {
             warn!("could not back up the mod profiles: {e:#}");
@@ -89,7 +88,7 @@ impl Profiles {
     }
 
     pub fn mods(&self, manager: &dyn ModManager, index: usize) -> Result<Vec<Mod>> {
-        Ok(mods::scan(&self.dirs(manager, index)?, &manager.naming()))
+        Ok(mods::scan(&self.dirs(manager, index)?, manager))
     }
 
     pub fn switch(&mut self, game: &str, manager: &dyn ModManager, index: usize) -> Result<()> {
@@ -105,9 +104,9 @@ impl Profiles {
         self.active = index;
         let parked = self.dirs(manager, old)?;
 
-        let mut moves = plan(&live, &parked)?;
-        moves.extend(plan(&next, &live)?);
-        move_all(&moves)?;
+        let mut moves = plan(game, &live, &parked)?;
+        moves.extend(plan(game, &next, &live)?);
+        move_all(game, &moves)?;
         self.list[old].layout = layout;
         self.list[index].used = Some(SystemTime::now());
         let entries = std::mem::take(&mut self.list[index].layout);
@@ -132,13 +131,12 @@ impl Profiles {
             self.list[index].layout = self.layout(game, manager, source)?;
         }
         let copy = || -> Result<()> {
-            fs::create_dir_all(self.dir(manager, index)?)?;
+            deployment::directory(game, &self.dir(manager, index)?)?;
             let Some(source) = source else { return Ok(()) };
             let targets = self.dirs(manager, index)?;
-            let naming = manager.naming();
             for (from, to) in self.dirs(manager, source)?.iter().zip(targets) {
                 if from.is_dir() {
-                    link_dir(from, &to, &naming)?;
+                    link_dir(manager, from, &to)?;
                 }
             }
             Ok(())
@@ -189,14 +187,14 @@ impl Profiles {
             if !source.exists() {
                 continue;
             }
-            fs::create_dir_all(target)?;
+            deployment::directory(game, target)?;
             for entry in fs::read_dir(source)? {
                 let path = entry?.path();
                 if skipped.contains(&path) {
                     continue;
                 }
                 let name = mods::unique(&mods::name(&path), |name| target.join(name).exists());
-                fs::rename(&path, target.join(name))
+                deployment::rename(game, &path, &target.join(name))
                     .with_context(|| format!("could not move {}", path.display()))?;
             }
         }
@@ -209,7 +207,7 @@ impl Profiles {
 
         let dir = self.dir(manager, index)?;
         if dir.exists() {
-            fs::remove_dir_all(dir)?;
+            deployment::remove_folder(game, &dir)?;
         }
         self.list.remove(index);
         if self.active > index {
@@ -274,10 +272,11 @@ impl Profiles {
         let index = self.add(name, &pack.description);
         self.list[index].layout = pack.layout;
         let extract = || -> Result<()> {
-            downloads::extract(file, &self.dir(manager, index)?)?;
+            mods::extract(game, file, &self.dir(manager, index)?)?;
+            self.adopt(game, manager, index)?;
             for found in self.mods(manager, index)? {
                 if let Some(path) = found.path.filter(|_| !ids.contains(&found.id)) {
-                    fs::remove_dir_all(path)?;
+                    deployment::remove_folder(game, &path)?;
                 }
             }
             Ok(())
@@ -315,7 +314,7 @@ impl Profiles {
             .and_then(|()| self.save(game, manager))
             .inspect_err(|_| {
                 if let Ok(dir) = self.dir(manager, index) {
-                    let _ = fs::remove_dir_all(dir);
+                    let _ = deployment::remove_folder(game, &dir);
                 }
             })
     }
@@ -333,15 +332,37 @@ impl Profiles {
     }
 
     fn dirs(&self, manager: &dyn ModManager, index: usize) -> Result<Vec<PathBuf>> {
-        let dirs = manager.mod_dirs().context("no mod folders")?;
+        let storage = manager.storage().context("no mod folders")?;
+        Ok(self.dirs_in(&storage, index))
+    }
+
+    pub(crate) fn dirs_in(&self, storage: &Storage, index: usize) -> Vec<PathBuf> {
         if index == self.active {
-            return Ok(dirs);
+            return storage.dirs.clone();
         }
-        let parked = self.dir(manager, index)?;
-        Ok(dirs
+        let parked = storage.profiles.join(&self.list[index].id);
+        storage
+            .dirs
             .iter()
             .map(|dir| parked.join(mods::name(dir)))
-            .collect())
+            .collect()
+    }
+
+    /// Profiles exported with another loading method have different mod folders
+    fn adopt(&self, game: &str, manager: &dyn ModManager, index: usize) -> Result<()> {
+        let dirs = self.dirs(manager, index)?;
+        for folder in mods::folders(&self.dir(manager, index)?) {
+            if dirs.contains(&folder) {
+                continue;
+            }
+            deployment::directory(game, &dirs[0])?;
+            for path in mods::folders(&folder) {
+                let name = mods::unique(&mods::name(&path), |name| dirs[0].join(name).exists());
+                deployment::rename(game, &path, &dirs[0].join(name))?;
+            }
+            deployment::remove_folder(game, &folder)?;
+        }
+        Ok(())
     }
 
     fn layout(&self, game: &str, manager: &dyn ModManager, index: usize) -> Result<Vec<Entry>> {
@@ -356,24 +377,27 @@ fn root(manager: &dyn ModManager) -> Result<PathBuf> {
     manager.profiles_dir().context("no profiles folder")
 }
 
-fn link_dir(from: &Path, to: &Path, naming: &ModNaming) -> io::Result<()> {
-    fs::create_dir_all(to)?;
+fn link_dir(manager: &dyn ModManager, from: &Path, to: &Path) -> Result<()> {
+    let id = manager.id();
+    deployment::directory(id, to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let (from, to) = (entry.path(), to.join(entry.file_name()));
         if entry.file_type()?.is_dir() {
-            link_dir(&from, &to, naming)?;
-        } else if !mods::is_mod_file(&from, naming) || fs::hard_link(&from, &to).is_err() {
-            fs::copy(&from, &to)?;
+            link_dir(manager, &from, &to)?;
+        } else if !mods::is_mod_file(&from, &manager.naming())
+            || deployment::link(id, &from, &to).is_err()
+        {
+            deployment::copy(id, &from, &to)?;
         }
     }
     Ok(())
 }
 
-fn plan(from: &[PathBuf], to: &[PathBuf]) -> Result<Vec<(PathBuf, PathBuf)>> {
+fn plan(game: &str, from: &[PathBuf], to: &[PathBuf]) -> Result<Vec<(PathBuf, PathBuf)>> {
     let mut moves = Vec::new();
     for (from, to) in from.iter().zip(to).filter(|(from, _)| from.exists()) {
-        fs::create_dir_all(to)?;
+        deployment::directory(game, to)?;
         for entry in fs::read_dir(from)? {
             let entry = entry?;
             moves.push((entry.path(), to.join(entry.file_name())));
@@ -382,11 +406,11 @@ fn plan(from: &[PathBuf], to: &[PathBuf]) -> Result<Vec<(PathBuf, PathBuf)>> {
     Ok(moves)
 }
 
-fn move_all(moves: &[(PathBuf, PathBuf)]) -> Result<()> {
+fn move_all(game: &str, moves: &[(PathBuf, PathBuf)]) -> Result<()> {
     for (i, (from, to)) in moves.iter().enumerate() {
-        if let Err(e) = fs::rename(from, to) {
+        if let Err(e) = deployment::rename(game, from, to) {
             for (from, to) in moves[..i].iter().rev() {
-                let _ = fs::rename(to, from);
+                let _ = deployment::rename(game, to, from);
             }
             return Err(e).with_context(|| {
                 format!(

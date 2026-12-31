@@ -15,6 +15,7 @@ pub struct OverlayId(u64);
 
 const BASE_DIRS: [&str; 3] = ["PatchPaks", "TagPatchPaks", "Paks"];
 const REQUIRED_BASE_DIR: &str = "Paks";
+const DISABLED_EXTENSION: &str = "disabled";
 
 // Relative to the Content directory
 const SP_DOWNLOAD_DIRS: [&str; 2] = ["../Saved/Paks", "../Saved/PersistentDownloadDir/Paks"];
@@ -313,7 +314,8 @@ impl Vfs {
             }
         }
         for pak in &layer.paks {
-            let Some(stem) = pak.path.file_stem() else {
+            let pak_path = enabled_path(&pak.path);
+            let Some(stem) = pak_path.file_stem() else {
                 continue;
             };
             let paths = paks.entry(stem.to_string_lossy().into_owned()).or_default();
@@ -528,7 +530,7 @@ fn open_base_dirs(content_dir: &Path, keys: Option<&AesKeys>) -> Result<Vec<Laye
         if sub != REQUIRED_BASE_DIR && !dir.is_dir() {
             continue;
         }
-        base.push(open_layer_dir(&dir, keys, &format!("base:{sub}"), None)?);
+        base.push(open_layer_dir(&dir, keys, &format!("base:{sub}"))?);
     }
     Ok(base)
 }
@@ -585,56 +587,99 @@ fn open_sp_base(content_dir: &Path, keys: Option<&AesKeys>) -> Result<Layer> {
 }
 
 fn open_overlay_dir(dir: &Path, keys: Option<&AesKeys>) -> Result<Layer> {
-    open_layer_dir(dir, keys, &format!("overlay:{}", dir.display()), None)
+    let files = files_recursive(dir)?;
+    open_overlay_files(&files, keys, &format!("overlay:{}", dir.display()))
 }
 
 fn open_overlay_pak(dir: &Path, pak: &str, keys: Option<&AesKeys>) -> Result<Layer> {
+    let mut files = files_recursive(dir)?;
+    files.retain(|p| {
+        enabled_path(p)
+            .file_stem()
+            .is_some_and(|s| s.to_string_lossy() == pak)
+    });
     let name = format!("overlay:{}", dir.join(pak).display());
-    open_layer_dir(dir, keys, &name, Some(pak))
+    open_overlay_files(&files, keys, &name)
 }
 
-fn open_layer_dir(
-    dir: &Path,
+fn open_overlay_files(files: &[PathBuf], keys: Option<&AesKeys>, name: &str) -> Result<Layer> {
+    let utocs: Vec<PathBuf> = files
+        .iter()
+        .filter(|p| has_extension(p, "utoc"))
+        .cloned()
+        .collect();
+    let containers = retoc::open_containers(&utocs, keys);
+    if containers.is_empty() && !utocs.is_empty() {
+        bail!("no readable IoStore containers for {name}");
+    }
+    let store = (!containers.is_empty())
+        .then(|| Arc::new(retoc::LayeredStore::new(containers)) as SharedStore);
+    Ok(build_layer(files, store, keys, name))
+}
+
+fn open_layer_dir(dir: &Path, keys: Option<&AesKeys>, name: &str) -> Result<Layer> {
+    let files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .with_context(|| format!("failed to list {}", dir.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| !has_extension(p, DISABLED_EXTENSION))
+        .collect();
+    let store = files
+        .iter()
+        .any(|p| has_extension(p, "utoc"))
+        .then(|| retoc::open_layer(dir, keys))
+        .transpose()?;
+    Ok(build_layer(&files, store, keys, name))
+}
+
+fn files_recursive(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        let entries =
+            std::fs::read_dir(&dir).with_context(|| format!("failed to list {}", dir.display()))?;
+        for entry in entries.filter_map(|e| e.ok()) {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                dirs.push(entry.path());
+            } else {
+                files.push(entry.path());
+            }
+        }
+    }
+    Ok(files)
+}
+
+fn enabled_path(path: &Path) -> PathBuf {
+    if has_extension(path, DISABLED_EXTENSION) {
+        path.with_extension("")
+    } else {
+        path.to_path_buf()
+    }
+}
+
+fn has_extension(path: &Path, extension: &str) -> bool {
+    path.extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case(extension))
+}
+
+fn build_layer(
+    files: &[PathBuf],
+    store: Option<SharedStore>,
     keys: Option<&AesKeys>,
     name: &str,
-    only: Option<&str>,
-) -> Result<Layer> {
-    if !dir.is_dir() {
-        bail!("{} is not a directory", dir.display());
-    }
-    let store_path = match only {
-        Some(stem) => Some(dir.join(format!("{stem}.utoc"))).filter(|p| p.is_file()),
-        None => std::fs::read_dir(dir)
-            .with_context(|| format!("failed to list {}", dir.display()))?
-            .filter_map(|e| e.ok())
-            .any(|e| {
-                e.path()
-                    .extension()
-                    .is_some_and(|x| x.eq_ignore_ascii_case("utoc"))
-            })
-            .then(|| dir.to_path_buf()),
-    };
-    let store = store_path
-        .map(|p| retoc::open_layer(&p, keys))
-        .transpose()?;
+) -> Layer {
     let zen_packages = store
         .as_deref()
         .map(retoc::list_packages)
         .unwrap_or_default();
 
-    let mut pak_paths: Vec<PathBuf> = std::fs::read_dir(dir)
-        .with_context(|| format!("failed to list {}", dir.display()))?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pak")))
-        .filter(|p| {
-            only.is_none_or(|stem| p.file_stem().is_some_and(|s| s.to_string_lossy() == stem))
-        })
+    let mut pak_paths: Vec<&PathBuf> = files
+        .iter()
+        .filter(|p| has_extension(&enabled_path(p), "pak"))
         .collect();
-    pak_paths.sort();
-    pak_paths.reverse();
+    pak_paths.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
     let mut paks = Vec::new();
     for path in pak_paths {
-        if let Ok(Some(v)) = pak::footer_version(&path)
+        if let Ok(Some(v)) = pak::footer_version(path)
             && v == crate::version::pak::UTF8_PAK_DIRECTORY
         {
             info!(
@@ -643,7 +688,7 @@ fn open_layer_dir(
             );
             continue;
         }
-        match PakFile::open(&path, keys.map(AesKeys::main)) {
+        match PakFile::open(path, keys.map(AesKeys::main)) {
             Ok(p) => paks.push(p),
             Err(e) => warn!("skipping {}: {e}", path.display()),
         }
@@ -653,10 +698,10 @@ fn open_layer_dir(
         zen_packages.len(),
         paks.len()
     );
-    Ok(Layer {
+    Layer {
         name: Arc::from(name),
         store,
         zen_packages,
         paks,
-    })
+    }
 }

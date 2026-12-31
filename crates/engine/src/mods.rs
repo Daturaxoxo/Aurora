@@ -1,4 +1,6 @@
-use crate::{ModManager, ModNaming, package};
+use crate::storage::SOURCE_FILE;
+use crate::{ModManager, ModNaming, deployment};
+pub use deployment::write as write_file;
 
 use anyhow::{Context, Result, bail, ensure};
 use jwalk::WalkDir;
@@ -7,11 +9,15 @@ use serde::{Deserialize, Serialize};
 use shared::config::{self, File, Value, key};
 use shared::downloads;
 use std::collections::{BTreeMap, HashSet};
-use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub(crate) const AURORA_MOD_DIR: &str = "AuroraMods";
+/// New mods are installed to the first one
+pub const MOD_DIRS: &[&str] = &["AuroraMods", "~mods"];
+pub const PROFILES_DIR: &str = "AuroraProfiles";
+pub const LAYOUT_FILE: &str = "AuroraLayout.toml";
+pub const INSTALLING_PREFIX: &str = "AuroraInstalling-";
+pub const REPLACED_PREFIX: &str = "AuroraReplaced-";
 const ID_FILE: &str = ".aurora-id";
 pub const ICON_FILE: &str = "icon.png";
 const V2_GROUP_PREFIX: &str = "AU GRP - ";
@@ -87,7 +93,8 @@ impl Mod {
             .collect()
     }
 
-    pub fn set_enabled(&mut self, naming: &ModNaming, enabled: bool) -> Result<()> {
+    pub fn set_enabled(&mut self, manager: &dyn ModManager, enabled: bool) -> Result<()> {
+        let naming = manager.naming();
         for (path, _) in self.files() {
             let file = name(&path);
             let lower = file.to_lowercase();
@@ -104,15 +111,34 @@ impl Mod {
             } else {
                 format!("{file}{}", naming.disabled_suffix)
             };
-            fs::rename(&path, path.with_file_name(renamed))
+            deployment::rename(manager.id(), &path, &path.with_file_name(renamed))
                 .with_context(|| format!("could not rename {file}"))?;
         }
         self.enabled = enabled;
         Ok(())
     }
+
+    pub fn set_icon(&self, manager: &dyn ModManager, file: Option<&Path>) -> Result<()> {
+        let folder = self.path.as_ref().context("the mod's folder is missing")?;
+        let target = folder.join(ICON_FILE);
+        match file {
+            Some(file) => deployment::copy(manager.id(), file, &target),
+            None => deployment::remove_file(manager.id(), &target),
+        }
+    }
 }
 
 impl PakMods {
+    pub fn folder(manager: &dyn ModManager) -> Result<PathBuf> {
+        let dirs = manager.mod_dirs().context("no mod folders")?;
+        let dir = dirs.into_iter().next().context("no mod folders")?;
+        if !dir.exists() {
+            deployment::directory(manager.id(), &dir)?;
+        }
+        
+        Ok(dir)
+    }
+
     pub fn sources(manager: &dyn ModManager, paths: Vec<PathBuf>) -> Vec<Vec<PathBuf>> {
         let naming = manager.naming();
         let mut mods = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
@@ -132,7 +158,7 @@ impl PakMods {
         manager
             .mod_dirs()?
             .iter()
-            .map(|dir| dir.join(folder))
+            .map(|dir| dir.join(&folder))
             .find(|path| path.exists())
     }
 
@@ -172,7 +198,7 @@ impl PakMods {
 
     pub fn load(game: &str, manager: &dyn ModManager) -> Result<Self> {
         let dirs = manager.mod_dirs().context("no mod folders")?;
-        let mut found = scan(&dirs, &manager.naming());
+        let mut found = scan(&dirs, manager);
         let mut mods = config::get(&File::game(game), key::MODS_LAYOUT)
             .map(|entries| Self { entries })
             .or_else(|| Self::read(&manager.layout_backup()?))
@@ -186,7 +212,8 @@ impl PakMods {
     pub fn save(&self, game: &str, manager: &dyn ModManager) {
         config::set(&File::game(game), key::MODS_LAYOUT, &self.entries);
         let backup = || -> Result<()> {
-            self.write(&manager.layout_backup().context("no backup location")?)
+            let path = manager.layout_backup().context("no backup location")?;
+            deployment::write(manager.id(), &path, toml::to_string(self)?)
         };
         if let Err(e) = backup() {
             warn!("could not back up the mod layout: {e:#}");
@@ -198,11 +225,6 @@ impl PakMods {
         toml::from_str(&text)
             .inspect_err(|e| warn!("could not read {}: {e}", path.display()))
             .ok()
-    }
-
-    fn write(&self, path: &Path) -> Result<()> {
-        fs::write(path, toml::to_string(self)?)?;
-        Ok(())
     }
 
     pub fn groups(&self) -> impl Iterator<Item = &Group> {
@@ -250,10 +272,10 @@ impl PakMods {
         }
     }
 
-    pub fn delete(&mut self, id: &str) -> Result<()> {
+    pub fn delete(&mut self, manager: &dyn ModManager, id: &str) -> Result<()> {
         let folder = self.get(id).and_then(|m| m.path.clone());
         let folder = folder.context("the mod's folder is missing")?;
-        fs::remove_dir_all(&folder)
+        deployment::remove_folder(manager.id(), &folder)
             .with_context(|| format!("could not delete {}", folder.display()))?;
         if let Some(path) = locate(&self.entries, id)
             && let Some((&index, parent)) = path.split_last()
@@ -358,76 +380,108 @@ fn locate(entries: &[Entry], id: &str) -> Option<Vec<usize>> {
     })
 }
 
-fn folder_name(source: &Path) -> Option<&OsStr> {
-    if source.is_dir() {
+fn folder_name(source: &Path) -> Option<String> {
+    let name = if source.is_dir() {
         source.file_name()
     } else {
         source.file_stem()
+    };
+    let name = name?.to_string_lossy();
+    let name = name.trim_end_matches([' ', '.']);
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+fn copy_dir(id: &str, from: &Path, to: &Path) -> Result<()> {
+    deployment::directory(id, to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (from, to) = (entry.path(), to.join(entry.file_name()));
+        if entry.file_type()?.is_dir() {
+            copy_dir(id, &from, &to)?;
+        } else {
+            deployment::copy(id, &from, &to)?;
+        }
     }
+    Ok(())
+}
+
+pub(crate) fn extract(id: &str, archive: &Path, target: &Path) -> Result<()> {
+    let temp = config::root()
+        .join("downloads")
+        .join(format!("{:016x}", fastrand::u64(..)));
+    fs::create_dir_all(&temp)?;
+    let result = downloads::extract(archive, &temp)
+        .map_err(Into::into)
+        .and_then(|()| copy_dir(id, &temp, target));
+    let _ = fs::remove_dir_all(&temp);
+    result
 }
 
 fn install_mod(manager: &dyn ModManager, files: &[PathBuf], replace: bool) -> Result<PathBuf> {
-    let dirs = manager.mod_dirs().context("no mod folders")?;
-    let dir = dirs.first().context("no mod folders")?;
+    let id = manager.id();
+    let dir = PakMods::folder(manager)?;
     let folder = folder_name(&files[0]).context("invalid file name")?;
-    let folder = folder.to_string_lossy();
 
     let existing = PakMods::existing(manager, files).filter(|_| replace);
     let target = existing
         .clone()
         .unwrap_or_else(|| dir.join(unique(&folder, |name| dir.join(name).exists())));
-    let staging = dir.with_file_name(format!("AuroraInstalling-{folder}"));
-    let replaced = dir.with_file_name(format!("AuroraReplaced-{folder}"));
+    let staging = dir.with_file_name(format!("{INSTALLING_PREFIX}{folder}"));
+    let replaced = dir.with_file_name(format!("{REPLACED_PREFIX}{folder}"));
     for leftover in [&staging, &replaced] {
         if leftover.exists() {
-            fs::remove_dir_all(leftover)?;
+            deployment::remove_folder(id, leftover)?;
         }
     }
-    fs::create_dir_all(dir)?;
 
-    let result = fill(&staging, files, &manager.naming()).and_then(|()| {
+    let result = fill(manager, &staging, files).and_then(|()| {
         if existing.is_some() {
-            for file in [ID_FILE, ICON_FILE] {
-                let _ = fs::copy(target.join(file), staging.join(file));
+            for file in [ID_FILE, ICON_FILE, SOURCE_FILE] {
+                let _ = deployment::copy(id, &target.join(file), &staging.join(file));
             }
-            fs::rename(&target, &replaced).context("could not replace the old version")?;
+            deployment::rename(id, &target, &replaced)
+                .context("could not replace the old version")?;
         }
-        fs::rename(&staging, &target).context("could not move the mod into place")
+        deployment::rename(id, &staging, &target).context("could not move the mod into place")
     });
     if let Err(e) = result {
-        let _ = fs::remove_dir_all(&staging);
+        let _ = deployment::remove_folder(id, &staging);
         if replaced.exists() {
-            let _ = fs::rename(&replaced, &target);
+            let _ = deployment::rename(id, &replaced, &target);
         }
         return Err(e);
     }
-    let _ = fs::remove_dir_all(&replaced);
+    let _ = deployment::remove_folder(id, &replaced);
 
     info!("installed {}", target.display());
     Ok(target)
 }
 
-fn fill(staging: &Path, files: &[PathBuf], naming: &ModNaming) -> Result<()> {
-    fs::create_dir_all(staging)?;
+fn fill(manager: &dyn ModManager, staging: &Path, files: &[PathBuf]) -> Result<()> {
+    let id = manager.id();
+    let naming = manager.naming();
+    deployment::directory(id, staging)?;
     
     for file in files {
         if file.is_dir() {
-            package::sync_dir(file, staging)?;
-        } else if is_mod_file(file, naming) {
-            fs::copy(file, staging.join(name(file)))?;
+            copy_dir(id, file, staging)?;
+        } else if is_mod_file(file, &naming) {
+            deployment::copy(id, file, &staging.join(name(file)))?;
         } else if downloads::is_archive(file) {
-            downloads::extract(file, staging)?;
+            extract(id, file, staging)?;
         } else {
             bail!("unsupported file type");
         }
     }
-    let _ = fs::remove_file(staging.join(ID_FILE));
-    is_enabled(staging, naming).context("no mod files found")?;
+    for file in [ID_FILE, SOURCE_FILE] {
+        deployment::remove_file(id, &staging.join(file))?;
+    }
+    is_enabled(staging, &naming).context("no mod files found")?;
     
     Ok(())
 }
 
-pub(crate) fn is_mod_file(path: &Path, naming: &ModNaming) -> bool {
+pub fn is_mod_file(path: &Path, naming: &ModNaming) -> bool {
     let file = name(path).to_lowercase();
     let file = file.strip_suffix(naming.disabled_suffix).unwrap_or(&file);
     naming
@@ -436,13 +490,14 @@ pub(crate) fn is_mod_file(path: &Path, naming: &ModNaming) -> bool {
         .any(|ext| file.ends_with(&format!(".{ext}")))
 }
 
-pub(crate) fn scan(dirs: &[PathBuf], naming: &ModNaming) -> Vec<Mod> {
+pub(crate) fn scan(dirs: &[PathBuf], manager: &dyn ModManager) -> Vec<Mod> {
+    let naming = manager.naming();
     let mut ids = HashSet::new();
     dirs.iter()
         .flat_map(|dir| folders(dir))
         .filter_map(|path| {
-            let enabled = is_enabled(&path, naming)?;
-            let id = unique_id(&path, &mut ids);
+            let enabled = is_enabled(&path, &naming)?;
+            let id = unique_id(manager.id(), &path, &mut ids);
             Some(Mod {
                 id,
                 path: Some(path),
@@ -468,17 +523,23 @@ fn is_enabled(path: &Path, naming: &ModNaming) -> Option<bool> {
     enabled.then_some(true)
 }
 
-fn unique_id(path: &Path, ids: &mut HashSet<String>) -> String {
-    let file = path.join(ID_FILE);
-    if let Ok(saved) = fs::read_to_string(&file) {
-        let saved = saved.trim();
-        if !saved.is_empty() && ids.insert(saved.into()) {
-            return saved.into();
-        }
+pub(crate) fn saved_id(path: &Path) -> Option<String> {
+    let saved = fs::read_to_string(path.join(ID_FILE)).ok()?;
+    let saved = saved.trim();
+    (!saved.is_empty()).then(|| saved.into())
+}
+
+fn unique_id(game: &str, path: &Path, ids: &mut HashSet<String>) -> String {
+    if let Some(saved) = saved_id(path)
+        && ids.insert(saved.clone())
+    {
+        return saved;
     }
+    
+    let file = path.join(ID_FILE);
     let id = format!("{:016x}", fastrand::u64(..));
-    if let Err(e) = fs::write(&file, &id) {
-        warn!("could not save the mod ID to {}: {e}", file.display());
+    if let Err(e) = deployment::write(game, &file, &id) {
+        warn!("could not save the mod ID to {}: {e:#}", file.display());
     }
     ids.insert(id.clone());
     id
@@ -519,7 +580,7 @@ fn children<'a>(entries: &'a mut Vec<Entry>, path: &[usize]) -> Option<&'a mut V
         })
 }
 
-fn folders(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn folders(dir: &Path) -> Vec<PathBuf> {
     let mut out: Vec<_> = fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -546,9 +607,21 @@ pub(crate) fn name(path: &Path) -> String {
 }
 
 pub fn migrate_v2(game: &str, manager: &dyn ModManager) -> Result<()> {
+    let dirs = manager.mod_dirs().context("no mod folders")?;
+    let file = File::mods(game);
+    let details = config::snapshot(&file);
+    let outdated = dirs.iter().flat_map(|dir| folders(dir)).any(|folder| {
+        let name = name(&folder);
+        name.starts_with(V2_GROUP_PREFIX) || details.get(&name).is_some_and(Value::is_table)
+    });
+    if !outdated {
+        return Ok(());
+    }
+    deployment::ready()?;
+
     let mut groups = Vec::new();
-    for dir in manager.mod_dirs().context("no mod folders")? {
-        for folder in folders(&dir) {
+    for dir in &dirs {
+        for folder in folders(dir) {
             let folder_name = name(&folder);
             let Some(group) = folder_name.strip_prefix(V2_GROUP_PREFIX) else {
                 continue;
@@ -556,12 +629,14 @@ pub fn migrate_v2(game: &str, manager: &dyn ModManager) -> Result<()> {
             let mut moved = Vec::new();
             for source in folders(&folder) {
                 let target = dir.join(unique(&name(&source), |name| dir.join(name).exists()));
-                match fs::rename(&source, &target) {
+                match deployment::rename(game, &source, &target) {
                     Ok(()) => moved.push(target),
-                    Err(e) => warn!("could not move {}: {e}", source.display()),
+                    Err(e) => warn!("could not move {}: {e:#}", source.display()),
                 }
             }
-            if fs::remove_dir(&folder).is_ok() || !moved.is_empty() {
+            let empty = fs::read_dir(&folder).is_ok_and(|mut entries| entries.next().is_none());
+            let removed = empty && deployment::remove_folder(game, &folder).is_ok();
+            if removed || !moved.is_empty() {
                 groups.push((group.to_string(), moved));
             }
         }
@@ -583,10 +658,8 @@ pub fn migrate_v2(game: &str, manager: &dyn ModManager) -> Result<()> {
     }
     mods.save(game, manager);
 
-    let file = File::mods(game);
     let mut details = config::snapshot(&file);
-    let dirs = manager.mod_dirs().context("no mod folders")?;
-    for found in scan(&dirs, &manager.naming()) {
+    for found in scan(&dirs, manager) {
         let folder = found.path.as_deref().map(name).unwrap_or_default();
         if details.get(&folder).is_some_and(Value::is_table)
             && let Some(entry) = details.remove(&folder)

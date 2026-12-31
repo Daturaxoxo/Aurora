@@ -1,4 +1,5 @@
 use crate::Engine;
+use crate::cfg;
 
 use anyhow::{Context, Result, anyhow};
 use log::*;
@@ -13,6 +14,7 @@ use std::sync::Mutex;
 const INSTALL_FOLDER: &str = "Everlight";
 const WRAPPERS_FOLDER: &str = "Wrappers";
 const CONFIG_PATH: &str = "Configuration/Everlight.cfg";
+const SIG_PATH: &str = "Configuration/Everlight.sig";
 static PACKAGE_PREPARATION: Mutex<()> = Mutex::new(());
 
 fn channel() -> &'static str {
@@ -171,20 +173,27 @@ pub fn install(engine: &dyn Engine, modules_allowed: bool) -> Result<PathBuf> {
         .with_context(|| format!("{engine} has no package directory"))?
         .join(INSTALL_FOLDER);
     let package = game_dir(engine.id()).join("package");
-    let config_path = Path::new(CONFIG_PATH);
-    let mut everlight = crate::cfg::EverlightConfig::load(&package.join(config_path))?;
+    let mut everlight = cfg::EverlightConfig::load(&package.join(CONFIG_PATH))?;
     everlight.security.third_party_modules = modules_allowed;
+    let mut changed = vec![(CONFIG_PATH, toml::to_string(&everlight)?)];
+    if crate::storage::asset_loader(engine.id()) {
+        let sig = cfg::asset_loader_sig(&package.join(SIG_PATH))?;
+        changed.push((SIG_PATH, sig));
+    }
     #[cfg(windows)]
     {
-        let contents = toml::to_string(&everlight)?;
         crate::launcher::add_injected(engine.id(), crate::Injected::Folder(target.clone()));
-        crate::deployment::package(engine.id(), &package, &target, config_path, &contents)?;
+        crate::deployment::package(engine.id(), &package, &target, &changed)?;
     }
     #[cfg(not(windows))]
     {
         mirror_package(&package, &target)
             .with_context(|| format!("failed to copy the package to {}", target.display()))?;
-        everlight.save(&target.join(config_path))?;
+        for (path, contents) in changed {
+            let path = target.join(path);
+            fs::write(&path, contents)
+                .with_context(|| format!("failed to write {}", path.display()))?;
+        }
     }
     info!("Installed the package for {engine} to {}", target.display());
     Ok(target)
@@ -221,7 +230,7 @@ fn mirror_package(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn sync_dir(src: &Path, dst: &Path) -> io::Result<()> {
+fn sync_dir(src: &Path, dst: &Path) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;

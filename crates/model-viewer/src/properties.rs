@@ -770,6 +770,18 @@ impl<'a> PropCtx<'a> {
                 }
                 Native::Skipped
             }
+            "SkeletalMeshSamplingRegionBuiltData" => {
+                if !zero {
+                    let triangles = r.count(4)?;
+                    r.skip(triangles * 4)?;
+                    let bones = r.count(4)?;
+                    r.skip(bones * 4)?;
+                    crate::render::skip_weighted_random_sampler(r)?;
+                    let vertices = r.count(4)?;
+                    r.skip(vertices * 4)?;
+                }
+                Native::Skipped
+            }
             _ => return Ok(None),
         }))
     }

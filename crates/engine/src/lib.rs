@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use log::*;
 use serde::{Deserialize, Serialize};
 use shared::config::{self, File, key};
+use storage::Storage;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,13 @@ use std::sync::{LazyLock, RwLock};
 pub mod cfg;
 #[cfg(windows)]
 mod deployment;
+#[cfg(not(windows))]
+#[path = "local.rs"]
+mod deployment;
 pub mod launcher;
+#[cfg(windows)]
+#[allow(dead_code)]
+mod local;
 pub mod lua;
 pub mod mods;
 pub mod modules;
@@ -20,6 +27,7 @@ pub mod package;
 pub mod pathfind;
 pub mod profiles;
 pub mod sp;
+pub mod storage;
 
 pub static ENGINES: &[&dyn Engine] = &[&nte::Nte::new(), &sp::Sp::new()];
 
@@ -429,13 +437,25 @@ impl dyn Launcher {
     }
 }
 
-pub trait ModManager {
-    fn mod_dirs(&self) -> Option<Vec<PathBuf>>;
-    fn layout_backup(&self) -> Option<PathBuf>;
-    fn profiles_dir(&self) -> Option<PathBuf>;
+pub trait ModManager: Engine {
+    fn paks_dir(&self) -> Option<PathBuf>;
     fn naming(&self) -> ModNaming;
 
-    /* install, toggle, list… */
+    fn storage(&self) -> Option<Storage> {
+        if storage::asset_loader(self.id()) {
+            return Some(Storage::aurora(self.id()));
+        }
+        Some(Storage::game(&self.paks_dir()?))
+    }
+    fn mod_dirs(&self) -> Option<Vec<PathBuf>> {
+        Some(self.storage()?.dirs)
+    }
+    fn layout_backup(&self) -> Option<PathBuf> {
+        Some(self.storage()?.layout)
+    }
+    fn profiles_dir(&self) -> Option<PathBuf> {
+        Some(self.storage()?.profiles)
+    }
 }
 pub trait ModelViewer {
     fn content_path(&self) -> Option<PathBuf>;
