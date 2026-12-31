@@ -3,6 +3,7 @@ import { Motion, Preferences, Sounds, Gestures } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Mods, ModMigration, ModRow, ModStatus, ModGroup, ModFile, ModCharacter, ModProfile, ModIconSource, ModPick, ModIssue, ModIssueState, Files, PathKind } from "../global/data.slint";
+import { Navigation, Page } from "../global/navigation.slint";
 import { FrostedPanel, Frost, Reveal } from "../library/effects.slint";
 import { TextField, Dropdown, Toggle, ActionButton, PillSwitch, Checkbox, Badge, CenteredText, ProgressBar, Glyph, TextLink, Tag } from "../library/controls.slint";
 import { Menu, MenuOption, TipArea } from "../library/overlays.slint";
@@ -3480,7 +3481,7 @@ component DragGhost inherits Rectangle {
     }
 }
 
-component FileDrop inherits Rectangle {
+export component FileDrop inherits Rectangle {
     opacity: Mods.hovering ? 1 : 0;
     visible: self.opacity > 0;
     animate opacity { duration: Motion.hover; }
@@ -3727,13 +3728,14 @@ export component ModsPage inherits Rectangle {
     property <int> picks: Menu.picks;
     property <int> confirms: Confirm.answers;
     property <int> prompts: Prompt.answers;
-    property <bool> accepting: root.shown && !ModDialogs.busy;
+    property <bool> accepting: (root.shown || Navigation.current == Page.home) && !ModDialogs.busy;
     property <bool> dragging: Drag.active;
     property <int> order: Mods.sort;
 
     init => {
         RowMenu.owner = Menu.next-owner;
         Menu.next-owner += 1;
+        Mods.droppable = root.accepting;
     }
 
     changed accepting => { Mods.droppable = root.accepting; }

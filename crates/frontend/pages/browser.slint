@@ -837,6 +837,12 @@ export component BrowserPage inherits Rectangle {
             Frost {
                 width: ceil(nsfw.preferred-width / 1phx) * 1phx;
 
+                Rectangle {
+                    border-radius: 8px;
+                    background: Theme.hover;
+                    border-width: 1px;
+                    border-color: Theme.glass-border;
+                }
                 nsfw := HorizontalLayout {
                     padding-left: 12px;
                     padding-right: 10px;

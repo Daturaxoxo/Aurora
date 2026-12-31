@@ -6,6 +6,7 @@ import { Changelog, Links, Release, ChangeKind, Session, Activity, Games, Game, 
 import { Navigation, Page } from "../global/navigation.slint";
 import { PillSwitch, ActionButton } from "../library/controls.slint";
 import { ModelViewer } from "viewer.slint";
+import { FileDrop } from "mods.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { Tooltip } from "../library/overlays.slint";
 import { Gestures } from "../global/global.slint";
@@ -1024,4 +1025,6 @@ export component HomePage inherits Rectangle {
             }
         }
     }
+
+    FileDrop { }
 }
