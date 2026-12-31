@@ -448,7 +448,6 @@ pub trait GameBanana {
 }
 pub trait LuaScripting {
     fn runtime_url(&self) -> &'static str;
-    /// File that exists in the runtime once it's installed
     fn marker(&self) -> &'static str;
     fn deploy_dir(&self) -> Option<PathBuf>;
 }

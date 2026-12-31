@@ -1,7 +1,7 @@
 import { Theme } from "../global/theme.slint";
 import { Motion, Typography, Gestures, Hotkey, Shortcuts, Preferences, Sounds } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
-import { Menu, MenuOption, TipArea } from "overlays.slint";
+import { Menu, MenuOption, TipArea, Hint } from "overlays.slint";
 import { Strings } from "../global/translations.slint";
 import { Files, PathKind, ColorText } from "../global/data.slint";
 
@@ -240,7 +240,7 @@ export component ActionButton inherits Rectangle {
         if root.has-icon: Rectangle {
             width: 14px;
             Image {
-                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                y: floor((parent.height - self.height) / 2 / 1phx) * 1phx;
                 width: 14px;
                 height: 14px;
                 source: root.busy ? Icons.shared-refresh : root.icon;
@@ -249,13 +249,10 @@ export component ActionButton inherits Rectangle {
                 animate colorize { duration: Motion.hover; }
             }
         }
-        if root.text != "": Text {
+        if root.text != "": CenteredText {
             text: root.text;
             color: root.ink;
-            font-size: 12px;
             font-weight: 600;
-            vertical-alignment: center;
-            animate color { duration: Motion.hover; }
         }
     }
 }
@@ -275,6 +272,106 @@ export component ProgressBar inherits Rectangle {
         background: root.tint;
         animate width { duration: Motion.hover; }
         animate background { duration: Motion.toggle; }
+    }
+}
+
+export component Glyph inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 14px;
+    in property <color> tint: Preferences.icon-colour;
+    in property <angle> rotation;
+
+    width: root.size;
+    min-height: root.size;
+
+    Image {
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        width: root.size;
+        height: root.size;
+        source: root.icon;
+        colorize: root.tint;
+        transform-rotation: root.rotation;
+        animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
+        animate colorize { duration: Motion.hover; }
+    }
+}
+
+export component TextLink inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <angle> rotation;
+    in property <bool> trailing;
+    callback clicked();
+
+    property <color> tint: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
+
+    width: ceil(row.preferred-width / 1phx) * 1phx;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+
+    row := HorizontalLayout {
+        spacing: 6px;
+
+        if !root.trailing: Glyph { icon: root.icon; rotation: root.rotation; tint: root.tint; }
+        CenteredText {
+            text: root.text;
+            color: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        if root.trailing: Glyph { icon: root.icon; rotation: root.rotation; tint: root.tint; }
+    }
+}
+
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <bool> own;
+    callback removed();
+
+    property <color> tint: root.own ? Theme.accent : Theme.accent-strong;
+
+    width: min(ceil(label.preferred-width / 1phx) * 1phx + (root.own ? 34px : 20px), 240px);
+    height: 24px;
+    border-radius: 6px;
+    background: root.tint.with-alpha(0.1);
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.3);
+
+    if root.own: Rectangle {
+        x: parent.width - 22px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background: remove.has-hover ? Theme.pressed : transparent;
+
+        Image {
+            x: 3px;
+            y: 3px;
+            width: 12px;
+            height: 12px;
+            source: Icons.close;
+            colorize: remove.has-hover ? Theme.danger : root.tint;
+            opacity: remove.has-hover ? 1 : 0.6;
+        }
+
+        remove := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Sounds.play(); root.removed(); }
+        }
+    }
+
+    label := CenteredText {
+        x: 10px;
+        width: min(self.preferred-width, root.width - (root.own ? 34px : 20px));
+        overflow: elide;
+        height: parent.height;
+        text: root.text;
+        color: root.tint;
+        font-weight: 500;
     }
 }
 
@@ -708,9 +805,29 @@ export component TextField inherits Rectangle {
     in property <float> step: 1;
     in property <int> max-length;
     in property <length> field-height: 32px;
+    in property <string> completion;
+    in property <string> completion-tip;
     callback edited(string);
     callback accepted(string);
     out property <bool> focused: input.has-focus;
+
+    property <length> caret;
+    property <int> tip-id;
+    property <string> suggestion: root.focused && !root.read-only && root.caret >= typed.preferred-width - 2px ? root.completion : "";
+
+    changed suggestion => {
+        if root.suggestion != "" {
+            Hint.text = root.completion-tip;
+            Hint.icon = Icons.shared-switch;
+            Hint.x = round((ghost.absolute-position.x + ghost.preferred-width / 2) / 1phx) * 1phx;
+            Hint.y = round((root.absolute-position.y + root.field-height + 6px) / 1phx) * 1phx;
+            Hint.top = round(root.absolute-position.y / 1phx) * 1phx;
+            Hint.owner = root.tip-id;
+            Hint.shown = true;
+        } else if Hint.owner == root.tip-id {
+            Hint.shown = false;
+        }
+    }
 
     property <string> saved;
     property <string> last-good;
@@ -728,6 +845,8 @@ export component TextField inherits Rectangle {
     init => {
         root.saved = root.text;
         root.last-good = root.text;
+        root.tip-id = Hint.next-owner;
+        Hint.next-owner += 1;
     }
 
     changed text => {
@@ -832,6 +951,14 @@ export component TextField inherits Rectangle {
             enabled: root.enabled;
 
             capture-key-pressed(event) => {
+                if event.text == Key.Tab && root.suggestion != "" {
+                    root.text += root.suggestion;
+                    root.last-good = root.text;
+                    root.dirty = true;
+                    input.set-selection-offsets(100000, 100000);
+                    root.edited(root.text);
+                    return accept;
+                }
                 if event.text == Key.Escape && !root.read-only {
                     root.revert();
                     input.clear-focus();
@@ -867,6 +994,23 @@ export component TextField inherits Rectangle {
                     vertical-alignment: center;
                 }
 
+                typed := Text {
+                    visible: false;
+                    text: root.text;
+                    font-size: 12px;
+                    font-weight: 500;
+                }
+
+                ghost := Text {
+                    x: input.x + round(typed.preferred-width / 1phx) * 1phx;
+                    height: parent.height;
+                    text: root.suggestion;
+                    color: Theme.primary-text.with-alpha(0.4);
+                    font-size: 12px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+
                 input := TextInput {
                     x: 0;
                     opacity: root.showing-display ? 0 : 1;
@@ -884,6 +1028,7 @@ export component TextField inherits Rectangle {
                     vertical-alignment: center;
 
                     cursor-position-changed(position) => {
+                        root.caret = position.x;
                         if position.x + self.x < 0 {
                             self.x = -position.x;
                         } else if position.x + self.x > parent.width - 2px {

@@ -257,11 +257,17 @@ impl Engine for Nte {
     // fn addons(&self) -> Option<&dyn Addons> {
     //     Some(self)
     // }
-    // fn gamebanana(&self) -> Option<&dyn GameBanana> {
-    //     Some(self)
-    // }
+    fn gamebanana(&self) -> Option<&dyn GameBanana> {
+        Some(self)
+    }
     fn lua(&self) -> Option<&dyn LuaScripting> {
         Some(self)
+    }
+}
+
+impl GameBanana for Nte {
+    fn game_id(&self) -> u32 {
+        23012
     }
 }
 

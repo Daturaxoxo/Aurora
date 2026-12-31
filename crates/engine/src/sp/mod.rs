@@ -3,8 +3,8 @@ mod mods;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    CompatInfo, CompatLayer, Distribution, Engine, InstallInfo, LaunchInfo, Launcher, ModelViewer,
-    ProcessLaunch, Region, StartMethod, pathfind,
+    CompatInfo, CompatLayer, Distribution, Engine, GameBanana, InstallInfo, LaunchInfo, Launcher,
+    ModelViewer, ProcessLaunch, Region, StartMethod, pathfind,
 };
 use anyhow::{Context, Result, bail};
 use shared::config::{self, File, key};
@@ -146,7 +146,7 @@ impl Engine for Sp {
         {
             return Some(install_root(path));
         }
-        
+
         if !config::get(&File::Settings, key::PATH_FINDING).unwrap_or(true) {
             return None;
         }
@@ -156,7 +156,7 @@ impl Engine for Sp {
         };
         let root = install_root(root);
         config::set(&file, key::GAME_DIRECTORY, &root);
-        
+
         Some(root)
     }
 
@@ -251,6 +251,16 @@ impl Engine for Sp {
 
     fn model_viewer(&self) -> Option<&dyn ModelViewer> {
         Some(self)
+    }
+
+    fn gamebanana(&self) -> Option<&dyn GameBanana> {
+        Some(self)
+    }
+}
+
+impl GameBanana for Sp {
+    fn game_id(&self) -> u32 {
+        24145
     }
 }
 

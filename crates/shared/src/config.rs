@@ -103,6 +103,8 @@ pub mod key {
     pub const RECENT_COLOURS: &str = "colours.recent";
     pub const NOTICE_UAL_MODULES: &str = "notices.ual_modules";
 
+    pub const BROWSER_HIDE_NSFW: &str = "browser.hide_nsfw";
+
     pub const HOTKEYS: &str = "hotkeys";
 
     pub const GAME_DIRECTORY: &str = "path";

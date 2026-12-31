@@ -139,6 +139,7 @@ export enum DownloadKind {
 export enum DownloadState {
     queued,
     downloading,
+    installing,
     paused,
     completed,
     failed,
@@ -158,7 +159,7 @@ export struct Download {
 }
 
 export global Downloads {
-    in-out property <int> finished: 2;
+    in-out property <int> finished;
     in-out property <[Download]> items: [];
     callback pause(int);
     callback resume(int);
@@ -367,16 +368,43 @@ export struct ModFile {
     enabled: bool,
 }
 
+export enum TextKind {
+    text,
+    heading,
+    item,
+    quote,
+    code,
+    rule,
+    picture,
+}
+
+export struct TextBlock {
+    kind: TextKind,
+    level: int,
+    marker: string,
+    text: styled-text,
+    url: string,
+    picture: image,
+}
+
+export struct ModChangeLine {
+    kind: ChangeKind,
+    label: string,
+    text: string,
+}
+
 export struct ModChange {
     version: string,
     date: string,
-    text: string,
+    text: [TextBlock],
+    lines: [ModChangeLine],
 }
 
 export struct ModDetail {
     index: int,
     category: string,
     description: string,
+    blocks: [TextBlock],
     character: image,
     character-name: string,
     character-pick: int,
@@ -573,6 +601,122 @@ export global Mods {
         Mods.nsfw-only = false;
         Mods.hide-outdated = false;
         Mods.clear-checks();
+    }
+}
+
+export struct BrowserMod {
+    id: int,
+    name: string,
+    author: string,
+    author-id: int,
+    date: string,
+    downloads: string,
+    likes: string,
+    views: string,
+    url: string,
+    thumbnail: string,
+    picture: image,
+    pictures: int,
+    status: string,
+    installed: bool,
+}
+
+export struct BrowserFact {
+    label: string,
+    value: string,
+}
+
+export struct BrowserFile {
+    id: int,
+    name: string,
+    version: string,
+    size: string,
+    downloads: string,
+    date: string,
+    description: string,
+    warning: string,
+    installable: bool,
+    archived: bool,
+    status: string,
+    installed: bool,
+}
+
+export struct BrowserComment {
+    id: int,
+    name: string,
+    initial: string,
+    url: string,
+    avatar: image,
+    date: string,
+    text: [TextBlock],
+    replies: int,
+    level: int,
+}
+
+export struct BrowserDetail {
+    item: BrowserMod,
+    loaded: bool,
+    error: string,
+    category: string,
+    version: string,
+    published: string,
+    updated: string,
+    outdated: bool,
+    description: string,
+    blocks: [TextBlock],
+    comments: int,
+    requirements: [BrowserFact],
+    credits: [BrowserFact],
+    tags: [string],
+    files: [BrowserFile],
+    changes: [ModChange],
+}
+
+export global Browser {
+    in-out property <int> viewing;
+    in-out property <BrowserDetail> detail;
+    in-out property <int> tab;
+    in-out property <int> picture;
+    in-out property <image> preview;
+    in-out property <[image]> thumbs;
+    callback view(int);
+    callback show-picture(int);
+    in-out property <[BrowserComment]> comments;
+    in-out property <bool> comments-loading;
+    in-out property <bool> comments-last;
+    in-out property <bool> comments-failed;
+    callback more-comments();
+    callback show-replies(int);
+    callback install-file(int);
+
+    in-out property <[BrowserMod]> items;
+    in-out property <string> query;
+    in-out property <[MenuOption]> categories;
+    in-out property <int> category;
+    in-out property <int> author;
+    in-out property <string> author-name;
+    in-out property <int> author-picks;
+    in-out property <int> sort;
+    in-out property <bool> hide-nsfw: true;
+    in-out property <bool> loading;
+    in-out property <bool> last;
+    in-out property <string> error;
+    callback enter();
+    callback search();
+    callback more();
+    callback look(int, int);
+    pure callback complete(string) -> string;
+    callback install(int);
+
+    public function show-author(id: int, name: string) {
+        if id != 0 {
+            Browser.query = "";
+            Browser.category = 0;
+        }
+        Browser.author = id;
+        Browser.author-name = name;
+        Browser.author-picks += 1;
+        if Browser.viewing != 0 { Browser.view(0); }
     }
 }
 

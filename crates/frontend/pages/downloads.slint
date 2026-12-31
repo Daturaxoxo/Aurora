@@ -10,7 +10,7 @@ import { Gestures } from "../global/global.slint";
 
 global States {
     public pure function color(state: DownloadState) -> color {
-        if state == DownloadState.downloading { return Theme.accent-strong; }
+        if state == DownloadState.downloading || state == DownloadState.installing { return Theme.accent-strong; }
         if state == DownloadState.paused { return Theme.warning; }
         if state == DownloadState.completed { return Theme.success; }
         if state == DownloadState.failed { return Theme.danger; }
@@ -19,6 +19,7 @@ global States {
 
     public pure function label(state: DownloadState) -> string {
         if state == DownloadState.downloading { return Strings.downloads-downloading; }
+        if state == DownloadState.installing { return Strings.downloads-installing; }
         if state == DownloadState.paused { return Strings.downloads-paused; }
         if state == DownloadState.completed { return Strings.downloads-completed; }
         if state == DownloadState.failed { return Strings.downloads-failed; }
@@ -237,7 +238,7 @@ component DownloadCard inherits Rectangle {
                         text: Strings.downloads-open-folder;
                         clicked => { Downloads.open-folder(root.index); }
                     }
-                    if !States.active(root.item.state): ActionButton {
+                    if root.item.state == DownloadState.completed || root.item.state == DownloadState.failed: ActionButton {
                         icon: Icons.shared-delete;
                         danger: true;
                         clicked => { root.leave(); }

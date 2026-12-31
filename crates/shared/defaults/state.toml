@@ -13,5 +13,8 @@ levels = [true, true, true, true, true]
 [colours]
 recent = []
 
+[browser]
+hide_nsfw = true
+
 [notices]
 ual_modules = true

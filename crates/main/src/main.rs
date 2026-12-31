@@ -5,7 +5,9 @@ mod helper;
 mod library;
 
 use clap::Parser;
-use handlers::pages::{addons, console, games, home, lua, mods, modules, settings};
+use handlers::pages::{
+    addons, browser, console, downloads, games, home, lua, mods, modules, settings,
+};
 use handlers::{
     colors, config, files, fonts, language, links, shortcuts, sounds, toasts, viewer, window,
 };
@@ -17,7 +19,7 @@ pub use ui::*;
 
 fn main() -> Result<(), slint::PlatformError> {
     let cli = (std::env::args_os().len() > 1).then(cli::Cli::parse);
-    
+
     let (silent, out) = cli
         .as_ref()
         .map(|cli| (cli.silent, cli.out.clone()))
@@ -32,11 +34,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
     info!("Aurora build: {}", env!("AURORA_BUILD_ID"));
     shared::migrate::from_v2();
-    
+
     if let Some(cli) = cli {
         std::process::exit(cli.run());
     }
-    
+
     if shared::config::get_or(&File::Settings, key::SOFTWARE_RENDERING, false) {
         use_software_renderer();
     }
@@ -76,6 +78,8 @@ fn main() -> Result<(), slint::PlatformError> {
     modules::register(&main_window);
     addons::register(&main_window);
     mods::register(&main_window);
+    browser::register(&main_window);
+    downloads::register(&main_window);
     effects::register(&main_window);
     viewer::register(&main_window);
 

@@ -1,29 +1,34 @@
-use super::modules::size_text;
+use super::{browser, downloads};
+use crate::handlers::browser::api::{self, Change};
+use crate::handlers::browser::installer::{self, Installed, Source, Status};
+use crate::handlers::browser::text::{blocks, changes, load_pictures};
 use crate::handlers::{toasts, viewer};
+use crate::library::helpers::{date, model, size_text, update, when};
 use crate::library::images;
 use crate::{
-    Console, Files, Icons, LaunchOptions, MainWindow, Menu, MenuOption, ModCharacter, ModDetail,
-    ModFile, ModGroup, ModIcon, ModIconSource, ModPick, ModProfile, ModRow, ModStatus, Mods,
-    Strings, ToastKind, ToastStyle,
+    Console, DownloadState, Files, Icons, LaunchOptions, MainWindow, Menu, MenuOption,
+    ModCharacter, ModDetail, ModFile, ModGroup, ModIcon, ModIconSource, ModPick, ModProfile,
+    ModRow, ModStatus, Mods, Strings, ToastKind, ToastStyle,
 };
 use anyhow::{Context, Error, Result};
 use engine::ModManager;
 use engine::mods::{self, Details, Entry, Group, ICON_FILE, Mod, PakMods};
 use engine::profiles::{Export, Profiles};
 use image::DynamicImage;
-use jiff::Timestamp;
-use jiff::tz::TimeZone;
 use log::*;
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 include!(concat!(env!("OUT_DIR"), "/characters.rs"));
 
-const OPTION: f32 = 20.0;
+pub(super) const OPTION: f32 = 20.0;
 const BADGE: f32 = 22.0;
 const PICK: f32 = 28.0;
 const PORTRAIT: f32 = 32.0;
@@ -32,7 +37,7 @@ const FACE: f32 = 54.0;
 const CARD: (f32, f32) = (220.0, 242.0);
 const THUMB: (f32, f32) = (112.0, 63.0);
 const PREVIEW: (f32, f32) = (240.0, 135.0);
-const COVER: (f32, f32) = (400.0, 225.0);
+pub(super) const COVER: (f32, f32) = (400.0, 225.0);
 const BANNER: (f32, f32) = (1280.0, 400.0);
 
 const ALL: &str = "*";
@@ -46,7 +51,18 @@ const IMPORTABLE: &[&str] = &["zip", "7z", "rar", "pak", "utoc", "ucas"];
 struct State {
     game: String,
     mods: Option<PakMods>,
+    sources: HashMap<String, Source>,
+    statuses: HashMap<String, Status>,
+    pages: HashMap<u32, Option<(api::Details, Vec<Change>)>>,
+    checked: bool,
 }
+
+type Loaded = (
+    PakMods,
+    Profiles,
+    Vec<Vec<SharedString>>,
+    HashMap<String, Source>,
+);
 
 #[derive(Default)]
 struct Draft {
@@ -65,6 +81,8 @@ struct Bundle {
 thread_local! {
     static STATE: RefCell<State> = RefCell::default();
     static BUSY: Cell<bool> = const { Cell::new(false) };
+    static STALE: Cell<bool> = const { Cell::new(false) };
+    static CHECKING: Cell<bool> = const { Cell::new(false) };
     static IMAGES: RefCell<HashMap<(String, i32), Image>> = RefCell::default();
     static WANTED: RefCell<Vec<(Mod, String)>> = const { RefCell::new(Vec::new()) };
     static DRAFT: RefCell<Draft> = RefCell::default();
@@ -72,19 +90,6 @@ thread_local! {
     static HELD: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     static DROPPED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     static LAST: RefCell<(SharedString, SharedString)> = RefCell::default();
-}
-
-macro_rules! handler {
-    ($w:ident, || $body:expr) => { handler!($w, | | $body) };
-    ($w:ident, |$($arg:ident),*| $body:expr) => {{
-        let weak = $w.as_weak();
-        move |$($arg),*| {
-            if let Some(window) = weak.upgrade() {
-                let $w = &window;
-                $body
-            }
-        }
-    }};
 }
 
 // [PUBLIC]
@@ -111,6 +116,7 @@ pub fn register(w: &MainWindow) {
     bind_icon(w);
     bind_profiles(w);
     bind_transfer(w);
+    bind_remote(w);
     bind_stubs(w);
 }
 
@@ -336,6 +342,11 @@ fn bind_details(w: &MainWindow) {
         mods.set_viewer_tab(0);
         mods.set_viewing(index);
         if let Some(row) = mods.get_rows().row_data(index as usize) {
+            STATE.with_borrow_mut(|state| {
+                state
+                    .pages
+                    .retain(|_, page| page.as_ref().is_none_or(|(page, _)| page.listing.id != 0))
+            });
             LAST.with_borrow_mut(|last| last.1 = row.id);
         }
         show_detail(w);
@@ -405,7 +416,11 @@ fn bind_icon(w: &MainWindow) {
             let image = picture(found, &icon);
             (icon, image)
         }) {
+            let missing = icon.is_empty() && image.is_none();
             draft(w, icon, None, image);
+            if missing {
+                fetch_original(w, index);
+            }
         }
     }));
     mods.on_icon_original(handler!(w, || {
@@ -413,9 +428,14 @@ fn bind_icon(w: &MainWindow) {
         let image = with_mod(w, index, |game, found| {
             let custom = Details::load(game, &found.id).icon == CUSTOM_ICON;
             picture(found, "").filter(|_| !custom)
-        });
-        draft(w, String::new(), None, image.flatten());
-    })); //TODO(IMPORTANT): use the GameBanana picture once there is a backend for it
+        })
+        .flatten();
+        let missing = image.is_none();
+        draft(w, String::new(), None, image);
+        if missing {
+            fetch_original(w, index);
+        }
+    }));
     mods.on_icon_from_character(handler!(w, |slug| draft(
         w,
         slug.to_string(),
@@ -538,15 +558,88 @@ fn bind_transfer(w: &MainWindow) {
     mods.on_check_all_bundle(handler!(w, |on| check_bundle(w, |_, pick| pick.checked = on)));
 }
 
+fn bind_remote(w: &MainWindow) {
+    let mods = w.global::<Mods>();
+    mods.on_check_updates(handler!(w, || check_updates(w, true)));
+    mods.on_update_all(handler!(w, || {
+        let scope = w.global::<Mods>().get_scope();
+        let ids = ids(w, |_, row| {
+            row.status == ModStatus::Update && (scope == ALL || scope == slug_or_unknown(row))
+        });
+        install(w, &ids, false);
+    }));
+    mods.on_update(handler!(w, |index| install(
+        w,
+        &ids(w, |i, _| i == index),
+        false
+    )));
+    mods.on_reinstall(handler!(w, |index| install(
+        w,
+        &ids(w, |i, _| i == index),
+        true
+    )));
+    mods.on_open_page(handler!(w, |index| {
+        if let Some(source) = source(w, index) {
+            open_mod_page(w, source.mod_id);
+        }
+    }));
+    mods.on_open_author(handler!(w, |index| {
+        let Some(source) = source(w, index) else {
+            return;
+        };
+        let weak = w.as_weak();
+        std::thread::spawn(move || {
+            let result = api::details(source.mod_id, false).and_then(|page| {
+                let url = format!("https://gamebanana.com/members/{}", page.listing.author_id);
+                Ok(open::that_detached(url)?)
+            });
+            if let Err(e) = result {
+                let _ = weak.upgrade_in_event_loop(move |w| fail(&w, &e));
+            }
+        });
+    }));
+
+    let weak = w.as_weak();
+    static DRAWING: AtomicBool = AtomicBool::new(false);
+    let running = Mutex::new(HashSet::new());
+    installer::on_change(move || {
+        let mut running = running.lock().unwrap();
+        for job in installer::jobs() {
+            if !matches!(job.state, DownloadState::Completed | DownloadState::Failed) {
+                running.insert(job.id);
+            } else if running.remove(&job.id) {
+                let _ = weak.upgrade_in_event_loop(move |w| {
+                    if job.state == DownloadState::Completed {
+                        browser::add_installed(&job.source);
+                        toasts::show(
+                            &w,
+                            ToastKind::Success,
+                            ToastStyle::Card,
+                            &w.global::<Strings>().get_mods_update_done(),
+                            &job.source.name,
+                        );
+                    } else {
+                        fail(
+                            &w,
+                            &Error::msg(format!("{}: {}", job.source.name, job.error)),
+                        );
+                    }
+                    load(&w);
+                });
+            }
+        }
+        if !DRAWING.swap(true, Ordering::Relaxed) {
+            let _ = weak.upgrade_in_event_loop(|w| {
+                DRAWING.store(false, Ordering::Relaxed);
+                downloads::refresh(&w);
+                browser::mark(&w);
+            });
+        }
+    });
+}
+
 fn bind_stubs(w: &MainWindow) {
     let mods = w.global::<Mods>();
-    //TODO(IMPORTANT): these need a GameBanana backend
-    mods.on_check_updates(handler!(w, || unavailable(w)));
-    mods.on_update_all(handler!(w, || unavailable(w)));
-    mods.on_update(handler!(w, |_index| unavailable(w)));
-    mods.on_reinstall(handler!(w, |_index| unavailable(w)));
-    mods.on_open_page(handler!(w, |_index| unavailable(w)));
-    mods.on_open_author(handler!(w, |_index| unavailable(w)));
     //TODO(IMPORTANT): there is no backend for finding and fixing problems with mods
     mods.on_analyse(handler!(w, || unavailable(w)));
     mods.on_repair(handler!(w, |_index| unavailable(w)));
@@ -571,6 +664,200 @@ fn fail(w: &MainWindow, e: &Error) {
     );
 }
 
+fn source(w: &MainWindow, index: i32) -> Option<Source> {
+    let id = ids(w, |i, _| i == index).pop()?;
+    let source = STATE.with_borrow(|state| state.sources.get(&id).cloned());
+    if source.is_none() {
+        toasts::show(
+            w,
+            ToastKind::Info,
+            ToastStyle::Card,
+            &w.global::<Strings>().get_mods_not_remote(),
+            "",
+        );
+    }
+    source
+}
+
+fn open_mod_page(w: &MainWindow, mod_id: u32) {
+    if let Err(e) = open::that_detached(format!("https://gamebanana.com/mods/{mod_id}")) {
+        fail(w, &e.into());
+    }
+}
+
+fn check_updates(w: &MainWindow, manual: bool) {
+    if CHECKING.replace(true) {
+        return;
+    }
+    let game = STATE.with_borrow(|state| state.game.clone());
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let result = engine::get(&game)
+            .context("this game doesn't support mods")
+            .and_then(installer::check_updates);
+        let unrated: Vec<Installed> = result
+            .iter()
+            .flatten()
+            .filter(|(found, status)| {
+                found.source.nsfw.is_none() && !matches!(status, Status::Removed)
+            })
+            .map(|(found, _)| found.clone())
+            .collect();
+        let checked = game.clone();
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            CHECKING.set(false);
+            if STATE.with_borrow(|state| state.game != checked) {
+                return check_updates(&w, false);
+            }
+            let list = match result {
+                Ok(list) => list,
+                Err(e) if manual => return fail(&w, &e),
+                Err(e) => return warn!("could not check for mod updates: {e:#}"),
+            };
+            let (found, statuses): (Vec<_>, Vec<_>) = list
+                .into_iter()
+                .map(|(found, status)| (found.clone(), (found.id, status)))
+                .unzip();
+            STATE.with_borrow_mut(|state| state.statuses = statuses.into_iter().collect());
+            refresh_sources(&w, found);
+            if manual {
+                let strings = w.global::<Strings>();
+                let updates = w
+                    .global::<Mods>()
+                    .get_rows()
+                    .iter()
+                    .filter(|row| row.status == ModStatus::Update)
+                    .count();
+                let (kind, title, message) = if updates == 0 {
+                    (
+                        ToastKind::Success,
+                        strings.get_mods_up_to_date(),
+                        String::new(),
+                    )
+                } else {
+                    let title = strings.get_mods_updates_found();
+                    (ToastKind::Info, title, updates.to_string())
+                };
+                toasts::show(&w, kind, ToastStyle::Card, &title, &message);
+            }
+        });
+
+        let rated: Vec<Installed> = unrated
+            .into_iter()
+            .filter_map(|mut found| {
+                let page = api::details(found.source.mod_id, false).ok()?;
+                let new = Source {
+                    nsfw: Some(page.listing.nsfw),
+                    ..found.source.clone()
+                };
+                installer::save_source(&mut found, new);
+                Some(found)
+            })
+            .collect();
+        if !rated.is_empty() {
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                if STATE.with_borrow(|state| state.game == game) {
+                    refresh_sources(&w, rated);
+                }
+            });
+        }
+    });
+}
+
+fn refresh_sources(w: &MainWindow, list: Vec<Installed>) {
+    STATE.with_borrow_mut(|state| {
+        for found in list {
+            let Some(old) = state.sources.get_mut(&found.id) else {
+                continue;
+            };
+            if (old.mod_id, old.file_id) != (found.source.mod_id, found.source.file_id) {
+                continue;
+            }
+            if old.thumbnail != found.source.thumbnail {
+                IMAGES.with_borrow_mut(|images| images.retain(|(id, _), _| *id != found.id));
+            }
+            *old = found.source;
+        }
+    });
+    render(w);
+}
+
+fn install(w: &MainWindow, ids: &[String], again: bool) {
+    let mut wanted = Vec::new();
+    let mut unclear = None;
+    let game = STATE.with_borrow(|state| {
+        for id in ids {
+            let (Some(source), Some(path)) = (
+                state.sources.get(id),
+                state
+                    .mods
+                    .as_ref()
+                    .and_then(|mods| mods.get(id)?.path.clone()),
+            ) else {
+                continue;
+            };
+            let file = match state.statuses.get(id) {
+                _ if again => source.file_id,
+                Some(Status::Update(file)) => file.id,
+                Some(Status::Choose) => {
+                    unclear = Some(source.mod_id);
+                    continue;
+                }
+                _ => continue,
+            };
+            let found = Installed {
+                id: id.clone(),
+                path,
+                source: source.clone(),
+            };
+            wanted.push((found, file));
+        }
+        state.game.clone()
+    });
+    let strings = w.global::<Strings>();
+    if let Some(mod_id) = unclear {
+        toasts::show(
+            w,
+            ToastKind::Info,
+            ToastStyle::Card,
+            &strings.get_mods_choose_file(),
+            &strings.get_mods_choose_file_hint(),
+        );
+        if ids.len() == 1 {
+            open_mod_page(w, mod_id);
+        }
+    }
+    if wanted.is_empty() {
+        return;
+    }
+    let message = match wanted.as_slice() {
+        [(only, _)] => only.source.name.clone(),
+        many => many.len().to_string(),
+    };
+    toasts::show(
+        w,
+        ToastKind::Info,
+        ToastStyle::Card,
+        &strings.get_mods_downloading(),
+        &message,
+    );
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        for (found, file) in wanted {
+            let name = found.source.name.clone();
+            let result = engine::get(&game)
+                .context("this game doesn't support mods")
+                .and_then(|engine| {
+                    let page = api::details(found.source.mod_id, true)?;
+                    installer::install(engine, &page, file, Some(found))
+                });
+            if let Err(e) = result {
+                let _ = weak.upgrade_in_event_loop(move |w| fail(&w, &e.context(name)));
+            }
+        }
+    });
+}
+
 fn unavailable(w: &MainWindow) {
     toasts::show(
         w,
@@ -583,16 +870,20 @@ fn unavailable(w: &MainWindow) {
 
 fn busy(w: &MainWindow) -> bool {
     if BUSY.get() {
-        toasts::show(
-            w,
-            ToastKind::Warning,
-            ToastStyle::Card,
-            &w.global::<Strings>().get_mods_busy(),
-            "",
-        );
+        warn_busy(w);
     }
 
     BUSY.get()
+}
+
+fn warn_busy(w: &MainWindow) {
+    toasts::show(
+        w,
+        ToastKind::Warning,
+        ToastStyle::Card,
+        &w.global::<Strings>().get_mods_busy(),
+        "",
+    );
 }
 
 /// Runs something slow in the background and reloads the mods after it
@@ -615,6 +906,7 @@ fn background(
     let game = STATE.with_borrow(|state| state.game.clone());
     let weak = w.as_weak();
     std::thread::spawn(move || {
+        let _installing = installer::INSTALLING.lock().unwrap();
         let manager = manager(&game)
             .ok()
             .filter(|manager| manager.mod_dirs().is_some());
@@ -632,27 +924,56 @@ fn background(
             if engine::active_id().unwrap_or_default() != game {
                 return load(&w);
             }
-            let (list, profiles, names) = match loaded {
-                Some(Ok((list, profiles, names))) => (Some(list), profiles, names),
+            let (list, profiles, names, sources) = match loaded {
+                Some(Ok((list, profiles, names, sources))) => {
+                    (Some(list), profiles, names, sources)
+                }
                 Some(Err(e)) => {
                     fail(&w, &e);
                     Default::default()
                 }
                 None => Default::default(),
             };
-            STATE.set(State { game, mods: list });
+            let first = STATE.with_borrow_mut(|state| {
+                state.mods = list;
+                state.sources = sources;
+                state.mods.is_some() && !std::mem::replace(&mut state.checked, true)
+            });
             show_profiles(&w, &profiles, names);
             render(&w);
             sort_characters(&w);
+            if first && shared::downloads::online() {
+                check_updates(&w, false);
+            }
+            if STALE.take() {
+                load(&w);
+            }
         });
     });
 }
 
-fn read(
-    game: &str,
-    manager: &dyn ModManager,
-) -> Result<(PakMods, Profiles, Vec<Vec<SharedString>>)> {
+fn read(game: &str, manager: &dyn ModManager) -> Result<Loaded> {
     let list = PakMods::load(game, manager)?;
+    let mut sources = HashMap::new();
+    for found in mods::list(&list.entries) {
+        let Some(source) = found.path.as_deref().and_then(installer::source) else {
+            continue;
+        };
+        let mut details = Details::load(game, &found.id);
+        if details.name.is_empty() && !source.name.is_empty() {
+            details.name = source.name.clone();
+            if details.character.is_empty() {
+                details.character = [&source.subcategory, &source.name]
+                    .map(|text| guess(text))
+                    .into_iter()
+                    .find(|slug| !slug.is_empty())
+                    .unwrap_or_default()
+                    .into();
+            }
+            details.save(game, &found.id);
+        }
+        sources.insert(found.id.clone(), source);
+    }
     let profiles = Profiles::load(game, manager)?;
     let names = (0..profiles.list.len())
         .map(|i| -> Result<Vec<SharedString>> {
@@ -664,7 +985,7 @@ fn read(
         })
         .collect::<Result<_>>()?;
 
-    Ok((list, profiles, names))
+    Ok((list, profiles, names, sources))
 }
 
 fn decode(w: &MainWindow, wanted: Vec<(Mod, String)>) {
@@ -675,9 +996,9 @@ fn decode(w: &MainWindow, wanted: Vec<(Mod, String)>) {
     let weak = w.as_weak();
     std::thread::spawn(move || {
         for (found, icon) in wanted {
-            let Some(source) = picture(&found, &icon) else {
-                continue;
-            };
+            let source = picture(&found, &icon)
+                .or_else(|| original(&found, false).filter(|_| icon.is_empty()));
+            let Some(source) = source else { continue };
             let [thumb, cover] =
                 [THUMB, COVER].map(|(width, height)| images::frame(&source, width, height, scale));
             let _ = weak.upgrade_in_event_loop(move |w| {
@@ -697,11 +1018,12 @@ fn decode(w: &MainWindow, wanted: Vec<(Mod, String)>) {
     });
 }
 
-fn decode_banner(w: &MainWindow, found: Mod) {
+fn decode_banner(w: &MainWindow, found: Mod, custom: bool) {
     let scale = w.window().scale_factor();
     let weak = w.as_weak();
     std::thread::spawn(move || {
-        let Some(source) = picture(&found, CUSTOM_ICON) else {
+        let original = if custom { None } else { original(&found, true) };
+        let Some(source) = original.or_else(|| picture(&found, CUSTOM_ICON)) else {
             return;
         };
         let banner = images::frame(&source, BANNER.0, BANNER.1, scale);
@@ -763,6 +1085,9 @@ fn edit(w: &MainWindow, change: impl FnOnce(&mut PakMods, &dyn ModManager) -> Re
     if busy(w) {
         return;
     }
+    let Ok(_installing) = installer::INSTALLING.try_lock() else {
+        return warn_busy(w);
+    };
     let result = STATE.with_borrow_mut(|state| {
         let manager = manager(&state.game)?;
         let mods = state.mods.as_mut().context("the mods aren't loaded")?;
@@ -829,7 +1154,7 @@ fn folder(w: &MainWindow, index: i32) -> Option<PathBuf> {
     with_mod(w, index, |_, found| found.path.clone())?
 }
 
-fn open_folder(w: &MainWindow, path: &Path) {
+pub(super) fn open_folder(w: &MainWindow, path: &Path) {
     if let Err(e) = open::that_detached(path) {
         fail(w, &e.into());
     }
@@ -1143,6 +1468,7 @@ fn checked(w: &MainWindow) -> (Vec<Vec<PathBuf>>, Vec<String>) {
 
 pub fn load(w: &MainWindow) {
     if BUSY.get() {
+        STALE.set(true);
         return;
     }
     let mods = w.global::<Mods>();
@@ -1160,7 +1486,7 @@ pub fn load(w: &MainWindow) {
         draw_characters(w);
         STATE.set(State {
             game: game.into(),
-            mods: None,
+            ..Default::default()
         });
         render(w);
     }
@@ -1233,7 +1559,8 @@ fn draw_characters(w: &MainWindow) {
     decode_characters(w);
 }
 
-fn rows(game: &str, list: &PakMods, sort: i32) -> Vec<ModRow> {
+fn rows(state: &State, list: &PakMods, sort: i32) -> Vec<ModRow> {
+    let game = &state.game;
     let Ok(manager) = manager(game) else {
         return Vec::new();
     };
@@ -1270,11 +1597,31 @@ fn rows(game: &str, list: &PakMods, sort: i32) -> Vec<ModRow> {
             let thumb = cached(&found.id, THUMB.0, || {
                 WANTED.with_borrow_mut(|wanted| wanted.push((found.clone(), details.icon.clone())));
             });
+            let source = state.sources.get(&found.id);
+            let (author, version) = source
+                .map(|source| {
+                    (
+                        source.author.as_str().into(),
+                        source.version.as_str().into(),
+                    )
+                })
+                .unwrap_or_default();
+            let status = match (source, state.statuses.get(&found.id)) {
+                (None, _) => ModStatus::Local,
+                (Some(_), Some(Status::Current)) => ModStatus::Current,
+                (Some(source), Some(Status::Update(file))) if file.id == source.file_id => {
+                    ModStatus::Current
+                }
+                (Some(_), Some(Status::Update(_) | Status::Choose)) => ModStatus::Update,
+                _ => ModStatus::None,
+            };
             ModRow {
                 id: found.id.as_str().into(),
                 name: display_title(&details, found, manager),
                 note: details.note.as_str().into(),
-                status: ModStatus::Local,
+                author,
+                version,
+                status,
                 thumb,
                 cover: cached(&found.id, COVER.0, || {}),
                 character: portrait(slug, BADGE),
@@ -1287,8 +1634,16 @@ fn rows(game: &str, list: &PakMods, sort: i32) -> Vec<ModRow> {
         .collect();
     match sort {
         1 | 2 => rows.sort_by_cached_key(|row| row.name.to_lowercase()),
+        5 => rows.sort_by_key(|row| {
+            Reverse(
+                state
+                    .sources
+                    .get(row.id.as_str())
+                    .map(|source| source.updated),
+            )
+        }),
         6 => rows.sort_by_key(|row| !row.enabled),
-        _ => {} //TODO(IMPORTANT): 5 sorts by the last update, which needs a GameBanana backend
+        _ => {}
     }
     if sort == 2 || sort == 3 {
         rows.reverse();
@@ -1311,7 +1666,7 @@ fn render(w: &MainWindow) {
     let (mut all, groups): (Vec<ModRow>, Vec<(String, bool)>) =
         STATE.with_borrow(|state| match &state.mods {
             Some(list) => (
-                rows(&state.game, list, mods.get_sort()),
+                rows(state, list, mods.get_sort()),
                 list.groups()
                     .map(|group| (group.name.clone(), group.collapsed))
                     .collect(),
@@ -1319,6 +1674,52 @@ fn render(w: &MainWindow) {
             None => (Vec::new(), Vec::new()),
         });
     decode(w, WANTED.take());
+
+    let categories = STATE.with_borrow(|state| {
+        let names: BTreeSet<&str> = state
+            .sources
+            .values()
+            .map(|source| source.category.as_str())
+            .filter(|name| !name.is_empty())
+            .collect();
+        names
+            .into_iter()
+            .map(SharedString::from)
+            .collect::<Vec<_>>()
+    });
+    if !mods
+        .get_category_options()
+        .iter()
+        .map(|option| option.text)
+        .eq(categories.iter().cloned())
+    {
+        mods.set_category_checks(checks(categories.len()));
+        let options = categories.iter().map(|name| MenuOption {
+            text: name.clone(),
+            ..Default::default()
+        });
+        mods.set_category_options(model(options.collect()));
+    }
+    let ticks = mods.get_category_checks();
+    let picked: Vec<&SharedString> = categories
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| ticks.row_data(*i) == Some(true))
+        .map(|(_, name)| name)
+        .collect();
+    let (hide_nsfw, nsfw_only) = (mods.get_hide_nsfw(), mods.get_nsfw_only());
+    let hide_outdated = mods.get_hide_outdated();
+    let unfiltered = |row: &ModRow| {
+        STATE.with_borrow(|state| {
+            let source = state.sources.get(row.id.as_str());
+            let nsfw = source.is_some_and(|source| source.nsfw == Some(true));
+            let category = source.map(|source| source.category.as_str());
+            (picked.is_empty() || picked.iter().any(|name| Some(name.as_str()) == category))
+                && !(hide_nsfw && nsfw)
+                && (nsfw || !nsfw_only)
+                && !(hide_outdated && row.status == ModStatus::Update)
+        })
+    };
 
     let ticks = mods.get_character_checks();
     let ticked: Vec<&str> = roster()
@@ -1331,7 +1732,6 @@ fn render(w: &MainWindow) {
     let mut slots = HashMap::new();
     for row in &mut all {
         let old = old.get(&row.id);
-        //TODO(IMPORTANT): the category, NSFW and outdated filters need a GameBanana backend
         row.shown = if scope.is_empty() {
             old.is_some_and(|old| old.shown)
         } else {
@@ -1341,11 +1741,15 @@ fn render(w: &MainWindow) {
                 3 => row.status == ModStatus::Update,
                 _ => true,
             };
-            listed(row) && in_tab && (ticked.is_empty() || ticked.contains(&row.slug.as_str())) && {
-                let text: &str = &format!("{} {}", row.name, row.author);
-                let query: &str = &query;
-                text.to_lowercase().contains(&query.trim().to_lowercase())
-            }
+            listed(row)
+                && in_tab
+                && unfiltered(row)
+                && (ticked.is_empty() || ticked.contains(&row.slug.as_str()))
+                && {
+                    let text: &str = &format!("{} {}", row.name, row.author);
+                    let query: &str = &query;
+                    text.to_lowercase().contains(&query.trim().to_lowercase())
+                }
         };
         row.selected = row.shown && old.is_some_and(|old| old.selected);
         let slot = slots.entry(row.group).or_insert(0);
@@ -1372,10 +1776,9 @@ fn render(w: &MainWindow) {
     mods.set_rows(fill(mods.get_rows(), all.clone()));
     mods.set_total(all.len() as i32);
     update(&mods.get_characters(), |_, who| {
-        who.count = all
-            .iter()
-            .filter(|row| who.slug == slug_or_unknown(row))
-            .count() as i32
+        let own = || all.iter().filter(|row| who.slug == slug_or_unknown(row));
+        let updates = own().filter(|row| row.status == ModStatus::Update).count();
+        (who.count, who.updates) = (own().count() as i32, updates as i32);
     });
 
     if !scope.is_empty() {
@@ -1405,6 +1808,32 @@ fn render(w: &MainWindow) {
 fn show_detail(w: &MainWindow) {
     let mods = w.global::<Mods>();
     let index = mods.get_viewing();
+    let strings = w.global::<Strings>();
+    let viewed = mods.get_rows().row_data(index as usize);
+    let source = viewed
+        .and_then(|row| STATE.with_borrow(|state| state.sources.get(row.id.as_str()).cloned()));
+    let page = source
+        .as_ref()
+        .and_then(|source| fetch_page(w, source.mod_id));
+    let mut remote = ModDetail::default();
+    if let Some(source) = &source {
+        remote.remote = true;
+        remote.page_id = slint::format!("{}", source.mod_id);
+        remote.category = source.category.as_str().into();
+        remote.updated = date(source.updated);
+        remote.description = match &page {
+            None => strings.get_mods_page_loading(),
+            Some((page, _)) if page.listing.id == 0 => strings.get_mods_page_failed(),
+            Some((page, _)) if page.summary.is_empty() => strings.get_mods_page_empty(),
+            Some((page, _)) => page.summary.as_str().into(),
+        };
+        if let Some((page, changes)) = &page {
+            remote.published = date(page.listing.added);
+            remote.tags = model(page.tags.iter().map(SharedString::from).collect());
+            remote.blocks = blocks(&page.description);
+            remote.changes = self::changes(changes);
+        }
+    }
     let shown = with_mod(w, index, |game, found| {
         let details = Details::load(game, &found.id);
         let suffix = manager(game)
@@ -1431,7 +1860,9 @@ fn show_detail(w: &MainWindow) {
             None => (0, w.global::<Strings>().get_mods_not_set()),
         };
         let banner = if ["", CUSTOM_ICON].contains(&details.icon.as_str()) {
-            cached(&found.id, BANNER.0, || decode_banner(w, found.clone()))
+            cached(&found.id, BANNER.0, || {
+                decode_banner(w, found.clone(), details.icon == CUSTOM_ICON)
+            })
         } else {
             Image::default()
         };
@@ -1454,14 +1885,69 @@ fn show_detail(w: &MainWindow) {
                 .unwrap_or_default(),
             own_tags: model(details.tags.iter().map(|tag| tag.as_str().into()).collect()),
             files: model(shown),
-            ..Default::default()
+            ..remote
         };
         (detail, banner)
     });
     if let Some((detail, banner)) = shown {
+        load_pictures(w, &detail.blocks, |w| {
+            w.global::<Mods>().get_detail().blocks
+        });
         mods.set_detail(detail);
         mods.set_banner(banner);
     }
+}
+
+fn fetch_page(w: &MainWindow, mod_id: u32) -> Option<(api::Details, Vec<Change>)> {
+    let known = STATE.with_borrow_mut(|state| {
+        let known = state.pages.get(&mod_id).cloned();
+        state.pages.entry(mod_id).or_default();
+        known
+    });
+    if let Some(page) = known {
+        return page;
+    }
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let page = api::details(mod_id, false)
+            .inspect_err(|e| warn!("{e:#}"))
+            .unwrap_or_default();
+        let changes = api::changelog(mod_id)
+            .inspect_err(|e| warn!("{e:#}"))
+            .unwrap_or_default();
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            STATE.with_borrow_mut(|state| state.pages.insert(mod_id, Some((page, changes))));
+            if w.global::<Mods>().get_viewing() >= 0 {
+                show_detail(&w);
+            }
+        });
+    });
+    None
+}
+
+fn fetch_original(w: &MainWindow, index: i32) {
+    let Some(found) = with_mod(w, index, |_, found| found.clone()) else {
+        return;
+    };
+    let scale = w.window().scale_factor();
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let Some(source) = original(&found, false) else {
+            return;
+        };
+        let preview = images::frame(&source, PREVIEW.0, PREVIEW.1, scale);
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            let mods = w.global::<Mods>();
+            let icon = mods.get_icon();
+            let same = ids(&w, |i, _| i == icon.index).contains(&found.id);
+            if same && icon.source == ModIconSource::Original {
+                mods.set_icon(ModIcon {
+                    preview: Image::from_rgba8(preview),
+                    ..icon
+                });
+            }
+        });
+    });
 }
 
 fn draft(w: &MainWindow, icon: String, file: Option<PathBuf>, image: Option<DynamicImage>) {
@@ -1469,6 +1955,15 @@ fn draft(w: &MainWindow, icon: String, file: Option<PathBuf>, image: Option<Dyna
     let index = mods.get_icon().index;
     let saved =
         with_mod(w, index, |game, found| Details::load(game, &found.id).icon).unwrap_or_default();
+    let remote = with_mod(w, index, |_, found| {
+        STATE.with_borrow(|state| {
+            state
+                .sources
+                .get(&found.id)
+                .is_some_and(|source| !source.thumbnail.is_empty())
+        })
+    })
+    .unwrap_or_default();
     let (source, slug, label) = match icon.as_str() {
         "" => (ModIconSource::Original, "", String::new()),
         CUSTOM_ICON => (
@@ -1487,8 +1982,9 @@ fn draft(w: &MainWindow, icon: String, file: Option<PathBuf>, image: Option<Dyna
             .map(|image| images::frame(&image, PREVIEW.0, PREVIEW.1, w.window().scale_factor()))
             .map(Image::from_rgba8)
             .unwrap_or_default(),
-        has_original: saved != CUSTOM_ICON
-            && folder(w, index).is_some_and(|folder| folder.join(ICON_FILE).is_file()),
+        has_original: remote
+            || (saved != CUSTOM_ICON
+                && folder(w, index).is_some_and(|folder| folder.join(ICON_FILE).is_file())),
         failed: false,
         changed: icon != saved || file.is_some(),
     });
@@ -1557,23 +2053,6 @@ fn sort_characters(w: &MainWindow) {
     mods.set_characters(model(cards));
 }
 
-fn update<T: Clone + PartialEq + 'static>(items: &ModelRc<T>, mut change: impl FnMut(i32, &mut T)) {
-    for i in 0..items.row_count() {
-        let Some(before) = items.row_data(i) else {
-            continue;
-        };
-        let mut item = before.clone();
-        change(i as i32, &mut item);
-        if item != before {
-            items.set_row_data(i, item);
-        }
-    }
-}
-
-fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
-    ModelRc::new(VecModel::from(items))
-}
-
 fn checks(count: usize) -> ModelRc<bool> {
     model(vec![false; count])
 }
@@ -1584,18 +2063,6 @@ fn fill<T: Clone + PartialEq + 'static>(current: ModelRc<T>, items: Vec<T>) -> M
     }
     update(&current, |i, item| *item = items[i as usize].clone());
     current
-}
-
-fn when(time: SystemTime) -> SharedString {
-    Timestamp::try_from(time)
-        .map(|time| {
-            slint::format!(
-                "{}",
-                time.to_zoned_datetime(TimeZone::system())
-                    .strftime("%-d %b %Y, %H:%M")
-            )
-        })
-        .unwrap_or_default()
 }
 
 fn display_title(details: &Details, found: &Mod, manager: &dyn ModManager) -> SharedString {
@@ -1611,6 +2078,19 @@ fn picture(found: &Mod, icon: &str) -> Option<DynamicImage> {
         "" | CUSTOM_ICON => images::decode(&fs::read(found.path.as_ref()?.join(ICON_FILE)).ok()?),
         slug => images::decode(character(slug)?),
     }
+}
+
+fn original(found: &Mod, banner: bool) -> Option<DynamicImage> {
+    let source = installer::source(found.path.as_ref()?)?;
+    let url = if banner {
+        source.banner
+    } else {
+        source.thumbnail
+    };
+    if url.is_empty() {
+        return None;
+    }
+    api::picture(&url)
 }
 
 fn known(slug: &str) -> &str {
@@ -1693,6 +2173,13 @@ fn character(slug: &str) -> Option<&'static [u8]> {
         .iter()
         .find(|(id, known, _)| *id == game && *known == slug)
         .map(|(_, _, bytes)| *bytes)
+}
+
+pub(super) fn character_named(name: &str) -> Option<&'static [u8]> {
+    roster()
+        .into_iter()
+        .find(|(_, known)| known.eq_ignore_ascii_case(name))
+        .and_then(|(slug, _)| character(slug))
 }
 
 fn portrait(slug: &str, size: f32) -> Image {

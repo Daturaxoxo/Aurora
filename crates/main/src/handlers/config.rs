@@ -1,7 +1,7 @@
 use crate::handlers::{colors, shortcuts};
 use crate::{
-    ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Modules, Preferences,
-    Shortcuts, Typography,
+    Browser, ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Modules,
+    Preferences, Shortcuts, Typography,
 };
 use crate::{Games, MenuOption, Strings};
 use shared::config::{self, File, Value, key};
@@ -61,6 +61,9 @@ fn fields() -> Vec<Field> {
         }
         Modules in State {
             NOTICE_UAL_MODULES => ual_notice,
+        }
+        Browser in State {
+            BROWSER_HIDE_NSFW => hide_nsfw,
         }
         Preferences in Settings {
             LANGUAGE => language,

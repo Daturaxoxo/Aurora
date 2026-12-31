@@ -49,6 +49,11 @@ export component FrostedPanel inherits Rectangle {
     }
 }
 
+export component Frost inherits FrostedPanel {
+    height: 32px;
+    border-radius: 8px;
+}
+
 export component Reveal inherits Rectangle {
     in property <bool> shown;
     in property <duration> delay;

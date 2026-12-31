@@ -5,36 +5,8 @@ import { Strings } from "../global/translations.slint";
 import { Changelog, Links, Release, Section, Change, ChangeKind } from "../global/data.slint";
 import { Navigation, Page } from "../global/navigation.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { Kinds } from "../library/layout.slint";
 import { Gestures } from "../global/global.slint";
-
-global Kinds {
-    public pure function color(kind: ChangeKind) -> color {
-        if kind == ChangeKind.added { return Theme.success; }
-        if kind == ChangeKind.improved { return Theme.accent-strong; }
-        if kind == ChangeKind.fixed { return Theme.warning; }
-        if kind == ChangeKind.overhaul { return Theme.overhaul; }
-        if kind == ChangeKind.adjustment { return Theme.adjustment; }
-        return Theme.danger;
-    }
-
-    public pure function label(kind: ChangeKind) -> string {
-        if kind == ChangeKind.added { return Strings.change-added; }
-        if kind == ChangeKind.improved { return Strings.change-improved; }
-        if kind == ChangeKind.fixed { return Strings.change-fixed; }
-        if kind == ChangeKind.overhaul { return Strings.change-overhaul; }
-        if kind == ChangeKind.adjustment { return Strings.change-adjustment; }
-        return Strings.change-removed;
-    }
-
-    public pure function icon(kind: ChangeKind) -> image {
-        if kind == ChangeKind.added { return Icons.changelog-added; }
-        if kind == ChangeKind.improved { return Icons.changelog-improved; }
-        if kind == ChangeKind.fixed { return Icons.changelog-fixed; }
-        if kind == ChangeKind.overhaul { return Icons.changelog-overhaul; }
-        if kind == ChangeKind.adjustment { return Icons.changelog-adjustment; }
-        return Icons.changelog-removed;
-    }
-}
 
 component LatestBadge inherits Rectangle {
     width: ceil(label.preferred-width / 1phx) * 1phx + 18px;

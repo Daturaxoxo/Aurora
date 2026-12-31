@@ -1,0 +1,947 @@
+import { Theme } from "../global/theme.slint";
+import { Motion, Sounds, Gestures, Preferences } from "../global/global.slint";
+import { Icons } from "../global/icons.slint";
+import { Strings } from "../global/translations.slint";
+import { Browser, BrowserMod, BrowserFile, BrowserDetail, BrowserComment, Links } from "../global/data.slint";
+import { FrostedPanel, Frost, Reveal } from "../library/effects.slint";
+import { TextField, Dropdown, Toggle, ActionButton, CenteredText, PillSwitch, Badge, Glyph, TextLink, Tag } from "../library/controls.slint";
+import { Gate, SectionTitle, DetailLine, ChangeEntry, RichText, PersonRow } from "../library/layout.slint";
+import { TipArea } from "../library/overlays.slint";
+
+component Bone inherits Rectangle {
+    in property <float> pulse;
+
+    border-radius: 4px;
+    background: Theme.pressed;
+    opacity: root.pulse;
+}
+
+component Stat inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> text;
+
+    width: self.preferred-width;
+    spacing: 5px;
+    opacity: root.text != "" ? 1 : 0;
+    animate opacity { duration: Motion.toggle; }
+
+    Rectangle {
+        width: 14px;
+
+        Image {
+            y: floor((parent.height - self.height) / 2 / 1phx) * 1phx;
+            width: 14px;
+            height: 14px;
+            source: root.icon;
+            colorize: Theme.secondary-text;
+        }
+    }
+    CenteredText {
+        text: root.text;
+        color: Theme.secondary-text;
+        font-weight: 600;
+    }
+}
+
+component InstallButton inherits ActionButton {
+    in property <string> status;
+    in property <bool> installed;
+
+    icon: root.installed ? Icons.shared-check : Icons.modbrowser-download;
+    text: root.status != "" ? root.status : Strings.browser-install;
+    busy: root.status != "" && !root.installed;
+}
+
+component AuthorLink inherits Rectangle {
+    in property <BrowserMod> item;
+    in property <length> font-size: 12px;
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    height: ceil(label.preferred-height / 1phx) * 1phx;
+
+    label := Text {
+        x: 0;
+        width: min(ceil(self.preferred-width / 1phx) * 1phx, parent.width);
+        text: Strings.mods-by + " " + root.item.author;
+        color: touch.has-hover ? Theme.primary-text : Theme.tertiary-text;
+        font-size: root.font-size;
+        overflow: elide;
+        animate color { duration: Motion.hover; }
+
+        touch := TouchArea {
+            enabled: root.item.author-id != 0;
+            mouse-cursor: self.enabled ? pointer : default;
+            clicked => { Sounds.play(); Browser.show-author(root.item.author-id, root.item.author); }
+        }
+    }
+}
+
+component AuthorChip inherits Frost {
+    width: label.width + 70px;
+
+    Rectangle {
+        background: touch.has-hover ? Theme.hover : transparent;
+        animate background { duration: Motion.hover; }
+    }
+    Glyph { x: 12px; height: parent.height; icon: Icons.modmanager-author; tint: Preferences.icon-colour; }
+    label := CenteredText {
+        x: 34px;
+        width: min(ceil(self.preferred-width / 1phx) * 1phx, 160px);
+        height: parent.height;
+        text: Browser.author-name;
+        color: Theme.primary-text;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Glyph { x: parent.width - 26px; height: parent.height; icon: Icons.close; tint: touch.has-hover ? Preferences.icon-hover : Preferences.icon-dim; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); Browser.show-author(0, ""); }
+    }
+}
+
+component BrowserCard inherits Frost {
+    in property <BrowserMod> item;
+    in property <bool> loading;
+    in property <float> pulse;
+    in property <length> picture-height;
+
+    border-radius: 10px;
+
+    touch := TouchArea {
+        enabled: !root.loading;
+        mouse-cursor: root.loading ? default : pointer;
+        clicked => { Sounds.play(); Browser.view(root.item.id); }
+    }
+
+    Rectangle {
+        background: touch.has-hover && !root.loading ? Theme.hover : transparent;
+        animate background { duration: Motion.hover; }
+    }
+
+    Rectangle {
+        y: 0;
+        height: root.picture-height;
+        background: Theme.hover;
+        clip: true;
+
+        if root.loading || (root.item.picture.width == 0 && root.item.thumbnail != ""): Bone {
+            border-radius: 0px;
+            pulse: root.pulse;
+        }
+        if !root.loading && root.item.thumbnail == "": Image {
+            x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+            width: 32px;
+            height: 32px;
+            source: Icons.sidebar-mod-browser;
+            colorize: Preferences.icon-dim;
+        }
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.item.picture;
+            image-fit: cover;
+        }
+    }
+
+    if root.loading: Rectangle {
+        y: root.picture-height;
+        height: root.height - root.picture-height;
+
+        Bone { x: 14px; y: 16px; width: round(root.width * 0.6 / 1phx) * 1phx; height: 12px; pulse: root.pulse; }
+        Bone { x: 14px; y: 36px; width: round(root.width * 0.35 / 1phx) * 1phx; height: 10px; pulse: root.pulse; }
+        Bone { x: 14px; y: 71px; width: round(root.width * 0.3 / 1phx) * 1phx; height: 10px; pulse: root.pulse; }
+    }
+    if !root.loading: VerticalLayout {
+        x: 14px;
+        y: root.picture-height + 12px;
+        width: root.width - 28px;
+        height: 80px;
+
+        Text {
+            text: root.item.name;
+            color: Theme.primary-text;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+
+            AuthorLink { item: root.item; }
+            Text {
+                text: root.item.date;
+                color: Theme.tertiary-text;
+                font-size: 12px;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            height: 32px;
+            spacing: 10px;
+
+            Stat { icon: Icons.modbrowser-heart; text: root.item.likes; }
+            Stat { icon: Icons.modbrowser-views; text: root.item.views; }
+            Stat { icon: Icons.modbrowser-download; text: root.item.downloads; }
+            Rectangle { horizontal-stretch: 1; }
+            InstallButton {
+                status: root.item.status;
+                installed: root.item.installed;
+                clicked => { Browser.install(root.item.id); }
+            }
+        }
+    }
+}
+
+component GalleryButton inherits Rectangle {
+    in property <angle> rotation;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.backdrop : Theme.backdrop.with-alpha(0.75);
+    border-width: 1px;
+    border-color: Theme.glass-border;
+    animate background { duration: Motion.hover; }
+
+    Glyph {
+        x: 9px;
+        height: parent.height;
+        icon: Icons.shared-chevron;
+        rotation: root.rotation;
+        tint: Theme.primary-text;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Sounds.play(); root.clicked(); }
+    }
+}
+
+component Gallery inherits Frost {
+    property <length> picture-height: round(self.width * 9 / 16 / 1phx) * 1phx;
+    property <int> count: Browser.detail.loaded ? Browser.thumbs.length : Browser.detail.item.pictures;
+    property <int> current: Browser.picture;
+
+    height: self.picture-height + (root.count > 1 ? 70px : 0px);
+    border-radius: 12px;
+
+    changed current => {
+        strip.content-x = clamp(strip.width / 2 - root.current * 104px - 48px, min(0px, strip.width - strip.content-width), 0px);
+    }
+
+    Rectangle {
+        y: 0;
+        height: root.picture-height;
+        background: Theme.hover;
+
+        over := TouchArea { }
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Browser.preview;
+            image-fit: contain;
+        }
+        if Browser.preview.width == 0: Image {
+            x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+            y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+            width: 40px;
+            height: 40px;
+            source: Icons.sidebar-mod-browser;
+            colorize: Preferences.icon-dim;
+        }
+
+        Rectangle {
+            opacity: root.count > 1 && (over.has-hover || previous.hovered || next.hovered) ? 1 : 0;
+            visible: root.count > 1;
+            animate opacity { duration: Motion.hover; }
+
+            previous := GalleryButton {
+                x: 12px;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                rotation: 90deg;
+                clicked => { Browser.show-picture(mod(root.current - 1, root.count)); }
+            }
+            next := GalleryButton {
+                x: parent.width - self.width - 12px;
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                rotation: -90deg;
+                clicked => { Browser.show-picture(mod(root.current + 1, root.count)); }
+            }
+        }
+    }
+
+    strip := Flickable {
+        x: 8px;
+        y: root.picture-height + 8px;
+        width: root.width - 16px;
+        height: 54px;
+        visible: root.count > 1;
+        interactive: !Gestures.locked;
+        content-width: root.count * 104px - 8px;
+        content-height: self.height;
+        animate content-x { duration: Motion.toggle; easing: ease-out-quart; }
+
+        for thumb[index] in Browser.thumbs: Rectangle {
+            x: index * 104px;
+            width: 96px;
+            height: 54px;
+            border-radius: 6px;
+            background: Theme.hover;
+            clip: true;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: thumb;
+                opacity: index == root.current || pick.has-hover ? 1 : 0.55;
+                animate opacity { duration: Motion.hover; }
+            }
+            Rectangle {
+                border-radius: 6px;
+                border-width: 2px;
+                border-color: index == root.current ? Theme.accent : transparent;
+                animate border-color { duration: Motion.hover; }
+            }
+
+            pick := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Sounds.play(); Browser.show-picture(index); }
+            }
+        }
+    }
+}
+
+component FileFact inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> text;
+
+    padding-right: 12px;
+    spacing: 6px;
+
+    Glyph { icon: root.icon; size: 12px; tint: Preferences.icon-dim; }
+    CenteredText {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: Theme.tertiary-text;
+        overflow: elide;
+    }
+}
+
+component CommentRow inherits VerticalLayout {
+    in property <BrowserComment> comment;
+
+    padding-left: min(root.comment.level, 3) * 40px;
+
+    PersonRow {
+        name: root.comment.name;
+        initial: root.comment.initial;
+        avatar: root.comment.avatar;
+        roles: root.comment.date;
+        url: root.comment.url;
+    }
+    VerticalLayout {
+        padding-left: 40px;
+        spacing: 8px;
+
+        RichText { blocks: root.comment.text; }
+        if root.comment.replies > 0: HorizontalLayout {
+            height: 20px;
+            alignment: start;
+
+            TextLink {
+                icon: Icons.shared-chevron;
+                text: root.comment.replies + " " + (root.comment.replies == 1 ? Strings.browser-reply : Strings.browser-replies);
+                clicked => { Browser.show-replies(root.comment.id); }
+            }
+        }
+    }
+}
+
+component RemoteFileRow inherits Rectangle {
+    in property <BrowserFile> file;
+
+    height: ceil(row.preferred-height / 1phx) * 1phx;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.hover : Theme.hover.transparentize(0.5);
+    animate background { duration: Motion.hover; }
+
+    touch := TouchArea { }
+
+    row := HorizontalLayout {
+        padding: 12px;
+        spacing: 14px;
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 8px;
+                background: Theme.hover;
+
+                Glyph { x: 9px; height: parent.height; size: 18px; icon: Icons.modbrowser-archive; tint: root.file.archived ? Preferences.icon-dim : Preferences.icon-colour; }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+
+            Text {
+                text: root.file.name;
+                color: Theme.primary-text;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            if root.file.description != "": Text {
+                text: root.file.description;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                height: 18px;
+
+                FileFact { width: 84px; icon: Icons.modbrowser-version; text: root.file.version != "" ? root.file.version : Strings.mods-no-version; }
+                FileFact { width: 92px; icon: Icons.modbrowser-size; text: root.file.size; }
+                FileFact { width: 84px; icon: Icons.modbrowser-download; text: root.file.downloads; }
+                FileFact { horizontal-stretch: 1; icon: Icons.modbrowser-calendar; text: root.file.date; }
+            }
+        }
+        if root.file.warning != "": VerticalLayout {
+            alignment: center;
+
+            Badge {
+                text: Strings.browser-flagged;
+                tint: Theme.danger;
+
+                TipArea { tooltip: root.file.warning; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+
+            InstallButton {
+                status: root.file.status;
+                installed: root.file.installed;
+                enabled: root.file.installable && !root.file.installed;
+                clicked => { Browser.install-file(root.file.id); }
+            }
+        }
+    }
+}
+
+component RemoteViewer inherits Rectangle {
+    in property <bool> active;
+    in property <float> pulse;
+    callback back();
+
+    property <BrowserDetail> detail: Browser.detail;
+
+    changed active => {
+        if root.active {
+            scope.focus();
+            flick.content-y = 0;
+        }
+    }
+
+    scope := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.back(); return accept; }
+            reject
+        }
+    }
+
+    flick := Flickable {
+        interactive: !Gestures.locked;
+        content-height: ceil(column.preferred-height / 1phx) * 1phx;
+
+        column := VerticalLayout {
+            width: flick.width;
+            alignment: start;
+            spacing: 12px;
+            padding-bottom: 4px;
+
+            HorizontalLayout {
+                height: 28px;
+
+                TextLink {
+                    icon: Icons.shared-chevron;
+                    rotation: 90deg;
+                    text: Strings.browser-back;
+                    clicked => { root.back(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                TextLink {
+                    trailing: true;
+                    icon: Icons.shared-arrow;
+                    text: Strings.mods-view-page;
+                    clicked => { Links.open(root.detail.item.url); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                VerticalLayout {
+                    alignment: start;
+
+                    Gallery { width: min(860px, round(flick.width * 0.6 / 1phx) * 1phx); }
+                }
+                FrostedPanel {
+                    horizontal-stretch: 1;
+                    min-height: ceil(panel.preferred-height / 1phx) * 1phx;
+                    border-radius: 12px;
+
+                    panel := VerticalLayout {
+                        padding: 20px;
+                        spacing: 6px;
+
+                        Text {
+                            text: root.detail.item.name;
+                            color: Theme.primary-text;
+                            font-size: 20px;
+                            font-weight: 700;
+                            min-width: 0px;
+                            wrap: word-wrap;
+                        }
+                        AuthorLink { item: root.detail.item; font-size: 13px; }
+                        Rectangle { height: 4px; }
+                        HorizontalLayout {
+                            height: 20px;
+                            spacing: 14px;
+
+                            Stat { icon: Icons.modbrowser-heart; text: root.detail.item.likes; }
+                            Stat { icon: Icons.modbrowser-views; text: root.detail.item.views; }
+                            Stat { icon: Icons.modbrowser-download; text: root.detail.item.downloads; }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        if root.detail.outdated: HorizontalLayout {
+                            alignment: start;
+
+                            Badge { text: Strings.browser-outdated; tint: Theme.warning; }
+                        }
+                        if root.detail.loaded: VerticalLayout {
+                            if root.detail.category != "": DetailLine { icon: Icons.modbrowser-category; label: Strings.browser-category; value: root.detail.category; }
+                            if root.detail.version != "": DetailLine { icon: Icons.modbrowser-version; label: Strings.mods-version; value: root.detail.version; }
+                            DetailLine { icon: Icons.modbrowser-calendar; label: Strings.mods-published; value: root.detail.published; }
+                            DetailLine { icon: Icons.modbrowser-clock; label: Strings.mods-updated; value: root.detail.updated; }
+                        }
+                        Rectangle { height: 6px; }
+                        Rectangle {
+                            height: 36px;
+
+                            InstallButton {
+                                width: parent.width;
+                                height: parent.height;
+                                wide: true;
+                                primary: true;
+                                status: root.detail.item.status;
+                                installed: root.detail.item.installed;
+                                clicked => { Browser.install(root.detail.item.id); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !root.detail.loaded && root.detail.error == "": Frost {
+                height: 150px;
+                border-radius: 12px;
+
+                Bone { x: 20px; y: 24px; width: 120px; height: 12px; pulse: root.pulse; }
+                Bone { x: 20px; y: 56px; width: round(parent.width * 0.7 / 1phx) * 1phx; height: 10px; pulse: root.pulse; }
+                Bone { x: 20px; y: 80px; width: round(parent.width * 0.55 / 1phx) * 1phx; height: 10px; pulse: root.pulse; }
+                Bone { x: 20px; y: 104px; width: round(parent.width * 0.62 / 1phx) * 1phx; height: 10px; pulse: root.pulse; }
+            }
+
+            if root.detail.error != "": HorizontalLayout {
+                alignment: center;
+                padding-top: 12px;
+
+                Gate {
+                    icon: Icons.shared-warning;
+                    title: Strings.browser-page-failed;
+                    hint: root.detail.error;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-top: 10px;
+
+                        ActionButton {
+                            icon: Icons.shared-retry;
+                            text: Strings.browser-retry;
+                            clicked => { Browser.view(Browser.viewing); }
+                        }
+                    }
+                }
+            }
+
+            if root.detail.loaded: HorizontalLayout {
+                alignment: start;
+
+                Frost {
+                    width: tabs.width;
+                    border-radius: 10px;
+
+                    tabs := PillSwitch {
+                        background: transparent;
+                        selected: Browser.tab;
+                        options: [
+                            { icon: Icons.shared-info, text: Strings.mods-overview },
+                            { icon: Icons.shared-folder, text: Strings.mods-files + " (" + root.detail.files.length + ")" },
+                            { icon: Icons.shared-refresh, text: Strings.mods-changelog },
+                            { icon: Icons.modbrowser-comments, text: Strings.browser-comments + " (" + root.detail.comments + ")" },
+                        ];
+                        selection-changed(index) => {
+                            Browser.tab = index;
+                            if index == 3 && Browser.comments.length == 0 && !Browser.comments-last { Browser.more-comments(); }
+                        }
+                    }
+                }
+            }
+
+            if root.detail.loaded: Frost {
+                height: ceil(content.preferred-height / 1phx) * 1phx;
+                border-radius: 12px;
+
+                content := VerticalLayout {
+                    padding: 20px;
+
+                    if Browser.tab == 0: VerticalLayout {
+                        spacing: 10px;
+
+                        SectionTitle { text: Strings.mods-description; }
+                        if root.detail.blocks.length > 0: RichText { blocks: root.detail.blocks; }
+                        if root.detail.blocks.length == 0: Text {
+                            text: root.detail.description;
+                            color: Theme.secondary-text;
+                            font-size: 13px;
+                            min-width: 0px;
+                            wrap: word-wrap;
+                        }
+
+                        if root.detail.requirements.length > 0: VerticalLayout {
+                            padding-top: 8px;
+                            spacing: 6px;
+
+                            SectionTitle { text: Strings.browser-requirements; }
+                            for item in root.detail.requirements: HorizontalLayout {
+                                height: 26px;
+                                alignment: start;
+
+                                TextLink {
+                                    trailing: true;
+                                    icon: Icons.shared-arrow;
+                                    text: item.label;
+                                    clicked => { Links.open(item.value); }
+                                }
+                            }
+                        }
+                        if root.detail.tags.length > 0: VerticalLayout {
+                            padding-top: 8px;
+                            spacing: 10px;
+
+                            SectionTitle { text: Strings.mods-tags; }
+                            FlexboxLayout {
+                                spacing: 8px;
+
+                                for tag in root.detail.tags: Tag { text: tag; }
+                            }
+                        }
+                        if root.detail.credits.length > 0: VerticalLayout {
+                            padding-top: 8px;
+                            spacing: 6px;
+
+                            SectionTitle { text: Strings.browser-credits; }
+                            for credit in root.detail.credits: DetailLine {
+                                label: credit.label;
+                                value: credit.value;
+                            }
+                        }
+                    }
+
+                    if Browser.tab == 1: VerticalLayout {
+                        spacing: 6px;
+
+                        if root.detail.files.length == 0: Text {
+                            text: Strings.browser-no-files;
+                            color: Theme.tertiary-text;
+                            font-size: 13px;
+                        }
+                        for file[index] in root.detail.files: VerticalLayout {
+                            if index == 0 || file.archived != root.detail.files[index - 1].archived: VerticalLayout {
+                                padding-top: index == 0 ? 0px : 16px;
+                                padding-bottom: 6px;
+
+                                SectionTitle { text: file.archived ? Strings.browser-older-files : Strings.mods-files; }
+                            }
+                            RemoteFileRow { file: file; }
+                        }
+                    }
+
+                    if Browser.tab == 2: VerticalLayout {
+                        spacing: 14px;
+
+                        if root.detail.changes.length == 0: Text {
+                            text: Strings.browser-no-changes;
+                            color: Theme.tertiary-text;
+                            font-size: 13px;
+                        }
+                        for change in root.detail.changes: ChangeEntry { change: change; }
+                    }
+
+                    if Browser.tab == 3: VerticalLayout {
+                        spacing: 18px;
+
+                        for comment in Browser.comments: CommentRow { comment: comment; }
+                        if Browser.comments-loading && Browser.comments.length == 0: Rectangle {
+                            height: 84px;
+
+                            Bone { x: 0; y: 8px; width: 28px; height: 28px; border-radius: 14px; pulse: root.pulse; }
+                            Bone { x: 40px; y: 16px; width: 120px; height: 12px; pulse: root.pulse; }
+                            Bone { x: 40px; y: 48px; width: round(parent.width * 0.6 / 1phx) * 1phx; height: 10px; pulse: root.pulse; }
+                            Bone { x: 40px; y: 70px; width: round(parent.width * 0.4 / 1phx) * 1phx; height: 10px; pulse: root.pulse; }
+                        }
+                        if Browser.comments-failed || (Browser.comments-last && Browser.comments.length == 0): Text {
+                            text: Browser.comments-failed ? Strings.browser-comments-failed : Strings.browser-no-comments;
+                            color: Theme.tertiary-text;
+                            font-size: 13px;
+                        }
+                        if !Browser.comments-last && (Browser.comments.length > 0 || Browser.comments-failed): HorizontalLayout {
+                            alignment: center;
+
+                            ActionButton {
+                                icon: Browser.comments-failed ? Icons.shared-retry : Icons.modbrowser-comments;
+                                text: Browser.comments-failed ? Strings.browser-retry : Strings.browser-more-comments;
+                                busy: Browser.comments-loading;
+                                clicked => { Browser.more-comments(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component BrowserPage inherits Rectangle {
+    in property <bool> shown;
+    property <length> margin: 24px;
+    property <length> top: 58px;
+    property <bool> listing: root.shown && Browser.viewing == 0;
+    property <bool> done: Browser.last || Browser.error != "";
+    property <bool> empty: root.done && Browser.items.length == 0;
+    property <bool> hungry: root.shown && !root.done && !Browser.loading && list.first + list.cells * 2 > Browser.items.length;
+
+    changed shown => { if root.shown { Browser.enter(); } }
+    changed hungry => { if root.hungry { Browser.more(); } }
+
+    property <int> author-picks: Browser.author-picks;
+    changed author-picks => { root.search(); }
+
+    function search() {
+        typing.stop();
+        list.content-y = 0px;
+        Browser.search();
+    }
+
+    typing := Timer {
+        interval: 350ms;
+        running: false;
+        triggered => { root.search(); }
+    }
+
+    Reveal {
+        x: root.margin;
+        y: 16px;
+        height: 34px;
+        shown: root.shown;
+        rise: 0px;
+
+        Text {
+            text: Strings.nav-mod-browser;
+            color: Theme.primary-text;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    Reveal {
+        x: root.margin;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: root.height - root.top;
+        shown: root.listing;
+        delay: 60ms;
+
+        HorizontalLayout {
+            height: 32px;
+            spacing: 8px;
+
+            Frost {
+                horizontal-stretch: 1;
+
+                TextField {
+                    icon: Icons.settings-search;
+                    placeholder: Strings.browser-search;
+                    text <=> Browser.query;
+                    completion: root.listing ? Browser.complete(Browser.query) : "";
+                    completion-tip: Strings.browser-complete;
+                    edited => { typing.start(); typing.restart(); }
+                    accepted => { if typing.running { root.search(); } }
+                }
+            }
+            if Browser.author != 0: AuthorChip { }
+            Frost {
+                width: category.width;
+
+                category := Dropdown {
+                    icon: Icons.modmanager-tag;
+                    options: Browser.categories;
+                    selected <=> Browser.category;
+                    selected-changed => { root.search(); }
+                }
+            }
+            Frost {
+                width: sort.width;
+
+                sort := Dropdown {
+                    icon: Icons.modmanager-sort;
+                    options: [
+                        { text: Strings.browser-sort-default },
+                        { text: Strings.browser-sort-newest, divided: true },
+                        { text: Strings.browser-sort-updated },
+                        { text: Strings.browser-sort-liked, divided: true },
+                        { text: Strings.browser-sort-downloaded },
+                        { text: Strings.browser-sort-viewed },
+                        { text: Strings.browser-sort-name, divided: true },
+                    ];
+                    selected <=> Browser.sort;
+                    selected-changed => { root.search(); }
+                }
+            }
+            Frost {
+                width: ceil(nsfw.preferred-width / 1phx) * 1phx;
+
+                nsfw := HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 10px;
+
+                    Text {
+                        text: Strings.mods-hide-nsfw;
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+
+                        Toggle {
+                            checked <=> Browser.hide-nsfw;
+                            toggled => { root.search(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 20px; }
+
+        list := Flickable {
+            property <length> gap: 20px;
+            property <int> columns: max(1, floor((self.width + self.gap) / (280px + self.gap)));
+            property <length> card-width: floor((self.width - self.gap * (self.columns - 1)) / self.columns / 1phx) * 1phx;
+            property <length> picture-height: round(self.card-width * 9 / 16 / 1phx) * 1phx;
+            property <length> pitch: self.picture-height + 106px + self.gap;
+            property <int> slots: Browser.items.length + (root.done ? 0 : 50);
+            property <int> first: max(0, floor(-self.content-y / self.pitch)) * self.columns;
+            property <int> cells: (ceil(self.height / self.pitch) + 1) * self.columns;
+            property <float> pulse: (Browser.loading || Browser.comments-loading || (Browser.viewing != 0 && !Browser.detail.loaded && Browser.detail.error == "")) && Motion.toggle > 0ms ? 0.6 + 0.3 * sin(360deg * mod(animation-tick(), 1.6s) / 1.6s) : 0.6;
+
+            changed first => { Browser.look(self.first, self.cells); }
+            changed cells => { Browser.look(self.first, self.cells); }
+
+            vertical-stretch: 1;
+            interactive: !Gestures.locked;
+            content-height: ceil(self.slots / self.columns) * self.pitch;
+
+            for cell in list.cells: Rectangle {
+                property <int> index: list.first + mod(cell - list.first, list.cells);
+
+                x: mod(self.index, list.columns) * (list.card-width + list.gap);
+                y: floor(self.index / list.columns) * list.pitch;
+                width: list.card-width;
+                height: list.pitch - list.gap;
+                visible: self.index < list.slots;
+
+                BrowserCard {
+                    width: parent.width;
+                    height: parent.height;
+                    item: Browser.items[parent.index];
+                    loading: parent.index >= Browser.items.length;
+                    pulse: list.pulse;
+                    picture-height: list.picture-height;
+                }
+            }
+        }
+    }
+
+    RemoteViewer {
+        property <length> offset: self.active ? 0px : 24px;
+        animate offset { duration: self.active ? Motion.toggle : Motion.hover; easing: ease-out-quart; delay: self.active ? Motion.hover : 0ms; }
+
+        x: root.margin + round(self.offset / 1phx) * 1phx;
+        y: root.top;
+        width: root.width - root.margin * 2;
+        height: root.height - root.top - 16px;
+        active: root.shown && Browser.viewing != 0;
+        pulse: list.pulse;
+        opacity: self.active ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: self.active ? Motion.toggle : Motion.hover; easing: ease-out-quart; delay: self.active ? Motion.hover : 0ms; }
+        back => { Browser.view(0); }
+    }
+
+    if root.empty && root.listing: HorizontalLayout {
+        y: root.top + 52px;
+        height: root.height - root.top * 2 - 52px;
+        alignment: center;
+
+        VerticalLayout {
+            alignment: center;
+
+            Gate {
+                icon: Browser.error != "" ? Icons.shared-warning : Icons.settings-search;
+                title: Browser.error != "" ? Strings.browser-failed : Strings.browser-no-results;
+                hint: Browser.error != "" ? Browser.error : Strings.browser-no-results-hint;
+
+                if Browser.error != "": HorizontalLayout {
+                    alignment: center;
+                    padding-top: 10px;
+
+                    ActionButton {
+                        icon: Icons.shared-retry;
+                        text: Strings.browser-retry;
+                        clicked => { root.search(); }
+                    }
+                }
+            }
+        }
+    }
+}

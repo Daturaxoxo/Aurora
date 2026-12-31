@@ -39,7 +39,7 @@ pub(crate) fn wrappers_dir(id: &str) -> PathBuf {
     game_dir(id).join("package").join(WRAPPERS_FOLDER)
 }
 
-fn md5(path: &Path) -> io::Result<String> {
+pub fn md5(path: &Path) -> io::Result<String> {
     let mut hasher = Md5::new();
     io::copy(&mut fs::File::open(path)?, &mut hasher)?;
     Ok(format!("{:x}", hasher.finalize()))

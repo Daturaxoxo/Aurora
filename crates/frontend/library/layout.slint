@@ -1,10 +1,10 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Spotlight, Preferences, Sounds } from "../global/global.slint";
+import { Motion, Spotlight, Preferences, Sounds, Typography } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
-import { Links, ColorText } from "../global/data.slint";
+import { Links, ColorText, ModChange, ChangeKind, TextBlock, TextKind } from "../global/data.slint";
 import { Strings } from "../global/translations.slint";
 import { FrostedPanel } from "effects.slint";
-import { ActionButton, Badge, Toggle, Checkbox, Dropdown, Slider, ColorButton, ColorPanel } from "controls.slint";
+import { ActionButton, Badge, Glyph, CenteredText, Toggle, Checkbox, Dropdown, Slider, ColorButton, ColorPanel } from "controls.slint";
 import { MenuOption } from "overlays.slint";
 
 export enum InfoKind {
@@ -109,6 +109,171 @@ export component Fact inherits VerticalLayout {
         font-size: 13px;
         font-weight: root.weight;
         overflow: elide;
+    }
+}
+
+export component DetailLine inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> value;
+
+    height: 26px;
+
+    if root.icon.width > 0: Glyph { icon: root.icon; tint: Preferences.icon-dim; }
+    if root.icon.width > 0: Rectangle { width: 10px; }
+
+    CenteredText {
+        width: 130px;
+        text: root.label;
+        color: Theme.tertiary-text;
+        font-size: 13px;
+    }
+    CenteredText {
+        horizontal-stretch: 1;
+        text: root.value;
+        color: Theme.secondary-text;
+        font-size: 13px;
+        overflow: elide;
+    }
+}
+
+export global Kinds {
+    public pure function color(kind: ChangeKind) -> color {
+        if kind == ChangeKind.added { return Theme.success; }
+        if kind == ChangeKind.improved { return Theme.accent-strong; }
+        if kind == ChangeKind.fixed { return Theme.warning; }
+        if kind == ChangeKind.overhaul { return Theme.overhaul; }
+        if kind == ChangeKind.adjustment { return Theme.adjustment; }
+        return Theme.danger;
+    }
+
+    public pure function label(kind: ChangeKind) -> string {
+        if kind == ChangeKind.added { return Strings.change-added; }
+        if kind == ChangeKind.improved { return Strings.change-improved; }
+        if kind == ChangeKind.fixed { return Strings.change-fixed; }
+        if kind == ChangeKind.overhaul { return Strings.change-overhaul; }
+        if kind == ChangeKind.adjustment { return Strings.change-adjustment; }
+        return Strings.change-removed;
+    }
+
+    public pure function icon(kind: ChangeKind) -> image {
+        if kind == ChangeKind.added { return Icons.changelog-added; }
+        if kind == ChangeKind.improved { return Icons.changelog-improved; }
+        if kind == ChangeKind.fixed { return Icons.changelog-fixed; }
+        if kind == ChangeKind.overhaul { return Icons.changelog-overhaul; }
+        if kind == ChangeKind.adjustment { return Icons.changelog-adjustment; }
+        return Icons.changelog-removed;
+    }
+}
+
+export component RichText inherits VerticalLayout {
+    in property <[TextBlock]> blocks;
+
+    for block[index] in root.blocks: VerticalLayout {
+        property <bool> listed: block.kind == TextKind.item && index > 0 && root.blocks[index - 1].kind == TextKind.item;
+
+        padding-top: index == 0 ? 0px : self.listed ? 4px : block.kind == TextKind.heading ? 18px : 10px;
+
+        if block.kind == TextKind.rule: Rectangle {
+            height: 1px;
+            background: Theme.glass-border;
+        }
+        if block.kind == TextKind.picture: HorizontalLayout {
+            alignment: start;
+
+            Image {
+                width: min(block.picture.width * 1phx, root.width);
+                height: block.picture.width == 0 ? 0px : round(self.width * block.picture.height / block.picture.width / 1phx) * 1phx;
+                source: block.picture;
+            }
+        }
+        if block.kind != TextKind.rule && block.kind != TextKind.picture: Rectangle {
+            border-radius: 8px;
+            background: block.kind == TextKind.code ? Theme.hover : transparent;
+
+            HorizontalLayout {
+                padding: block.kind == TextKind.code ? 12px : 0px;
+                padding-left: block.kind == TextKind.code ? 12px : block.kind == TextKind.item ? max(0, block.level - 1) * 20px : 0px;
+
+                if block.kind == TextKind.item: Text {
+                    width: 20px;
+                    text: block.marker;
+                    color: Theme.tertiary-text;
+                    font-size: 13px;
+                }
+                if block.kind == TextKind.quote: Rectangle {
+                    width: 3px;
+                    border-radius: 1px;
+                    background: Theme.accent.with-alpha(0.4);
+                }
+                if block.kind == TextKind.quote: Rectangle { width: 12px; }
+                StyledText {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: block.text;
+                    default-color: block.kind == TextKind.heading ? Theme.primary-text : block.kind == TextKind.quote ? Theme.tertiary-text : Theme.secondary-text;
+                    default-font-size: block.kind != TextKind.heading ? 13px : block.level <= 1 ? 18px : block.level == 2 ? 16px : 14px;
+                    default-font-family: block.kind == TextKind.code ? Typography.code-family : Typography.family;
+                    link-color: Theme.accent-strong;
+                    link-clicked(url) => { Sounds.play(); Links.open(url); }
+                }
+            }
+        }
+    }
+}
+
+export component ChangeEntry inherits VerticalLayout {
+    in property <ModChange> change;
+
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        Badge {
+            keep-case: true;
+            text: root.change.version;
+            tint: Theme.accent-strong;
+        }
+        CenteredText {
+            height: 20px;
+            text: root.change.date;
+            color: Theme.tertiary-text;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if root.change.text.length > 0: RichText { blocks: root.change.text; }
+    if root.change.lines.length > 0: VerticalLayout {
+        spacing: 6px;
+
+        for line in root.change.lines: HorizontalLayout {
+            Rectangle {
+                width: line.label == "" ? 20px : 100px;
+
+                if line.label == "": Text {
+                    x: 0;
+                    y: 0;
+                    text: "•";
+                    color: Theme.tertiary-text;
+                    font-size: 13px;
+                }
+                if line.label != "": Badge {
+                    x: 0;
+                    y: 0;
+                    keep-case: true;
+                    text: line.label;
+                    tint: Kinds.color(line.kind);
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: line.text;
+                color: Theme.secondary-text;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
     }
 }
 

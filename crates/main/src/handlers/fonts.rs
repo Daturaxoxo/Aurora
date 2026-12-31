@@ -21,6 +21,8 @@ const FALLBACKS: &[(&[&str], &[&str])] = &[];
 const SYSTEM_FALLBACKS: &[(&str, &[&str])] = &[
     ("Hani", &["Microsoft YaHei", "Microsoft JhengHei"]),
     ("Hang", &["Malgun Gothic"]),
+    ("Latn", &["Segoe UI Symbol"]),
+    ("Zyyy", &["Segoe UI Symbol"]),
 ];
 
 #[cfg(not(windows))]

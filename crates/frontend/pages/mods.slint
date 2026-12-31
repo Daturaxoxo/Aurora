@@ -3,10 +3,10 @@ import { Motion, Preferences, Sounds, Gestures } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Mods, ModRow, ModStatus, ModGroup, ModFile, ModCharacter, ModProfile, ModIconSource, ModPick, ModIssue, ModIssueState, Files, PathKind } from "../global/data.slint";
-import { FrostedPanel, Reveal } from "../library/effects.slint";
-import { TextField, Dropdown, Toggle, ActionButton, PillSwitch, Checkbox, Badge, CenteredText, ProgressBar } from "../library/controls.slint";
+import { FrostedPanel, Frost, Reveal } from "../library/effects.slint";
+import { TextField, Dropdown, Toggle, ActionButton, PillSwitch, Checkbox, Badge, CenteredText, ProgressBar, Glyph, TextLink, Tag } from "../library/controls.slint";
 import { Menu, MenuOption, TipArea } from "../library/overlays.slint";
-import { SectionTitle, Gate, Fact } from "../library/layout.slint";
+import { SectionTitle, Gate, Fact, DetailLine, ChangeEntry, RichText } from "../library/layout.slint";
 import { Confirm, ConfirmKind, Prompt, DialogShell } from "../library/dialogs.slint";
 
 global ModDialogs {
@@ -195,27 +195,6 @@ global RowMenu {
     }
 }
 
-component Glyph inherits Rectangle {
-    in property <image> icon;
-    in property <length> size: 14px;
-    in property <color> tint: Preferences.icon-colour;
-    in property <angle> rotation;
-
-    width: root.size;
-    min-height: root.size;
-
-    Image {
-        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
-        width: root.size;
-        height: root.size;
-        source: root.icon;
-        colorize: root.tint;
-        transform-rotation: root.rotation;
-        animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
-        animate colorize { duration: Motion.hover; }
-    }
-}
-
 component Picture inherits Rectangle {
     in property <image> source;
     in property <length> icon-size: 32px;
@@ -310,36 +289,6 @@ component CheckSlot inherits Rectangle {
     }
 }
 
-component TextLink inherits Rectangle {
-    in property <string> text;
-    in property <image> icon;
-    in property <angle> rotation;
-    in property <bool> trailing;
-    callback clicked();
-
-    property <color> tint: touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
-
-    width: ceil(row.preferred-width / 1phx) * 1phx;
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { Sounds.play(); root.clicked(); }
-    }
-
-    row := HorizontalLayout {
-        spacing: 6px;
-
-        if !root.trailing: Glyph { icon: root.icon; rotation: root.rotation; tint: root.tint; }
-        CenteredText {
-            text: root.text;
-            color: touch.has-hover ? Theme.primary-text : Theme.secondary-text;
-            font-size: 13px;
-            font-weight: 600;
-        }
-        if root.trailing: Glyph { icon: root.icon; rotation: root.rotation; tint: root.tint; }
-    }
-}
-
 component BarButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -407,11 +356,6 @@ component BarButton inherits Rectangle {
         }
         if root.chevron: Glyph { icon: Icons.shared-chevron; tint: root.glyph-tint; rotation: root.open ? 180deg : 0deg; }
     }
-}
-
-component Frost inherits FrostedPanel {
-    height: 32px;
-    border-radius: 8px;
 }
 
 component FilterRow inherits Rectangle {
@@ -1689,29 +1633,6 @@ component CharacterFact inherits Rectangle {
     }
 }
 
-component DetailLine inherits HorizontalLayout {
-    in property <string> label;
-    in property <string> value;
-
-    height: 26px;
-
-    Text {
-        width: 140px;
-        text: root.label;
-        color: Theme.tertiary-text;
-        font-size: 13px;
-        vertical-alignment: center;
-    }
-    Text {
-        horizontal-stretch: 1;
-        text: root.value;
-        color: Theme.secondary-text;
-        font-size: 13px;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
 component Hero inherits Frost {
     in property <ModRow> mod;
     in property <bool> menu-open;
@@ -2007,55 +1928,6 @@ component TagAdder inherits Rectangle {
     }
 }
 
-component Tag inherits Rectangle {
-    in property <string> text;
-    in property <bool> own;
-    callback removed();
-
-    property <color> tint: root.own ? Theme.accent : Theme.accent-strong;
-
-    width: min(ceil(label.preferred-width / 1phx) * 1phx + (root.own ? 34px : 20px), 240px);
-    height: 24px;
-    border-radius: 6px;
-    background: root.tint.with-alpha(0.1);
-    border-width: 1px;
-    border-color: root.tint.with-alpha(0.3);
-
-    if root.own: Rectangle {
-        x: parent.width - 22px;
-        y: 3px;
-        width: 18px;
-        height: 18px;
-        border-radius: 5px;
-        background: remove.has-hover ? Theme.pressed : transparent;
-
-        Image {
-            x: 3px;
-            y: 3px;
-            width: 12px;
-            height: 12px;
-            source: Icons.close;
-            colorize: remove.has-hover ? Theme.danger : root.tint;
-            opacity: remove.has-hover ? 1 : 0.6;
-        }
-
-        remove := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Sounds.play(); root.removed(); }
-        }
-    }
-
-    label := CenteredText {
-        x: 10px;
-        width: min(self.preferred-width, root.width - (root.own ? 34px : 20px));
-        overflow: elide;
-        height: parent.height;
-        text: root.text;
-        color: root.tint;
-        font-weight: 500;
-    }
-}
-
 component FileRow inherits Rectangle {
     in property <ModFile> file;
     in property <int> index;
@@ -2267,7 +2139,8 @@ component ModViewer inherits Rectangle {
                         spacing: 10px;
 
                         SectionTitle { text: Strings.mods-description; }
-                        Text {
+                        if Mods.detail.blocks.length > 0: RichText { blocks: Mods.detail.blocks; }
+                        if Mods.detail.blocks.length == 0: Text {
                             text: Mods.detail.description != "" ? Mods.detail.description : Strings.mods-no-description;
                             color: Mods.detail.description != "" ? Theme.secondary-text : Theme.tertiary-text;
                             font-size: 13px;
@@ -2340,18 +2213,22 @@ component ModViewer inherits Rectangle {
                         SectionTitle { text: Strings.mods-details; }
                         VerticalLayout {
                             if Mods.detail.remote: DetailLine {
+                                icon: Icons.modbrowser-calendar;
                                 label: Strings.mods-published;
                                 value: Mods.detail.published;
                             }
                             if Mods.detail.remote: DetailLine {
+                                icon: Icons.modbrowser-clock;
                                 label: Strings.mods-updated;
                                 value: Mods.detail.updated;
                             }
                             DetailLine {
+                                icon: Icons.modbrowser-download;
                                 label: Mods.detail.remote ? Strings.mods-installed : Strings.mods-added;
                                 value: Mods.detail.installed;
                             }
                             if Mods.detail.remote: DetailLine {
+                                icon: Icons.modbrowser-version;
                                 label: Strings.mods-page-id;
                                 value: Mods.detail.page-id;
                             }
@@ -2382,32 +2259,7 @@ component ModViewer inherits Rectangle {
                         spacing: 14px;
 
                         SectionTitle { text: Strings.mods-changelog; }
-                        for change in Mods.detail.changes: VerticalLayout {
-                            spacing: 6px;
-
-                            HorizontalLayout {
-                                spacing: 8px;
-
-                                Badge {
-                                    keep-case: true;
-                                    text: change.version;
-                                    tint: Theme.accent-strong;
-                                }
-                                CenteredText {
-                                    height: 20px;
-                                    text: change.date;
-                                    color: Theme.tertiary-text;
-                                }
-                                Rectangle { horizontal-stretch: 1; }
-                            }
-                            Text {
-                                text: change.text;
-                                color: Theme.secondary-text;
-                                font-size: 13px;
-                                min-width: 0px;
-                                wrap: word-wrap;
-                            }
-                        }
+                        for change in Mods.detail.changes: ChangeEntry { change: change; }
                     }
 
                     if root.page == 3: VerticalLayout {

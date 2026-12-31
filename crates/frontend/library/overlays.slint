@@ -3,21 +3,30 @@ import { Motion, Gestures, Sounds, Preferences } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { FrostedPanel } from "effects.slint";
 
-export component Tooltip inherits Rectangle {
+export component Tooltip inherits FrostedPanel {
     in property <string> text;
+    in property <image> icon;
     in property <bool> shown;
 
-    width: ceil((label.preferred-width + 16px) / 1phx) * 1phx;
+    width: ceil((label.preferred-width + label.x + 8px) / 1phx) * 1phx;
     height: 26px;
     border-radius: 6px;
-    background: Theme.surface;
-    border-width: 1px;
-    border-color: Theme.glass-border;
     opacity: root.shown ? 1 : 0;
     animate opacity { duration: Motion.hover; }
 
-    label := Text {
+    Rectangle { background: Theme.hover; }
+
+    if root.icon.width > 0: Image {
         x: 8px;
+        y: round(((parent.height + label.font-metrics.ascent + label.font-metrics.descent - label.font-metrics.cap-height - self.height) / 2) / 1phx) * 1phx;
+        width: 14px;
+        height: 14px;
+        source: root.icon;
+        colorize: Preferences.icon-colour;
+    }
+
+    label := Text {
+        x: root.icon.width > 0 ? 28px : 8px;
         height: parent.height;
         text: root.text;
         color: Theme.primary-text;
@@ -33,11 +42,13 @@ export struct MenuOption {
     icon: image,
     danger: bool,
     picture: bool,
+    square: bool,
     divided: bool,
 }
 
 export global Hint {
     in-out property <string> text;
+    in-out property <image> icon;
     in-out property <length> x;
     in-out property <length> y;
     in-out property <length> top;
@@ -49,6 +60,7 @@ export global Hint {
 
 export component TipArea inherits TouchArea {
     in property <string> tooltip;
+    in property <image> tooltip-icon;
 
     property <int> tip-id;
     property <bool> tipping: root.tooltip != "" && root.has-hover && !root.pressed;
@@ -60,6 +72,7 @@ export component TipArea inherits TouchArea {
 
     function show-tip() {
         Hint.text = root.tooltip;
+        Hint.icon = root.tooltip-icon;
         Hint.x = round((root.absolute-position.x + root.width / 2) / 1phx) * 1phx;
         Hint.y = round((root.absolute-position.y + root.height + 6px) / 1phx) * 1phx;
         Hint.top = round(root.absolute-position.y / 1phx) * 1phx;
@@ -96,6 +109,7 @@ export component HintLayer inherits Rectangle {
         x: round(clamp(Hint.x - self.width / 2, root.edge, max(root.edge, root.width - self.width - root.edge)) / 1phx) * 1phx;
         y: Hint.y + self.height > root.height - root.edge ? Hint.top - self.height - 6px : Hint.y;
         text: Hint.text;
+        icon: Hint.icon;
         shown: Hint.shown;
     }
 }
@@ -255,8 +269,8 @@ component MenuRow inherits Rectangle {
             Rectangle {
                 width: 20px;
                 height: 20px;
-                border-radius: 10px;
-                background: Theme.hover;
+                border-radius: root.option.square ? 0px : 10px;
+                background: root.option.square ? transparent : Theme.hover;
                 clip: true;
 
                 Image {

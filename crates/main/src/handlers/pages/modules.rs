@@ -1,4 +1,5 @@
 use crate::handlers::toasts;
+use crate::library::helpers::size_text;
 use crate::{
     MainWindow, ModuleDetail, ModuleImport, ModuleRow, ModuleWarning, Modules, Strings, ToastKind,
     ToastStyle,
@@ -617,14 +618,6 @@ fn warning_row(strings: &Strings<'_>, warn: Warn, file: &str, proxy: &str) -> Mo
         hint,
         danger: warn.danger(),
         action,
-    }
-}
-
-pub(super) fn size_text(bytes: u64) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} B"),
-        1024..1_048_576 => format!("{} KB", bytes.div_ceil(1024)),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
     }
 }
 
