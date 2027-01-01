@@ -3,7 +3,11 @@
 // https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Assets/Exports/Material/UMaterialInstance.cs
 // https://github.com/FabianFG/CUE4Parse/blob/master/CUE4Parse/UE4/Assets/Exports/Material/UMaterial.cs
 
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+
 use anyhow::{Context, Result, bail, ensure};
+use rayon::prelude::*;
 
 use crate::archive::Reader;
 use crate::properties::{self, Native, PropCtx, Property, Value};
@@ -16,7 +20,7 @@ const MAX_CHAIN: usize = 32;
 
 type ParamKey = (String, Option<i32>);
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct MaterialData {
     pub path: String,
     pub chain: Vec<String>,
@@ -74,7 +78,7 @@ fn push<T: Param>(out: &mut Vec<T>, param: T) {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Base {
     blend_mode: Option<String>,
     shading_model: Option<String>,
@@ -124,17 +128,100 @@ fn linear_color(v: &Value) -> Option<[f32; 4]> {
     }
 }
 
+#[derive(Default)]
+pub struct Cache(Mutex<HashMap<String, Arc<Link>>>);
+
+impl Cache {
+    fn get(&self, path: &str) -> Option<Arc<Link>> {
+        self.0.lock().ok()?.get(path).cloned()
+    }
+
+    fn insert(&self, path: String, link: Arc<Link>) {
+        if let Ok(mut links) = self.0.lock() {
+            links.insert(path, link);
+        }
+    }
+}
+
+struct Link {
+    data: MaterialData,
+    base: Base,
+    parent: Option<String>,
+}
+
+pub fn preload(vfs: &Vfs, paths: impl Iterator<Item = String>) {
+    let mut paths: HashSet<String> = paths.map(|p| normalize_path(&p)).collect();
+    for _ in 0..MAX_CHAIN {
+        paths = paths
+            .par_iter()
+            .filter_map(|path| load_link(vfs, path).ok()?.parent.clone())
+            .collect();
+    }
+}
+
+fn load_link(vfs: &Vfs, path: &str) -> Result<Arc<Link>> {
+    if let Some(link) = vfs.materials.get(path) {
+        return Ok(link);
+    }
+    
+    let link = Arc::new(read_link(vfs, path)?);
+    vfs.materials.insert(path.to_string(), link.clone());
+    
+    Ok(link)
+}
+
+fn read_link(vfs: &Vfs, path: &str) -> Result<Link> {
+    let mut data = MaterialData::default();
+    let pkg = vfs.load_package(path)?;
+    let export = pkg.find_export(&["MaterialInstanceConstant", "Material"])?;
+    let class = pkg.export_class(export);
+    let bytes = pkg.export_data(export)?;
+    let mut r = Reader::new(bytes);
+    let ctx = PropCtx {
+        pkg: &pkg,
+        usmap: vfs.usmap(),
+    };
+    
+    let props = ctx
+        .read_object(&mut r, &class, pkg.header.exports[export].object_flags)
+        .with_context(|| format!("{path}: {class} properties"))?;
+    if class.eq_ignore_ascii_case("Material") {
+        if r.bool32()
+            .with_context(|| format!("{path}: bSavedCachedExpressionData"))?
+        {
+            let cached = ctx
+                .read_struct_props(&mut r, "MaterialCachedExpressionData")
+                .with_context(|| format!("{path}: CachedExpressionData"))?;
+            read_cached(&mut data, &cached, path)
+                .with_context(|| format!("{path}: CachedExpressionData parameters"))?;
+        }
+        
+        return Ok(Link {
+            data,
+            base: material_base(&props),
+            parent: None,
+        });
+    }
+    
+    read_instance(&mut data, &pkg, &props, path)
+        .with_context(|| format!("{path}: parameter values"))?;
+    let parent = properties::find(&props, "Parent")
+        .and_then(Value::as_object)
+        .and_then(|i| pkg.object_path(i))
+        .map(|p| normalize_path(&p))
+        .with_context(|| format!("{path}: material instance has no parent"))?;
+
+    Ok(Link {
+        data,
+        base: instance_overrides(&props),
+        parent: Some(parent),
+    })
+}
+
 pub fn read(vfs: &Vfs, material_path: &str) -> Result<MaterialData> {
     let mut data = MaterialData {
         path: normalize_path(material_path),
-        chain: Vec::new(),
-        blend_mode: String::new(),
-        shading_model: String::new(),
-        opacity_mask_clip: 0.0,
-        two_sided: false,
-        textures: Vec::new(),
-        scalars: Vec::new(),
-        vectors: Vec::new(),
+        ..Default::default()
     };
     let mut base = Base::default();
     let mut next = Some(data.path.clone());
@@ -148,41 +235,18 @@ pub fn read(vfs: &Vfs, material_path: &str) -> Result<MaterialData> {
             "material parent cycle at {path}"
         );
         data.chain.push(path.clone());
-        let pkg = vfs.load_package(&path)?;
-        let export = pkg.find_export(&["MaterialInstanceConstant", "Material"])?;
-        let class = pkg.export_class(export);
-        let bytes = pkg.export_data(export)?;
-        let mut r = Reader::new(bytes);
-        let ctx = PropCtx {
-            pkg: &pkg,
-            usmap: vfs.usmap(),
-        };
-        let props = ctx
-            .read_object(&mut r, &class, pkg.header.exports[export].object_flags)
-            .with_context(|| format!("{path}: {class} properties"))?;
-        if class.eq_ignore_ascii_case("Material") {
-            base.fill(material_base(&props));
-            if r.bool32()
-                .with_context(|| format!("{path}: bSavedCachedExpressionData"))?
-            {
-                let cached = ctx
-                    .read_struct_props(&mut r, "MaterialCachedExpressionData")
-                    .with_context(|| format!("{path}: CachedExpressionData"))?;
-                read_cached(&mut data, &cached, &path)
-                    .with_context(|| format!("{path}: CachedExpressionData parameters"))?;
-            }
-            break;
+        let link = load_link(vfs, &path)?;
+        base.fill(link.base.clone());
+        for param in &link.data.textures {
+            push(&mut data.textures, param.clone());
         }
-        base.fill(instance_overrides(&props));
-        read_instance(&mut data, &pkg, &props, &path)
-            .with_context(|| format!("{path}: parameter values"))?;
-        next = Some(
-            properties::find(&props, "Parent")
-                .and_then(Value::as_object)
-                .and_then(|i| pkg.object_path(i))
-                .map(|p| normalize_path(&p))
-                .with_context(|| format!("{path}: material instance has no parent"))?,
-        );
+        for param in &link.data.scalars {
+            push(&mut data.scalars, param.clone());
+        }
+        for param in &link.data.vectors {
+            push(&mut data.vectors, param.clone());
+        }
+        next = link.parent.clone();
     }
     data.blend_mode = base.blend_mode.unwrap_or_else(|| "BLEND_Opaque".into());
     data.shading_model = base

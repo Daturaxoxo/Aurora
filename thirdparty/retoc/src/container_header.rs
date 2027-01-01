@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::Seek;
+use std::sync::{Arc, Mutex};
 use std::{
     collections::BTreeMap,
     io::{Cursor, Read, SeekFrom, Write},
@@ -37,13 +38,14 @@ pub struct FIoContainerHeader {
 }
 impl Readable for FIoContainerHeader {
     fn de<S: Read>(s: &mut S) -> Result<Self> {
-        Self::deserialize(s, None)
+        Self::deserialize(s, None, &StoreEntryPool::default())
     }
 }
 impl FIoContainerHeader {
     pub fn deserialize<S: Read>(
         s: &mut S,
         version_override: Option<EIoContainerHeaderVersion>,
+        pool: &StoreEntryPool,
     ) -> Result<Self> {
         let signature: u32 = s.de()?;
         let version: EIoContainerHeaderVersion;
@@ -80,7 +82,7 @@ impl FIoContainerHeader {
             new.redirect_name_map = FNameMap::create_from_names(EMappedNameType::Container, names);
         }
 
-        new.packages = StoreEntries::deserialize(s, version)?;
+        new.packages = StoreEntries::deserialize(s, version, pool)?;
 
         if version > EIoContainerHeaderVersion::Initial {
             if version >= EIoContainerHeaderVersion::OptionalSegmentPackages {
@@ -489,7 +491,22 @@ fn store_entry_layout(version: EIoContainerHeaderVersion) -> (usize, usize) {
     }
 }
 
-#[derive(Debug)]
+#[derive(Default)]
+pub struct StoreEntryPool(Mutex<HashMap<(usize, usize), Vec<Arc<RawStoreEntries>>>>);
+impl StoreEntryPool {
+    fn share(&self, raw: RawStoreEntries) -> Arc<RawStoreEntries> {
+        let mut pool = self.0.lock().unwrap();
+        let same_size = pool.entry((raw.ids.len(), raw.buffer.len())).or_default();
+        if let Some(shared) = same_size.iter().find(|other| ***other == raw) {
+            return shared.clone();
+        }
+        let shared = Arc::new(raw);
+        same_size.push(shared.clone());
+        shared
+    }
+}
+
+#[derive(Debug, PartialEq)]
 struct RawStoreEntries {
     version: EIoContainerHeaderVersion,
     ids: Vec<FPackageId>,
@@ -541,7 +558,7 @@ impl RawStoreEntries {
 #[derive(Debug, Default)]
 struct StoreEntries {
     decoded: BTreeMap<FPackageId, StoreEntry>,
-    raw: Option<RawStoreEntries>,
+    raw: Option<Arc<RawStoreEntries>>,
 }
 impl PartialEq for StoreEntries {
     fn eq(&self, other: &Self) -> bool {
@@ -601,7 +618,11 @@ impl StoreEntries {
         }
         self.decoded.insert(package_id, entry);
     }
-    fn deserialize<S: Read>(s: &mut S, version: EIoContainerHeaderVersion) -> Result<Self> {
+    fn deserialize<S: Read>(
+        s: &mut S,
+        version: EIoContainerHeaderVersion,
+        pool: &StoreEntryPool,
+    ) -> Result<Self> {
         let ids: Vec<FPackageId> = s.de()?;
         let buffer: Vec<u8> = s.de()?;
         let (_, entry_size) = store_entry_layout(version);
@@ -612,12 +633,12 @@ impl StoreEntries {
         sorted.sort_by_key(|&i| ids[i as usize]);
         Ok(Self {
             decoded: BTreeMap::new(),
-            raw: Some(RawStoreEntries {
+            raw: Some(pool.share(RawStoreEntries {
                 version,
                 ids,
                 sorted,
                 buffer,
-            }),
+            })),
         })
     }
     fn serialize<S: Write>(&self, s: &mut S, version: EIoContainerHeaderVersion) -> Result<()> {

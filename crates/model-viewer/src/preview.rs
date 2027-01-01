@@ -1,13 +1,18 @@
-use crate::blueprint::{MaterialOverride, Script, ScriptedOutfit, SlotOverrides};
+use crate::blueprint::{MaterialOverride, Script, ScriptedOutfit, SlotOverrides, Wardrobe};
 use crate::character::{self, Character};
+use crate::layers::LayerScript;
+use crate::material;
+use crate::menu::MeshMenu;
 use crate::mesh::MeshDetail;
 use crate::parts;
+use crate::texture::{Mip, TexFormat};
 use crate::{Aabb, MeshData, OverlayId, Package, Vfs};
 use anyhow::{Context, Result, anyhow, ensure};
 use log::warn;
 use rayon::prelude::*;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 const MAX_TEXTURE_SIZE: u32 = 2048;
 const MASKED_BLEND: &str = "BLEND_Masked";
@@ -15,6 +20,7 @@ const PART_SUFFIX: &str = "_p";
 const STATE_SUFFIX: &str = "_State01";
 const ATTACHMENT_RATIO: usize = 10;
 const MIN_COMBINED_OUTFITS: usize = 8;
+const SKIRT_LENGTH: &str = "Skirt length";
 const NO_MESH: &str = "the mod contains no mesh and no character textures";
 const OVERLAY_BLENDS: [&str; 2] = ["BLEND_Additive", "BLEND_Modulate"];
 
@@ -39,7 +45,13 @@ pub struct PreviewTexture {
     pub width: u32,
     pub height: u32,
     pub srgb: bool,
-    pub rgba: Vec<u8>,
+    pub pixels: PreviewPixels,
+}
+
+#[derive(Debug, Clone)]
+pub enum PreviewPixels {
+    Rgba8(Vec<u8>),
+    Blocks(TexFormat, Vec<Mip>),
 }
 
 #[derive(Debug, Clone)]
@@ -57,6 +69,173 @@ pub struct Outfit {
     pub name: Option<String>,
     meshes: Vec<String>,
     script: Option<ScriptedOutfit>,
+    wardrobe: Option<Choices>,
+    layers: Option<Layers>,
+    menu: Option<Menu>,
+}
+
+#[derive(Debug, Clone)]
+struct Menu {
+    script: Arc<MeshMenu>,
+    chosen: Vec<usize>,
+}
+
+#[derive(Debug, Clone)]
+struct Layers {
+    script: Arc<LayerScript>,
+    tab: usize,
+    on: Vec<bool>,
+    length: usize,
+}
+
+impl Layers {
+    fn switches(&self) -> Vec<Switch> {
+        let Some(tab) = self.script.tabs.get(self.tab) else {
+            return Vec::new();
+        };
+        
+        let mut switches: Vec<Switch> = tab
+            .pieces
+            .iter()
+            .zip(&self.on)
+            .enumerate()
+            .map(|(toggle, (piece, on))| Switch {
+                toggle,
+                name: piece.name.clone(),
+                count: 2,
+                index: usize::from(!on),
+            })
+            .collect();
+
+        if tab.lengths > 1 {
+            switches.push(Switch {
+                toggle: self.on.len(),
+                name: SKIRT_LENGTH.to_string(),
+                count: tab.lengths,
+                index: self.length,
+            });
+        }
+
+        switches
+    }
+
+    fn choose(&mut self, toggle: usize, option: usize) {
+        match self.on.get_mut(toggle) {
+            Some(on) => *on = option == 0,
+            None => self.length = option,
+        }
+    }
+
+    fn meshes(&self) -> Result<Vec<String>> {
+        let tab = self.script.tabs.get(self.tab).context(NO_MESH)?;
+        self.script.meshes(tab, &self.on, self.length)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Choices {
+    wardrobe: Arc<Wardrobe>,
+    meshes: Vec<String>,
+    chosen: Vec<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Switch {
+    pub toggle: usize,
+    pub name: String,
+    pub count: usize,
+    pub index: usize,
+}
+
+impl Outfit {
+    pub fn switches(&self) -> Vec<Switch> {
+        if let Some(layers) = &self.layers {
+            return layers.switches();
+        }
+
+        if let Some(menu) = &self.menu {
+            let choices = menu.script.choices.iter().zip(&menu.chosen);
+            return choices
+                .enumerate()
+                .map(|(toggle, (choice, &index))| Switch {
+                    toggle,
+                    name: choice.name.clone(),
+                    count: choice.options.len(),
+                    index,
+                })
+                .collect();
+        }
+
+        let Some(Choices {
+            wardrobe,
+            meshes,
+            chosen,
+        }) = &self.wardrobe
+        else {
+            return Vec::new();
+        };
+
+        let current = wardrobe.overrides(meshes, chosen);
+        wardrobe
+            .toggles
+            .iter()
+            .zip(chosen)
+            .enumerate()
+            .filter(|(toggle, _)| {
+                wardrobe
+                    .alternatives(*toggle, chosen)
+                    .any(|other| wardrobe.overrides(meshes, &other) != current)
+            })
+            .map(|(toggle, (t, &index))| Switch {
+                toggle,
+                name: t.name.clone(),
+                count: t.values.len(),
+                index,
+            })
+            .collect()
+    }
+
+    pub fn choose(&mut self, toggle: usize, option: usize) {
+        if let Some(layers) = &mut self.layers {
+            layers.choose(toggle, option);
+            return;
+        }
+
+        let chosen = match (&mut self.menu, &mut self.wardrobe) {
+            (Some(menu), _) => &mut menu.chosen,
+            (None, Some(choices)) => &mut choices.chosen,
+            (None, None) => return,
+        };
+        if let Some(chosen) = chosen.get_mut(toggle) {
+            *chosen = option;
+        }
+    }
+
+    fn overrides(&self) -> HashMap<String, SlotOverrides> {
+        let mut all = self
+            .wardrobe
+            .as_ref()
+            .map(|c| c.wardrobe.overrides(&c.meshes, &c.chosen))
+            .unwrap_or_default();
+        for mesh in &self.meshes {
+            let Some(scripted) = self.script.as_ref().and_then(|s| s.overrides(mesh)) else {
+                continue;
+            };
+            let slots = all.entry(mesh.clone()).or_default();
+            for (slot, change) in scripted {
+                let hidden = slots.get(slot).is_some_and(|s| s.hidden);
+                slots.insert(
+                    *slot,
+                    MaterialOverride {
+                        hidden,
+                        ..change.clone()
+                    },
+                );
+            }
+        }
+
+        all
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -127,7 +306,73 @@ fn group_outfit(group: &[&str]) -> Outfit {
         name: Some(outfit_name(name)),
         meshes: group.iter().map(|p| p.to_string()).collect(),
         script: None,
+        wardrobe: None,
+        layers: None,
+        menu: None,
     }
+}
+
+fn menu_outfit(character: &Character, mod_meshes: &[&str], script: &Script) -> Option<Outfit> {
+    let (menu, chosen, meshes) = script.menus.iter().find_map(|menu| {
+        let chosen = menu.defaults();
+        let meshes = menu.meshes(&chosen);
+        let picks_body = meshes.iter().any(|mesh| {
+            character::is_body(mesh) && mod_meshes.iter().any(|m| m.eq_ignore_ascii_case(mesh))
+        });
+        picks_body.then_some((menu, chosen, meshes))
+    })?;
+
+    let mut slots = character.clone();
+    for slot in &script.always_hidden {
+        slots.remove(slot);
+    }
+    for mesh in &meshes {
+        slots.remove(character::slot_of(mesh).unwrap_or(character::BODY));
+    }
+
+    Some(Outfit {
+        name: None,
+        meshes: slots.meshes().map(str::to_string).collect(),
+        script: None,
+        wardrobe: None,
+        layers: None,
+        menu: Some(Menu {
+            script: Arc::new(menu.clone()),
+            chosen,
+        }),
+    })
+}
+
+fn used_slots(mesh: &MeshData) -> impl Iterator<Item = usize> + '_ {
+    let sections = mesh.lods.first().map_or(&[][..], |l| &l.sections);
+    sections.iter().map(|s| s.material_index as usize)
+}
+
+fn slot_material<'a>(
+    mesh: &'a MeshData,
+    overrides: Option<&'a SlotOverrides>,
+    slot: usize,
+) -> Option<&'a String> {
+    let changed = overrides.and_then(|o| o.get(&slot));
+    if changed.is_some_and(|c| c.hidden) {
+        return None;
+    }
+
+    changed
+        .and_then(|c| c.material.as_ref())
+        .or(mesh.materials.get(slot)?.material_path.as_ref())
+}
+
+fn same_look(a: &MeshData, b: &MeshData) -> bool {
+    let (Some(x), Some(y)) = (a.lods.first(), b.lods.first()) else {
+        return false;
+    };
+
+    a.materials == b.materials
+        && x.sections == y.sections
+        && x.indices == y.indices
+        && x.positions == y.positions
+        && x.uvs == y.uvs
 }
 
 impl Vfs {
@@ -171,14 +416,16 @@ impl Vfs {
     }
 
     fn load_preview(&self, outfit: &Outfit) -> Result<PreviewModel> {
-        let mut parts = Vec::with_capacity(outfit.meshes.len());
+        let mut paths = match (&outfit.layers, &outfit.menu) {
+            (Some(layers), _) => layers.meshes()?,
+            (None, Some(menu)) => menu.script.meshes(&menu.chosen),
+            (None, None) => Vec::new(),
+        };
+        paths.extend(outfit.meshes.iter().cloned());
+        let mut parts = Vec::with_capacity(paths.len());
         let mut error = None;
-        let meshes: Vec<_> = outfit
-            .meshes
-            .par_iter()
-            .map(|path| self.load_mesh(path))
-            .collect();
-        for (path, mesh) in outfit.meshes.iter().zip(meshes) {
+        let meshes: Vec<_> = paths.par_iter().map(|path| self.load_mesh(path)).collect();
+        for (path, mesh) in paths.iter().zip(meshes) {
             match mesh {
                 Ok(m) => parts.push((path, m)),
                 Err(e) => {
@@ -199,9 +446,19 @@ impl Vfs {
             bounds: first.bounds,
         };
         let mut texture_paths = Vec::new();
+        let overrides = outfit.overrides();
+        let materials = parts.iter().flat_map(|(path, part)| {
+            let overrides = overrides.get(path.as_str());
+            used_slots(part).filter_map(move |i| slot_material(part, overrides, i).cloned())
+        });
+        material::preload(self, materials);
         for (path, part) in &parts {
-            let overrides = outfit.script.as_ref().and_then(|s| s.overrides(path));
-            self.append_part(&mut model, part, overrides, &mut texture_paths)?;
+            self.append_part(
+                &mut model,
+                part,
+                overrides.get(path.as_str()),
+                &mut texture_paths,
+            )?;
         }
         self.load_textures(&mut model, &texture_paths);
         Ok(model)
@@ -257,24 +514,23 @@ impl Vfs {
             .indices
             .extend(lod.indices.iter().map(|i| i + base_vertex));
 
-        let used: HashSet<usize> = lod
-            .sections
-            .iter()
-            .map(|s| s.material_index as usize)
-            .collect();
+        let used: HashSet<usize> = used_slots(mesh).collect();
         let looks: Vec<SlotLook> = mesh
             .materials
             .par_iter()
             .enumerate()
-            .map(|(i, slot)| {
+            .map(|(i, _)| {
                 if !used.contains(&i) {
                     return SlotLook::default();
                 }
                 let changed = overrides.and_then(|o| o.get(&i));
-                let material = changed
-                    .and_then(|c| c.material.as_ref())
-                    .or(slot.material_path.as_ref());
-                match material {
+                if changed.is_some_and(|c| c.hidden) {
+                    return SlotLook {
+                        hidden: true,
+                        ..Default::default()
+                    };
+                }
+                match slot_material(mesh, overrides, i) {
                     Some(path) => self.slot_look(path, changed),
                     None => SlotLook::default(),
                 }
@@ -331,7 +587,7 @@ impl Vfs {
             .par_iter()
             .map(|path| {
                 let pkg = self.load_package(path).ok()?;
-                Some(package_kind(&pkg).ok_or_else(|| Script::read(&pkg)))
+                Some(package_kind(&pkg).ok_or_else(|| Script::read(&pkg, self.usmap())))
             })
             .collect();
         for (path, content) in paths.iter().zip(contents) {
@@ -366,6 +622,18 @@ impl Vfs {
         mod_meshes: &[&str],
         script: &Script,
     ) -> Result<Outfits> {
+        if let Some(outfits) = self.layer_outfits(character, mod_meshes) {
+            return Ok(outfits);
+        }
+        
+        if let Some(outfit) = menu_outfit(character, mod_meshes, script) {
+            return Ok(Outfits {
+                list: vec![outfit],
+                default: 0,
+                parts: Vec::new(),
+            });
+        }
+
         let replaces_default =
             mod_meshes.is_empty() || mod_meshes.iter().any(|m| character.has_mesh(m));
         let mut groups = part_groups(mod_meshes);
@@ -395,8 +663,12 @@ impl Vfs {
                 name: None,
                 meshes: Vec::new(),
                 script: None,
+                wardrobe: None,
+                layers: None,
+                menu: None,
             });
             outfits.list.extend(groups.iter().map(|g| group_outfit(g)));
+            self.drop_copies(&mut outfits.list, character, script);
         }
         if let Some(split) = outfits.list.iter().position(|o| o.meshes.len() > 1) {
             outfits.default = split;
@@ -420,6 +692,7 @@ impl Vfs {
             })
             .collect();
 
+        let wardrobe = (!script.wardrobe.is_empty()).then(|| Arc::new(script.wardrobe.clone()));
         for outfit in &mut outfits.list {
             let mut slots = character.clone();
             let is_default = outfit.meshes.is_empty();
@@ -452,9 +725,89 @@ impl Vfs {
                 slots.remove(character::slot_of(path).unwrap_or(character::BODY));
             }
             outfit.meshes.extend(slots.meshes().map(str::to_string));
+            outfit.wardrobe = wardrobe.as_ref().map(|wardrobe| Choices {
+                wardrobe: wardrobe.clone(),
+                meshes: outfit
+                    .meshes
+                    .iter()
+                    .filter(|path| mod_meshes.iter().any(|m| m.eq_ignore_ascii_case(path)))
+                    .cloned()
+                    .collect(),
+                chosen: wardrobe.defaults(),
+            });
         }
         self.split_parts(&mut outfits);
         Ok(outfits)
+    }
+
+    fn layer_outfits(&self, character: &Character, mod_meshes: &[&str]) -> Option<Outfits> {
+        let in_mod = |mesh: &str| mod_meshes.iter().any(|m| m.eq_ignore_ascii_case(mesh));
+        let mut script = self
+            .overlay_scripts()
+            .into_iter()
+            .flat_map(|script| LayerScript::find(&script))
+            .find(|script| in_mod(&script.base))?;
+        script
+            .tabs
+            .retain(|tab| tab.pieces.iter().any(|p| in_mod(&p.mesh)));
+        
+        let mut slots = character.clone();
+        slots.remove(character::slot_of(&script.base).unwrap_or(character::BODY));
+        let meshes: Vec<String> = slots.meshes().map(str::to_string).collect();
+        let script = Arc::new(script);
+        let list: Vec<Outfit> = script
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(tab, t)| Outfit {
+                name: Some(t.name.clone()),
+                meshes: meshes.clone(),
+                script: None,
+                wardrobe: None,
+                layers: Some(Layers {
+                    script: script.clone(),
+                    tab,
+                    on: t.pieces.iter().map(|p| p.on).collect(),
+                    length: 0,
+                }),
+                menu: None,
+            })
+            .collect();
+        
+        (!list.is_empty()).then_some(Outfits {
+            list,
+            default: 0,
+            parts: Vec::new(),
+        })
+    }
+
+    fn drop_copies(&self, outfits: &mut Vec<Outfit>, character: &Character, script: &Script) {
+        if outfits.len() < 2 {
+            return;
+        }
+        
+        let bodies: Vec<Option<MeshData>> = outfits
+            .par_iter()
+            .map(|outfit| {
+                let path = match outfit.meshes.as_slice() {
+                    [] => character.mesh(character::BODY)?,
+                    [path] => path,
+                    _ => return None,
+                };
+                if script.outfit(path).is_some() {
+                    return None;
+                }
+                self.load_mesh(path).ok()
+            })
+            .collect();
+        let is_copy = |at: usize| {
+            let Some(body) = &bodies[at] else {
+                return false;
+            };
+            bodies[..at].iter().flatten().any(|b| same_look(b, body))
+        };
+        let mut copies = (0..bodies.len()).map(is_copy);
+        outfits.retain(|_| !copies.next().unwrap_or(false));
     }
 
     fn split_parts(&self, outfits: &mut Outfits) {
@@ -561,17 +914,19 @@ impl Vfs {
 
     fn load_preview_texture(&self, path: &str) -> Result<PreviewTexture> {
         let tex = self.read_texture(path, Some(MAX_TEXTURE_SIZE))?;
-        let m = tex
-            .mips
-            .first()
-            .with_context(|| format!("{path}: no mips"))?;
-        Ok(PreviewTexture {
-            width: m.width,
-            height: m.height,
-            srgb: tex.srgb,
-            rgba: tex
+        let pixels = if tex.format.is_bc_color() && tex.has_all_mips() {
+            PreviewPixels::Blocks(tex.format, tex.mips)
+        } else {
+            let rgba = tex
                 .decode_rgba8(0)
-                .with_context(|| format!("{path}: decode"))?,
+                .with_context(|| format!("{path}: decode"))?;
+            PreviewPixels::Rgba8(rgba)
+        };
+        Ok(PreviewTexture {
+            width: tex.width,
+            height: tex.height,
+            srgb: tex.srgb,
+            pixels,
         })
     }
 }

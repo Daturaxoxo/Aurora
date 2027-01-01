@@ -60,6 +60,10 @@ impl TexFormat {
         }
     }
 
+    pub fn is_bc_color(self) -> bool {
+        matches!(self, Self::Bc1 | Self::Bc3 | Self::Bc7)
+    }
+
     pub fn mip_size(self, width: u32, height: u32) -> usize {
         let (dim, bytes) = self.block();
         (width as usize).div_ceil(dim) * (height as usize).div_ceil(dim) * bytes
@@ -83,6 +87,13 @@ pub struct TextureData {
 }
 
 impl TextureData {
+    pub fn has_all_mips(&self) -> bool {
+        self.mips.len() as u32 == self.width.max(self.height).ilog2() + 1
+            && self.mips.iter().enumerate().all(|(i, m)| {
+                m.width == (self.width >> i).max(1) && m.height == (self.height >> i).max(1)
+            })
+    }
+
     pub fn decode_rgba8(&self, mip: usize) -> Result<Vec<u8>> {
         let m = self
             .mips
@@ -226,7 +237,7 @@ fn platform_data<'a>(
             .iter()
             .position(|(w, h, _)| *w.max(h) <= max_size)
             .unwrap_or(stored.len() - 1);
-        stored = vec![stored[keep]];
+        stored.drain(..keep);
     }
     let out = stored
         .into_iter()
@@ -272,7 +283,7 @@ fn decode_blocks(format: TexFormat, m: &Mip, decode: BlockDecoder) -> Result<Vec
     Ok(out)
 }
 
-fn decode_rgba8(format: TexFormat, m: &Mip) -> Result<Vec<u8>> {
+pub(crate) fn decode_rgba8(format: TexFormat, m: &Mip) -> Result<Vec<u8>> {
     let expected = format.mip_size(m.width, m.height);
     ensure!(
         m.data.len() >= expected,

@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use backend::retoc::{self, AesKeys, SharedStore, ZenReader};
 use log::{info, warn};
 
+use crate::material;
 use crate::pak::{self, PakFile};
 use crate::usmap::Usmap;
 use crate::{AssetEntry, Game, RawPackage};
@@ -60,16 +61,12 @@ struct Index {
 }
 
 impl Index {
-    fn build(layers: &mut [&mut Layer], group: Group, keep_packages: bool) -> Self {
+    fn build(layers: &[&Layer], group: Group) -> Self {
         let mut index = Index::default();
-        for (layer_idx, layer) in layers.iter_mut().enumerate() {
-            let packages = if keep_packages {
-                layer.zen_packages.clone()
-            } else {
-                std::mem::take(&mut layer.zen_packages)
-            };
-            for pkg in packages {
-                index.insert(pkg.game_path, &layer.name, Location::Zen(pkg.package_id));
+        for (layer_idx, layer) in layers.iter().enumerate() {
+            for pkg in &layer.zen_packages {
+                let location = Location::Zen(pkg.package_id);
+                index.insert(pkg.game_path.clone(), &layer.name, location);
             }
             for (pak_idx, pak) in layer.paks.iter().enumerate() {
                 for (mounted_lower, mounted) in pak.mounted_files() {
@@ -149,16 +146,17 @@ struct ModMount {
 }
 
 pub struct Vfs {
-    game: Game,
-    base: Vec<Layer>,
-    base_index: Index,
-    base_aliases: HashMap<String, u64>,
-    overlays: Vec<(OverlayId, Layer)>,
-    overlay_index: Index,
-    next_overlay: u64,
-    usmap: Option<Arc<Usmap>>,
-    zen: Option<ZenReader>,
-    mod_mount: Option<ModMount>,
+    pub game: Game,
+    pub base: Vec<Layer>,
+    pub base_index: Index,
+    pub base_aliases: HashMap<String, u64>,
+    pub overlays: Vec<(OverlayId, Layer)>,
+    pub overlay_index: Index,
+    pub next_overlay: u64,
+    pub usmap: Option<Arc<Usmap>>,
+    pub zen: Option<ZenReader>,
+    pub mod_mount: Option<ModMount>,
+    pub materials: material::Cache,
 }
 
 impl Vfs {
@@ -179,20 +177,17 @@ impl Vfs {
             }
             None => None,
         };
-        let mut base = match game {
+        let base = match game {
             Game::Nte => open_base_dirs(content_dir, keys)?,
             Game::SilverPalace => vec![open_sp_base(content_dir, keys)?],
         };
         let mut base_aliases = HashMap::new();
-        for layer in &mut base {
-            for pkg in std::mem::take(&mut layer.zen_packages) {
-                if retoc::package_id_from_path(&pkg.game_path) != pkg.package_id {
-                    base_aliases.insert(pkg.game_path.to_ascii_lowercase(), pkg.package_id);
-                }
+        for store in base.iter().filter_map(|l| l.store.as_deref()) {
+            for pkg in retoc::renamed_packages(store) {
+                base_aliases.insert(pkg.game_path.to_ascii_lowercase(), pkg.package_id);
             }
         }
-        base_aliases.shrink_to_fit();
-        let base_index = Index::build(&mut base.iter_mut().collect::<Vec<_>>(), Group::Base, false);
+        let base_index = Index::build(&base.iter().collect::<Vec<_>>(), Group::Base);
         let mut vfs = Self {
             game,
             base,
@@ -204,6 +199,7 @@ impl Vfs {
             usmap,
             zen: None,
             mod_mount: None,
+            materials: material::Cache::default(),
         };
         vfs.rebuild_overlays();
         Ok(vfs)
@@ -330,6 +326,17 @@ impl Vfs {
         Ok(paks)
     }
 
+    pub(crate) fn overlay_scripts(&self) -> Vec<String> {
+        let paks = self.overlays.iter().flat_map(|(_, layer)| &layer.paks);
+        paks.flat_map(|pak| {
+            pak.mounted_files()
+                .filter(|(path, _)| path.ends_with(".lua") || path.ends_with(".luac"))
+                .filter_map(move |(path, _)| pak.read_mounted(path).ok().flatten())
+        })
+        .map(|data| String::from_utf8_lossy(&data).into_owned())
+        .collect()
+    }
+
     pub(crate) fn game(&self) -> Game {
         self.game
     }
@@ -339,9 +346,9 @@ impl Vfs {
     }
 
     fn rebuild_overlays(&mut self) {
-        let mut overlays: Vec<&mut Layer> =
-            self.overlays.iter_mut().rev().map(|(_, l)| l).collect();
-        self.overlay_index = Index::build(&mut overlays, Group::Overlay, true);
+        let overlays: Vec<&Layer> = self.overlays.iter().rev().map(|(_, l)| l).collect();
+        self.overlay_index = Index::build(&overlays, Group::Overlay);
+        self.materials = material::Cache::default();
         let stores: Vec<SharedStore> = self
             .overlays
             .iter()
@@ -350,10 +357,12 @@ impl Vfs {
             .chain(self.base.iter())
             .filter_map(|l| l.store.clone())
             .collect();
+        let previous = self.zen.take();
         self.zen = (!stores.is_empty()).then(|| {
             ZenReader::new(
                 Box::new(retoc::LayeredStore::new(stores)),
                 self.game.engine_version(),
+                previous.as_ref(),
             )
         });
     }
@@ -580,7 +589,7 @@ fn open_sp_base(content_dir: &Path, keys: Option<&AesKeys>) -> Result<Layer> {
     let store: SharedStore = Arc::new(retoc::LayeredStore::new(containers));
     Ok(Layer {
         name: Arc::from("base"),
-        zen_packages: retoc::list_packages(&*store),
+        zen_packages: Vec::new(),
         store: Some(store),
         paks: Vec::new(),
     })
@@ -614,7 +623,11 @@ fn open_overlay_files(files: &[PathBuf], keys: Option<&AesKeys>, name: &str) -> 
     }
     let store = (!containers.is_empty())
         .then(|| Arc::new(retoc::LayeredStore::new(containers)) as SharedStore);
-    Ok(build_layer(files, store, keys, name))
+    let mut layer = build_layer(files, store, keys, name);
+    if let Some(store) = layer.store.as_deref() {
+        layer.zen_packages = retoc::list_packages(store);
+    }
+    Ok(layer)
 }
 
 fn open_layer_dir(dir: &Path, keys: Option<&AesKeys>, name: &str) -> Result<Layer> {
@@ -667,11 +680,6 @@ fn build_layer(
     keys: Option<&AesKeys>,
     name: &str,
 ) -> Layer {
-    let zen_packages = store
-        .as_deref()
-        .map(retoc::list_packages)
-        .unwrap_or_default();
-
     let mut pak_paths: Vec<&PathBuf> = files
         .iter()
         .filter(|p| has_extension(&enabled_path(p), "pak"))
@@ -694,14 +702,14 @@ fn build_layer(
         }
     }
     info!(
-        "mounted {name}: {} IoStore packages, {} readable .pak files",
-        zen_packages.len(),
+        "mounted {name}: {} IoStore containers, {} readable .pak files",
+        store.as_deref().map_or(0, |s| s.child_containers().count()),
         paks.len()
     );
     Layer {
         name: Arc::from(name),
         store,
-        zen_packages,
+        zen_packages: Vec::new(),
         paks,
     }
 }

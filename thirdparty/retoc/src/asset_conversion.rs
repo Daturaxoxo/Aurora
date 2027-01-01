@@ -48,6 +48,8 @@ struct FZenPackageContextMutableState {
     package_verse_paths_cache: HashMap<FPackageId, Arc<HashMap<u64, String>>>,
     package_verse_paths_failed_resolve: HashSet<FPackageId>,
 }
+#[derive(Clone, Default)]
+pub struct ScriptObjectCache(Arc<RwLock<Option<FZenPackageContextScriptObjects>>>);
 struct FZenPackageContextScriptObjects {
     script_objects: ZenScriptObjects,
     script_objects_resolved_as_classes: HashSet<FPackageObjectIndex>,
@@ -67,6 +69,13 @@ impl<'a> FZenPackageContext<'a> {
             package_lookup_locks: KeyMutex::new(),
             package_cell_verse_path_lookup_locks: KeyMutex::new(),
         }
+    }
+    pub fn script_objects(&self) -> ScriptObjectCache {
+        ScriptObjectCache(self.script_objects.clone())
+    }
+    pub fn with_script_objects(mut self, script_objects: ScriptObjectCache) -> Self {
+        self.script_objects = script_objects.0;
+        self
     }
     fn get_script_objects(
         &self,

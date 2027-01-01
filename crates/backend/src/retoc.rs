@@ -485,18 +485,28 @@ pub fn container_packages(store: &dyn IoStoreTrait) -> Vec<(String, Vec<ZenPacka
         .collect()
 }
 
+pub fn renamed_packages(store: &dyn IoStoreTrait) -> Vec<ZenPackageEntry> {
+    let chunks: Vec<ChunkInfo> = store.chunks_all().collect();
+    chunks
+        .par_iter()
+        .filter_map(package_entry)
+        .filter(|p| package_id_from_path(&p.game_path) != p.package_id)
+        .filter(|p| package_path(store, p.package_id).as_ref() == Some(&p.game_path))
+        .collect()
+}
+
 pub fn packages(store: &dyn IoStoreTrait) -> impl Iterator<Item = ZenPackageEntry> + '_ {
-    store
-        .chunks()
-        .filter(|c| c.id().get_chunk_type() == EIoChunkType::ExportBundleData)
-        .filter_map(|c| {
-            let path = c.path()?;
-            let game_path = mount_path_to_game_path(&path)?;
-            Some(ZenPackageEntry {
-                game_path,
-                package_id: c.id().get_chunk_id(),
-            })
-        })
+    store.chunks().filter_map(|c| package_entry(&c))
+}
+
+fn package_entry(chunk: &ChunkInfo) -> Option<ZenPackageEntry> {
+    if chunk.id().get_chunk_type() != EIoChunkType::ExportBundleData {
+        return None;
+    }
+    Some(ZenPackageEntry {
+        game_path: mount_path_to_game_path(&chunk.path()?)?,
+        package_id: chunk.id().get_chunk_id(),
+    })
 }
 
 pub fn mount_path_to_game_path(mount_path: &str) -> Option<String> {
@@ -546,11 +556,19 @@ pub struct ZenReader {
 }
 
 impl ZenReader {
-    pub fn new(store: Box<dyn IoStoreTrait>, version: EngineVersion) -> Self {
+    pub fn new(
+        store: Box<dyn IoStoreTrait>,
+        version: EngineVersion,
+        previous: Option<&Self>,
+    ) -> Self {
         let script_cells = build_verse_cell_store(&vec![]);
         let fallback = version.package_file_version();
+        let script_objects = previous
+            .map(|p| p.cell.borrow_dependent().script_objects())
+            .unwrap_or_default();
         let cell = ZenCell::new(store, |store| {
             FZenPackageContext::create(store.as_ref(), Some(fallback), Some(script_cells))
+                .with_script_objects(script_objects)
         });
         Self { cell }
     }

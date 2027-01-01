@@ -12,3 +12,4 @@ rayon = { workspace = true }
 aes = "0.8"
 texture2ddecoder = "0.1"
 glow = "0.18"
+mlua = { version = "0.12", features = ["lua54", "vendored"] }
