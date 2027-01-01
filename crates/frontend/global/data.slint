@@ -622,6 +622,7 @@ export struct BrowserMod {
     pictures: int,
     status: string,
     installed: bool,
+    cancellable: bool,
 }
 
 export struct BrowserFact {
@@ -642,6 +643,7 @@ export struct BrowserFile {
     archived: bool,
     status: string,
     installed: bool,
+    cancellable: bool,
 }
 
 export struct BrowserComment {
@@ -691,6 +693,8 @@ export global Browser {
     callback more-comments();
     callback show-replies(int);
     callback install-file(int);
+    callback cancel(int);
+    callback cancel-file(int);
 
     in-out property <[BrowserMod]> items;
     in-out property <string> query;
