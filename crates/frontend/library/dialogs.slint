@@ -35,7 +35,6 @@ export global Confirm {
         Confirm.note = "";
         Confirm.word = "";
         Confirm.open = true;
-        // always ask: 2-7 are reset data and the risky settings, 50+ and info are raised by the app itself
         if Confirm.shift-click && (owner < 2 || owner > 7) && owner < 50 && kind != ConfirmKind.info { Confirm.reply(true); }
     }
 
