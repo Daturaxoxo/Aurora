@@ -104,7 +104,7 @@ fn inject(
 
 #[cfg(windows)]
 fn start(engine: &dyn Engine, _: &dyn Launcher) -> Result<()> {
-    info!("Launching {engine} through AuroraHelper");
+    info!("Launching {engine} through AuroraEngine");
     let direct = direct(engine);
     crate::deployment::request(engine.id(), ipc::Action::Launch { direct }, &[])
 }

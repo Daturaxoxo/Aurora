@@ -10,8 +10,8 @@ use windows_sys::{Win32::UI::Shell::*, core::w};
 fn start(window: slint::Weak<MainWindow>) {
     std::thread::spawn(move || {
         match run() {
-            Ok(()) => log::warn!("AuroraHelper exited"),
-            Err(e) => log::error!("AuroraHelper failed: {e:#}"),
+            Ok(()) => log::warn!("AuroraEngine exited"),
+            Err(e) => log::error!("AuroraEngine failed: {e:#}"),
         }
         let _ = window.upgrade_in_event_loop(|w| w.set_helper_pending(true));
     });
@@ -50,8 +50,8 @@ pub fn connect() -> Result<()> {
     let helper = std::thread::spawn(run);
     while ipc::ready().is_err() {
         if helper.is_finished() {
-            helper.join().expect("AuroraHelper thread panicked")?;
-            bail!("AuroraHelper exited");
+            helper.join().expect("AuroraEngine thread panicked")?;
+            bail!("AuroraEngine exited");
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }

@@ -186,7 +186,7 @@ fn receive(pipe: &mut File, limit: u32) -> Result<Vec<u8>> {
 pub fn ready() -> Result<()> {
     ensure!(
         CHANNEL.lock().unwrap().is_some(),
-        "AuroraHelper is unavailable"
+        "AuroraEngine is unavailable"
     );
 
     Ok(())
@@ -198,7 +198,7 @@ pub fn call(request: Request, bytes: &[u8]) -> Result<()> {
 
 pub fn stream(request: Request, source: impl Read, size: u64) -> Result<()> {
     let mut channel = CHANNEL.lock().unwrap();
-    let pipe = channel.as_mut().context("AuroraHelper is unavailable")?;
+    let pipe = channel.as_mut().context("AuroraEngine is unavailable")?;
 
     let header = serde_json::to_vec(&request)?;
     ensure!(header.len() <= 1024 * 1024, "Request too large");
