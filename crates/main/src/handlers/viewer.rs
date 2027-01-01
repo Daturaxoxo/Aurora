@@ -41,7 +41,7 @@ struct Viewer {
 enum Request {
     Mod,
     Pak(String),
-    Outfit(String, Outfit),
+    Outfit(String, Box<Outfit>),
 }
 
 struct Loaded {
@@ -158,7 +158,7 @@ fn release(window_id: u64) {
             CURRENT.with_borrow_mut(|current| current.take_if(|viewer| viewer.id == window_id));
         drop(closed);
     });
-    
+
     let was_open = OPEN_WINDOW
         .compare_exchange(window_id, NO_WINDOW, Ordering::SeqCst, Ordering::SeqCst)
         .is_ok();
@@ -207,7 +207,10 @@ fn select_outfit(index: i32) {
         window.set_outfit_index(index);
         show_parts(viewer);
         show_loading(viewer);
-        Some((viewer.dir.clone(), Request::Outfit(pak.to_string(), outfit)))
+        Some((
+            viewer.dir.clone(),
+            Request::Outfit(pak.to_string(), Box::new(outfit)),
+        ))
     });
     if let Some((dir, request)) = request {
         start_load(dir, request);
@@ -258,7 +261,7 @@ fn show_parts(viewer: &Viewer) {
         })
         .collect();
     viewer.window.set_parts(ModelRc::new(VecModel::from(parts)));
-    
+
     let toggles: Vec<OutfitToggle> = viewer
         .outfits
         .get(index)

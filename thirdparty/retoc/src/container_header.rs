@@ -492,16 +492,15 @@ fn store_entry_layout(version: EIoContainerHeaderVersion) -> (usize, usize) {
 }
 
 #[derive(Default)]
-pub struct StoreEntryPool(Mutex<HashMap<(usize, usize), Vec<Arc<RawStoreEntries>>>>);
+pub struct StoreEntryPool(Mutex<Vec<Arc<RawStoreEntries>>>);
 impl StoreEntryPool {
     fn share(&self, raw: RawStoreEntries) -> Arc<RawStoreEntries> {
         let mut pool = self.0.lock().unwrap();
-        let same_size = pool.entry((raw.ids.len(), raw.buffer.len())).or_default();
-        if let Some(shared) = same_size.iter().find(|other| ***other == raw) {
+        if let Some(shared) = pool.iter().find(|other| ***other == raw) {
             return shared.clone();
         }
         let shared = Arc::new(raw);
-        same_size.push(shared.clone());
+        pool.push(shared.clone());
         shared
     }
 }

@@ -146,16 +146,16 @@ struct ModMount {
 }
 
 pub struct Vfs {
-    pub game: Game,
-    pub base: Vec<Layer>,
-    pub base_index: Index,
-    pub base_aliases: HashMap<String, u64>,
-    pub overlays: Vec<(OverlayId, Layer)>,
-    pub overlay_index: Index,
-    pub next_overlay: u64,
-    pub usmap: Option<Arc<Usmap>>,
-    pub zen: Option<ZenReader>,
-    pub mod_mount: Option<ModMount>,
+    game: Game,
+    base: Vec<Layer>,
+    base_index: Index,
+    base_aliases: HashMap<String, u64>,
+    overlays: Vec<(OverlayId, Layer)>,
+    overlay_index: Index,
+    next_overlay: u64,
+    usmap: Option<Arc<Usmap>>,
+    zen: Option<ZenReader>,
+    mod_mount: Option<ModMount>,
     pub materials: material::Cache,
 }
 

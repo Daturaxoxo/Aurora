@@ -418,7 +418,7 @@ fn bind_details(w: &MainWindow) {
     }));
     mods.on_open_folder(handler!(w, || {
         let game = STATE.with_borrow(|state| state.game.clone());
-        match manager(&game).and_then(|manager| PakMods::folder(manager)) {
+        match manager(&game).and_then(PakMods::folder) {
             Ok(dir) => open_folder(w, &dir),
             Err(e) => fail(w, &e),
         }
@@ -640,7 +640,7 @@ fn bind_remote(w: &MainWindow) {
                     if let Target::Addon(addon, _) = &job.target {
                         return addons::finished(&w, addon, &job);
                     }
-                    
+
                     if job.state == DownloadState::Completed {
                         browser::add_installed(&job.source);
                         toasts::show(
@@ -1062,7 +1062,7 @@ fn read(game: &str, manager: &dyn ModManager) -> Result<Loaded> {
         }
         sources.insert(found.id.clone(), source);
     }
-    
+
     for found in mods::list(&list.entries) {
         let key = format!("{}.character", found.id);
         if config::get::<String>(&File::mods(game), &key).is_some() {
@@ -1078,7 +1078,7 @@ fn read(game: &str, manager: &dyn ModManager) -> Result<Loaded> {
             details.save(game, &found.id);
         }
     }
-    
+
     let profiles = Profiles::load(game, manager)?;
     let names = (0..profiles.list.len())
         .map(|i| -> Result<Vec<SharedString>> {
