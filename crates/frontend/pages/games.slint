@@ -152,12 +152,16 @@ component Hero inherits Rectangle {
                 alignment: start;
 
                 ActionButton {
-                    primary: true;
-                    icon: root.game.launch-state == LaunchState.idle ? Icons.play : @image-url("");
+                    primary: root.game.launch-state != LaunchState.failed;
+                    destructive: root.game.launch-state == LaunchState.failed;
+                    icon: root.game.launch-state == LaunchState.running ? Icons.shared-stop
+                        : root.game.launch-state == LaunchState.failed ? Icons.shared-danger-thick
+                        : Icons.play;
                     busy: root.game.launch-state == LaunchState.launching || root.game.launch-state == LaunchState.stopping;
                     text: root.game.launch-state == LaunchState.launching ? Strings.app-launching
                         : root.game.launch-state == LaunchState.running ? Strings.app-stop
                         : root.game.launch-state == LaunchState.stopping ? Strings.app-stopping
+                        : root.game.launch-state == LaunchState.failed ? Strings.app-failed
                         : Strings.games-launch;
                     clicked => {
                         if root.game.launch-state == LaunchState.running {

@@ -693,7 +693,7 @@ component GamesBox inherits FrostedPanel {
             for game in Games.installed: GameCard {
                 game: game;
                 clicked => {
-                    if game.launch-state == LaunchState.idle {
+                    if game.launch-state == LaunchState.idle || game.launch-state == LaunchState.failed {
                         Games.launch(game.id);
                     }
                 }
