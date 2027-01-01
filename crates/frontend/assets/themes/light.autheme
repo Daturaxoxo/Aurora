@@ -1,0 +1,23 @@
+[definition]
+name: Light
+author: Aurora Team
+
+[theme]
+image: global/light
+background: ["#c2c2c2e6", "#d0d0d3e6"]
+border: ["#1a1a2030", "#1a1a2018"]
+shadow: #2b2b2baa
+primary_text: #292929
+secondary_text: #181818
+surface: #dededf
+backdrop: #ececef
+overlay: ["#ffffff33", "#ffffff4d"]
+accent: #3d4b94
+accent_strong: #1d4fc4
+danger: #a8242c
+warning: #7d4a05
+success: #0f5f2f
+favorite: #7f5900
+overhaul: #5a36a8
+adjustment: #0a5a67
+banner_glow: ["#cdbcf2", "#b9d4ee", "#f4cdbf"]

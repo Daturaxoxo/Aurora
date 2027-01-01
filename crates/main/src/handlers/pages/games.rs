@@ -1,7 +1,7 @@
-use crate::handlers::{config, toasts};
+use crate::handlers::{config, themes, toasts};
 use crate::{
     Confirm, ConfirmKind, Game, GameState, Games, LaunchState, MainWindow, Navigation, Page,
-    Strings, ToastKind, ToastStyle,
+    Strings, Theme, ToastKind, ToastStyle,
 };
 use engine::monitor::{self, GameStatus};
 use engine::{Engine, launcher};
@@ -131,8 +131,20 @@ fn load_art(window: slint::Weak<MainWindow>) {
         };
         
         decode(
+            include_bytes!("../../../../frontend/assets/backgrounds/global/default.png"),
+            |w, art| {
+                w.global::<Theme>().set_aurora(art);
+                themes::list(w);
+                themes::apply(w);
+            },
+        );
+        decode(
             include_bytes!("../../../../frontend/assets/backgrounds/nte/background.jpg"),
-            |w, art| w.global::<Games>().set_nte_art(art),
+            |w, art| {
+                w.global::<Games>().set_nte_art(art);
+                themes::list(w);
+                themes::apply(w);
+            },
         );
         decode(
             include_bytes!("../../../../frontend/assets/backgrounds/sp/background.jpg"),

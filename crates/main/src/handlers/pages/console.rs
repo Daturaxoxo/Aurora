@@ -103,7 +103,29 @@ fn mirror_appearance(main: &MainWindow, window: &ConsoleWindow) {
     window::resizable(window.window(), from.get_window_resizing());
 
     let (from, to) = (main.global::<Theme>(), window.global::<Theme>());
-    mirror!(from, to, get_image => set_image, get_image_frosted => set_image_frosted);
+    mirror!(from, to,
+        get_image => set_image,
+        get_image_frosted => set_image_frosted,
+        get_background_top => set_background_top,
+        get_background_bottom => set_background_bottom,
+        get_border_top => set_border_top,
+        get_border_bottom => set_border_bottom,
+        get_shadow => set_shadow,
+        get_primary_text => set_primary_text,
+        get_secondary_text => set_secondary_text,
+        get_surface => set_surface,
+        get_backdrop => set_backdrop,
+        get_scrim_top => set_scrim_top,
+        get_scrim_bottom => set_scrim_bottom,
+        get_accent => set_accent,
+        get_accent_strong => set_accent_strong,
+        get_danger => set_danger,
+        get_warning => set_warning,
+        get_success => set_success,
+        get_favorite => set_favorite,
+        get_overhaul => set_overhaul,
+        get_adjustment => set_adjustment,
+    );
 
     let loaded = language::loaded();
     if window.global::<Preferences>().get_language() != loaded {

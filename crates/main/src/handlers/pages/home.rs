@@ -56,7 +56,6 @@ fn period(hour: i8) -> i32 {
     }
 }
 
-// i know this code is sloppy/weird, should be improved later on (if you can wapr!!!!! <3<3<3!!!!! -datura)
 fn pick_greeting(main_window: &MainWindow) {
     let strings = main_window.global::<Strings>();
     let session = main_window.global::<Session>();

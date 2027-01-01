@@ -1,7 +1,7 @@
 use crate::handlers::{colors, shortcuts};
 use crate::{
     Browser, ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Modules,
-    Preferences, Shortcuts, Typography,
+    Preferences, Shortcuts, Theme, Typography,
 };
 use crate::{Games, MenuOption, Strings};
 use shared::config::{self, File, Value, key};
@@ -230,6 +230,7 @@ fn load(main_window: &MainWindow, game_only: bool) {
 }
 
 pub fn save(main_window: &MainWindow, game_only: bool) {
+    let theme = main_window.global::<Theme>();
     STATE.with_borrow_mut(|state| {
         let Some(state) = state else { return };
         for (i, field) in state.fields.iter().enumerate() {
@@ -241,8 +242,16 @@ pub fn save(main_window: &MainWindow, game_only: bool) {
                 continue;
             }
             let file = place(field);
+            let baseline = match field.key {
+                key::ICON_COLOUR => theme.get_icon_colour().encode(main_window, field.key),
+                key::BORDER_COLOUR => theme.get_window_border().encode(main_window, field.key),
+                key::WINDOW_RADIUS => theme.get_window_border_radius().encode(main_window, field.key),
+                key::WINDOW_BORDER => theme.get_window_border_thickness().encode(main_window, field.key),
+                key::FONT => theme.get_font().encode(main_window, field.key),
+                _ => state.baseline[i].clone(),
+            };
             match &current {
-                Some(value) if Some(value) != state.baseline[i].as_ref() => {
+                Some(value) if Some(value) != baseline.as_ref() => {
                     config::set(&file, field.key, value)
                 }
                 _ => config::remove(&file, field.key),

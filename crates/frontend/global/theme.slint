@@ -11,7 +11,13 @@ export global Theme {
     in-out property <color> shadow: #000000aa; 
     in-out property <color> primary-text: #ffffff; 
     in-out property <color> secondary-text: #d4d4d8;
-    in-out property <image> image: @image-url("../assets/backgrounds/global/blackhole.jpg");
+    out property <image> blackhole: @image-url("../assets/backgrounds/global/blackhole.jpg");
+    out property <image> midnight: @image-url("../assets/backgrounds/global/midnight.jpg");
+    out property <image> dark: @image-url("../assets/backgrounds/global/dark.jpg");
+    out property <image> light: @image-url("../assets/backgrounds/global/light.jpg");
+    out property <image> oled: @image-url("../assets/backgrounds/global/oled.jpg");
+    in-out property <image> aurora;
+    in-out property <image> image: blackhole;
     in-out property <image> image-frosted;
     in-out property <image> banner: @image-url("../assets/banners/banner.svg");
     in-out property <color> surface: background-bottom.with-alpha(1).mix(primary-text, 0.95);
@@ -47,6 +53,11 @@ export global Theme {
     in-out property <color> banner-glow-left: #7445d4;
     in-out property <color> banner-glow-center: #2d72ad;
     in-out property <color> banner-glow-right: #b75e42;
+    in-out property <color> window-border: border-top;
+    in-out property <float> window-border-radius: 8;
+    in-out property <float> window-border-thickness: 1;
+    in-out property <color> icon-colour: secondary-text;
+    in-out property <int> font: 1;
 
     // Derived Properties (do not change, these won't be set by a theme.)
     out property <brush> glass-background: @linear-gradient(180deg, background-top 0%, background-bottom 100%);

@@ -1000,6 +1000,14 @@ fn highlight(main_window: &MainWindow, text: &str) {
     lua.set_highlighted(styled);
 }
 
+pub fn repaint(main_window: &MainWindow) {
+    let (first, count) = SCRIPTS.with_borrow_mut(|scripts| {
+        scripts.painted = (0, 0);
+        scripts.view
+    });
+    scrolled(main_window, first, count);
+}
+
 fn scrolled(main_window: &MainWindow, first: usize, count: usize) {
     let (start, end) = SCRIPTS.with_borrow_mut(|scripts| {
         scripts.view = (first, count);

@@ -356,7 +356,7 @@ component Banner inherits Rectangle {
     }
 
     Rectangle {
-        background: Theme.shadow.with-alpha(0.62);
+        background: Theme.background-bottom.with-alpha(0.62);
     }
 
     Rectangle {
@@ -389,9 +389,9 @@ component Banner inherits Rectangle {
     Rectangle {
         background: @linear-gradient(
             90deg,
-            Theme.shadow.with-alpha(0.04) 0%,
-            Theme.shadow.with-alpha(0.03) 56%,
-            Theme.shadow.with-alpha(0.38) 100%
+            Theme.background-bottom.with-alpha(0.04) 0%,
+            Theme.background-bottom.with-alpha(0.03) 56%,
+            Theme.background-bottom.with-alpha(0.38) 100%
         );
     }
 
@@ -646,7 +646,7 @@ component GameCard inherits Rectangle {
     }
 
     Rectangle {
-        background: @linear-gradient(180deg, Theme.shadow.with-alpha(0) 40%, Theme.shadow.with-alpha(0.9) 100%);
+        background: @linear-gradient(180deg, Theme.background-bottom.with-alpha(0) 40%, Theme.background-bottom.with-alpha(0.9) 100%);
     }
 
     Rectangle {

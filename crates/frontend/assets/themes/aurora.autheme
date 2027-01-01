@@ -1,0 +1,28 @@
+[definition]
+name: Aurora
+author: Aurora Team
+
+[theme]
+image: global/default
+background: ["#070a0aeb", "#0b090fef"]
+border: ["#ffffff1c", "#ffffff0b"]
+shadow: #000000aa
+primary_text: #f4f5f6
+secondary_text: #b4b8bd
+surface: #131518
+backdrop: #060709
+overlay: ["#05060966", "#05060999"]
+accent: #5ebd95
+accent_strong: #4a90e0
+danger: #e5484d
+warning: #dd9a3c
+success: #3fbf74
+favorite: #ecc566
+overhaul: #9a7de6
+adjustment: #35b0c9
+banner_glow: ["#00000000", "#47177d", "#25906f"]
+window_border: #ffffff1c
+window_border_radius: 8
+window_border_thickness: 1
+icon_colour: #b4b8bd
+font: Segoe UI Variable

@@ -235,6 +235,11 @@ pub fn get<T: DeserializeOwned>(file: &File, key: &str) -> Option<T> {
         .and_then(|value| value.try_into().ok())
 }
 
+pub fn stored(file: &File, key: &str) -> bool {
+    overrides().contains_key(&(file.clone(), key.to_string()))
+        || with_entry(file, |entry| lookup(&entry.table, key).is_some())
+}
+
 pub fn default<T: DeserializeOwned>(file: &File, key: &str) -> Option<T> {
     lookup(defaults(file), key)
         .cloned()

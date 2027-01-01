@@ -181,6 +181,8 @@ export enum ToastStyle {
 }
 
 export struct ToastItem {
+    dismiss: string,
+    seconds: int,
     id: int,
     owner: int,
     kind: ToastKind,
@@ -520,7 +522,7 @@ component ToastView inherits Rectangle {
     property <bool> behind: !root.spread && root.item.depth > 0;
     property <bool> leaving: root.item.leaving;
     property <bool> entered;
-    property <duration> total: max(Preferences.app-notification-duration * 1s, 1s);
+    property <duration> total: root.item.seconds > 0 ? root.item.seconds * 1s : max(Preferences.app-notification-duration * 1s, 1s);
     property <duration> left: root.total;
     property <length> gap: 8px;
 
@@ -661,16 +663,22 @@ component ToastView inherits Rectangle {
                         }
                         if root.item.action != "": HorizontalLayout {
                             padding-top: 6px;
+                            spacing: 6px;
                             alignment: start;
                             ToastButton {
                                 text: root.item.action;
                                 hover(on) => { root.action-hover = on; }
                                 clicked => { root.acted(); }
                             }
+                            if root.item.dismiss != "": ToastButton {
+                                text: root.item.dismiss;
+                                hover(on) => { root.close-hover = on; }
+                                clicked => { Toast.leave(root.item.id); }
+                            }
                         }
                     }
 
-                    VerticalLayout {
+                    if root.item.dismiss == "": VerticalLayout {
                         alignment: start;
                         ToastClose {
                             hover(on) => { root.close-hover = on; }

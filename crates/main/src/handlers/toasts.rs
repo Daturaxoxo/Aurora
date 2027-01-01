@@ -121,6 +121,13 @@ pub fn show_action(
     )
 }
 
+pub fn hold(id: i32, seconds: i32, dismiss: &str) {
+    update(id, |item| {
+        item.seconds = seconds;
+        item.dismiss = dismiss.into();
+    });
+}
+
 // [PRIVATE]
 #[allow(clippy::too_many_arguments)]
 fn push(

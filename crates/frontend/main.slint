@@ -3,7 +3,7 @@ import { Sizes, Typography, Motion, Preferences, Config, HomeLayout, Backdrop, S
 import { Icons } from "global/icons.slint";
 import { Strings, Greeting } from "global/translations.slint";
 import { Navigation, Page } from "global/navigation.slint";
-import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, LaunchState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Mods, ModMigration, ModRow, ModStatus, ModGroup, ModProfile, ModCharacter, ModIcon, ModIconSource, ModDetail, ModFile, ModChange, ModChangeLine, TextBlock, TextKind, ChangeKind, Browser, BrowserMod, BrowserDetail, BrowserComment, BrowserFact, BrowserFile, Addons, AddonRow, AddonDetail, Console, LogLevel, LogRow } from "global/data.slint";
+import { LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, ColorText, Files, PathKind, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, LaunchState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Mods, ModMigration, ModRow, ModStatus, ModGroup, ModProfile, ModCharacter, ModIcon, ModIconSource, ModDetail, ModFile, ModChange, ModChangeLine, TextBlock, TextKind, ChangeKind, Browser, BrowserMod, BrowserDetail, BrowserComment, BrowserFact, BrowserFile, Addons, AddonRow, AddonDetail, Console, LogLevel, LogRow, Themes, ThemeChoice } from "global/data.slint";
 import { PromptDialog, ConfirmDialog, Confirm, ConfirmKind, LaunchDialog } from "library/dialogs.slint";
 import { HomePage } from "pages/home.slint";
 import { ChangelogPage } from "pages/changelog.slint";
@@ -20,7 +20,7 @@ import { ConsolePage, ConsoleWindow } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu, MenuOption, HintLayer, ToastHost, Toast, ToastItem, ToastKind, ToastStyle } from "library/overlays.slint";
 import { ModelViewer, ModelViewerWindow, OutfitPart } from "pages/viewer.slint";
 import { WindowButton, MacButtons } from "library/controls.slint";
-export { Icons, Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, LaunchState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Mods, ModMigration, ModRow, ModStatus, ModGroup, ModProfile, ModCharacter, ModIcon, ModIconSource, ModDetail, ModFile, ModChange, ModChangeLine, TextBlock, TextKind, ChangeKind, Browser, BrowserMod, BrowserDetail, BrowserComment, BrowserFact, BrowserFile, Addons, AddonRow, AddonDetail, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption, Toast, ToastItem, ToastKind, ToastStyle, ModelViewer, ModelViewerWindow, OutfitPart }
+export { Icons, Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, LaunchState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Mods, ModMigration, ModRow, ModStatus, ModGroup, ModProfile, ModCharacter, ModIcon, ModIconSource, ModDetail, ModFile, ModChange, ModChangeLine, TextBlock, TextKind, ChangeKind, Browser, BrowserMod, BrowserDetail, BrowserComment, BrowserFact, BrowserFile, Addons, AddonRow, AddonDetail, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption, Toast, ToastItem, ToastKind, ToastStyle, ModelViewer, ModelViewerWindow, OutfitPart, Themes, ThemeChoice }
 
 component SectionLabel inherits Rectangle {
     in property <string> text;
@@ -229,6 +229,7 @@ export component MainWindow inherits Window {
     callback launch();
     callback stop();
     callback frost-changed();
+    callback theme-changed();
     title: Strings.app-name;
     icon: Icons.logo;
     preferred-width: 1320px;
@@ -248,8 +249,10 @@ export component MainWindow inherits Window {
     property <brush> sidebar-glass: @linear-gradient(180deg, root.chrome-mid 0%, Theme.background-bottom 100%);
     property <bool> frosted: Preferences.background-whole-window && Preferences.frosted-glass && Theme.image-frosted.width > 0;
     property <int> frost-blur: Preferences.frost-blur;
+    property <int> theme: Preferences.theme;
 
     changed frost-blur => { root.frost-changed(); }
+    changed theme => { root.theme-changed(); }
     property <Page> page: Navigation.current;
     property <bool> advanced: Preferences.advanced-options;
     property <int> confirm-answers: Confirm.answers;

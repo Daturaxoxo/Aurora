@@ -1,0 +1,20 @@
+[definition]
+name: Midnight
+author: Aurora Team
+
+[theme]
+image: global/midnight
+background: ["#030303e6", "#070708e6"]
+border: ["#ffffff1f", "#ffffff0c"]
+shadow: #000000aa
+primary_text: #ffffff
+secondary_text: #d4d4d8
+accent: #e1f2ed
+accent_strong: #3b82f6
+danger: #ee4937
+warning: #e8a020
+success: #22c55e
+favorite: #ffd75e
+overhaul: #a78bfa
+adjustment: #2dd4bf
+banner_glow: ["#7445d4", "#2d72ad", "#b75e42"]

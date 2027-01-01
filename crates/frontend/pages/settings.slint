@@ -4,8 +4,8 @@ import { Strings } from "../global/translations.slint";
 import { Icons } from "../global/icons.slint";
 import { Navigation } from "../global/navigation.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
-import { TextField, ActionButton, HotkeyField, Hotkey, Slider, PathPicker, PillSwitch, FontPicker, ThemeGrid, ThemeChoice } from "../library/controls.slint";
-import { Games, Links, LaunchOptions, Build, Changelog, Console, Languages, AppWindow, ModMigration } from "../global/data.slint";
+import { TextField, ActionButton, HotkeyField, Hotkey, Slider, PathPicker, PillSwitch, FontPicker, ThemeGrid } from "../library/controls.slint";
+import { Games, Links, LaunchOptions, Build, Changelog, Console, Languages, AppWindow, ModMigration, Themes, ThemeChoice } from "../global/data.slint";
 import { Confirm, ConfirmKind } from "../library/dialogs.slint";
 import { Toast, ToastKind, ToastStyle } from "../library/overlays.slint";
 import { SettingsCard, SettingRow, InfoKind, PersonRow, LinkGrid, DropdownRow, ToggleRow, CheckRow, SliderRow, ColorRow } from "../library/layout.slint";
@@ -405,20 +405,16 @@ export component SettingsPage inherits Rectangle {
     property <length> top: 58px;
     property <length> tabs-width: 220px;
     property <length> pane-width: root.width - root.margin * 2 - root.tabs-width - 12px;
-    property <[ThemeChoice]> app-themes: [
-        { id: 0, name: "Aurora", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/global/blackhole.jpg"), glass: #0c0c0e, accent: #e1f2ed, second: #f4f4f5, third: #a1a1aa, light: false },
-        { id: 1, name: "Midnight", author: "Aurora Team", url: "", art: Games.nte-art, glass: #0b1020, accent: #818cf8, second: #e0e7ff, third: #64748b, light: false },
-        { id: 2, name: "Ember", author: "Aurora Team", url: "", art: Games.sp-art, glass: #1a0f0a, accent: #fb923c, second: #fde68a, third: #f5f5f4, light: false },
-        { id: 3, name: "Love", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/global/blackhole.jpg"), glass: #1c0d12, accent: #fb7185, second: #fecdd3, third: #f5f5f4, light: false },
-        { id: 4, name: "Grove", author: "Aurora Team", url: "", art: Games.nte-art, glass: #0c1510, accent: #4ade80, second: #d9f99d, third: #a8a29e, light: false },
-        { id: 5, name: "Amethyst", author: "Aurora Team", url: "", art: Games.sp-art, glass: #140e1e, accent: #c084fc, second: #e9d5ff, third: #a1a1aa, light: false },
-        { id: 6, name: "Paper", author: "Aurora Team", url: "", art: @image-url("../assets/backgrounds/global/blackhole.jpg"), glass: #f4f4f5, accent: #2563eb, second: #18181b, third: #71717a, light: true },
-        { id: 7, name: "Desert", author: "Daturaxoxo", url: "https://github.com/Daturaxoxo", art: Games.nte-art, glass: #1a140c, accent: #60a5fa, second: #fef3c7, third: #d6b48a, light: false },
-        { id: 8, name: "Sakura", author: "Daturaxoxo", url: "https://github.com/Daturaxoxo", art: Games.sp-art, glass: #1c1216, accent: #60a5fa, second: #fce7f3, third: #f9a8d4, light: false },
-    ];
+    property <int> picked-theme;
+
+    function pick-theme(id: int) {
+        root.picked-theme = id;
+        Themes.pick(id, false);
+    }
+
     property <[ThemeChoice]> game-themes: [
-        { id: 9, name: "Neverness To Everness", author: "Aurora Team", url: "", art: Games.nte-art, glass: #0b1020, accent: #22d3ee, second: #f0abfc, third: #e0f2fe, light: false },
-        { id: 10, name: "Silver Palace", author: "Aurora Team", url: "", art: Games.sp-art, glass: #120e1c, accent: #a78bfa, second: #fcd34d, third: #e5e7eb, light: false },
+        { id: 2, name: "Neverness To Everness", author: "Aurora Team", url: "", art: Games.nte-art, glass: #0b1020, accent: #22d3ee, second: #f0abfc, third: #e0f2fe, light: false },
+        { id: 3, name: "Silver Palace", author: "Aurora Team", url: "", art: Games.sp-art, glass: #120e1c, accent: #a78bfa, second: #fcd34d, third: #e5e7eb, light: false },
     ];
     property <int> tab: Navigation.settings-tab;
     property <bool> on-windows: Platform.os == OperatingSystemType.windows;
@@ -466,6 +462,7 @@ export component SettingsPage inherits Rectangle {
         if Confirm.answer-owner == 5 { Config.third-party-modules = true; }
         if Confirm.answer-owner == 6 { Config.skip-version-checks = true; }
         if Confirm.answer-owner == 7 { Config.loader-proxy = Games.extended-proxy; }
+        if Confirm.answer-owner == 8 { Themes.pick(root.picked-theme, true); }
     }
 
     changed proxy => {
@@ -875,20 +872,20 @@ export component SettingsPage inherits Rectangle {
                         title: Strings.settings-app-theme;
                         description: Strings.settings-app-theme-hint;
                         modified: Preferences.theme != 0;
-                        reset => { Preferences.theme = 0; }
+                        reset => { root.pick-theme(0); }
 
                         VerticalLayout {
                             spacing: 16px;
 
                             ThemeGrid {
                                 title: Strings.theme-app;
-                                themes: root.app-themes;
+                                themes: Themes.app;
                                 selected: Preferences.theme;
                                 available-width: root.pane-width - 36px;
                                 by-text: Strings.theme-by;
                                 show-all-text: Strings.theme-show-all;
                                 show-less-text: Strings.theme-show-less;
-                                picked(id) => { Preferences.theme = id; }
+                                picked(id) => { root.pick-theme(id); }
                             }
                             ThemeGrid {
                                 title: Strings.theme-game;
@@ -898,7 +895,7 @@ export component SettingsPage inherits Rectangle {
                                 by-text: Strings.theme-by;
                                 show-all-text: Strings.theme-show-all;
                                 show-less-text: Strings.theme-show-less;
-                                picked(id) => { Preferences.theme = id; }
+                                picked(id) => { root.pick-theme(id); }
                             }
                             ThemeGrid {
                                 title: Strings.theme-yours;
@@ -911,20 +908,30 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                     }
+                    SettingRow {
+                        shown: Themes.reloadable;
+                        title: Strings.settings-reload-theme;
+                        description: Strings.settings-reload-theme-hint;
+                        ActionButton {
+                            icon: Icons.shared-refresh;
+                            text: Strings.settings-reload;
+                            clicked => { Themes.reload(); }
+                        }
+                    }
                     ColorRow {
                         search-id: "settings-icon-colours";
                         title: Strings.settings-icon-colours;
                         description: Strings.settings-icon-colours-hint;
                         value <=> Preferences.icon-colour;
-                        default-value: Theme.secondary-text;
+                        default-value: Theme.icon-colour;
                     }
                     SettingRow {
                         stacked: true;
                         search-id: "settings-font";
                         title: Strings.settings-font;
                         description: Strings.settings-font-hint;
-                        modified: Preferences.font != 1;
-                        reset => { Preferences.font = 1; }
+                        modified: Preferences.font != Theme.font;
+                        reset => { Preferences.font = Theme.font; }
 
                         FontPicker {
                             available-width: root.pane-width - 36px;
@@ -1025,7 +1032,7 @@ export component SettingsPage inherits Rectangle {
                         maximum: 24;
                         unit: " px";
                         value <=> Preferences.window-radius;
-                        default-value: 8;
+                        default-value: Theme.window-border-radius;
                     }
                     SliderRow {
                         search-id: "settings-border-thickness";
@@ -1035,7 +1042,7 @@ export component SettingsPage inherits Rectangle {
                         maximum: 4;
                         unit: " px";
                         value <=> Preferences.window-border;
-                        default-value: 1;
+                        default-value: Theme.window-border-thickness;
                     }
                     ColorRow {
                         search-id: "settings-border-colour";
@@ -1043,7 +1050,7 @@ export component SettingsPage inherits Rectangle {
                         description: Strings.settings-border-colour-hint;
                         alpha: true;
                         value <=> Preferences.border-colour;
-                        default-value: Theme.border-top;
+                        default-value: Theme.window-border;
                     }
                     ToggleRow {
                         search-id: "settings-whole-window";

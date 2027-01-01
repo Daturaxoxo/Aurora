@@ -1,0 +1,20 @@
+[definition]
+name: OLED
+author: Aurora Team
+
+[theme]
+image: global/oled
+background: ["#000000e6", "#000000e6"]
+border: ["#ffffff1f", "#ffffff0c"]
+shadow: #000000aa
+primary_text: #ffffff
+secondary_text: #d4d4d8
+accent: #ffffff
+accent_strong: #4a85e4
+danger: #ee4937
+warning: #e8a020
+success: #22c55e
+favorite: #ffd75e
+overhaul: #a78bfa
+adjustment: #2dd4bf
+banner_glow: ["#824deb", "#3c94e0", "#e47554"]

@@ -5,6 +5,26 @@
 
 import { MenuOption } from "../library/overlays.slint";
 
+export struct ThemeChoice {
+    id: int,
+    name: string,
+    author: string,
+    url: string,
+    art: image,
+    glass: color,
+    accent: color,
+    second: color,
+    third: color,
+    light: bool,
+}
+
+export global Themes {
+    in property <[ThemeChoice]> app;
+    in property <bool> reloadable;
+    callback reload();
+    callback pick(int, bool);
+}
+
 export enum ChangeKind {
     added,
     improved,

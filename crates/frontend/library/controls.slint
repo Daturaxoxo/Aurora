@@ -3,7 +3,7 @@ import { Motion, Typography, Gestures, Hotkey, Shortcuts, Preferences, Sounds } 
 import { Icons } from "../global/icons.slint";
 import { Menu, MenuOption, TipArea, Hint } from "overlays.slint";
 import { Strings } from "../global/translations.slint";
-import { Files, PathKind, ColorText } from "../global/data.slint";
+import { Files, PathKind, ColorText, ThemeChoice } from "../global/data.slint";
 
 export component CenteredText {
     in property <string> text;
@@ -2188,19 +2188,6 @@ export component FontPicker inherits Rectangle {
     }
 }
 
-export struct ThemeChoice {
-    id: int,
-    name: string,
-    author: string,
-    url: string,
-    art: image,
-    glass: color,
-    accent: color,
-    second: color,
-    third: color,
-    light: bool,
-}
-
 component ThemeCard inherits Rectangle {
     in property <ThemeChoice> theme;
     in property <bool> selected;
@@ -2209,7 +2196,7 @@ component ThemeCard inherits Rectangle {
 
     property <bool> hovered: touch.has-hover;
     property <bool> lit: root.hovered || root.selected;
-    property <color> ink: root.theme.light ? root.theme.glass.darker(0.85) : Theme.primary-text;
+    property <color> ink: root.theme.light ? root.theme.second : #ffffff;
     property <length> bar: round(root.height * 0.13 / 1phx) * 1phx;
 
     touch := TouchArea {
@@ -2308,7 +2295,7 @@ component ThemeCard inherits Rectangle {
                     overflow: elide;
                 }
                 Text {
-                    text: root.by-text + " " + root.theme.author;
+                    text: root.by-text + " " + (root.theme.author == "" ? Strings.theme-unknown : root.theme.author);
                     color: root.ink.with-alpha(0.6);
                     font-size: 10px;
                     overflow: elide;

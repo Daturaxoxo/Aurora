@@ -93,7 +93,10 @@ fn migrate(userdata: &Path, root: &Path) -> io::Result<()> {
         }
     }
 
-    copy_folder(&userdata.join("themes"), &root.join("themes"))?;
+    copy_folder(
+        &userdata.join("themes"),
+        &root.join("themes").join("backgrounds"),
+    )?;
     copy_folder(&userdata.join("icons"), &root.join("icons"))?;
     let modules = root.join("games").join(GAME).join("modules");
     for legacy in [
@@ -125,6 +128,8 @@ fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
         let name = entry.file_name().to_string_lossy().into_owned();
         if entry.file_type()?.is_dir() {
             copy_folder(&entry.path(), &to.join(&name))?;
+        } else if name.to_lowercase().ends_with(".autheme") {
+            copy_verified(&entry.path(), &config::root().join("themes").join("metadata"), &name)?;
         } else {
             copy_verified(&entry.path(), to, &name)?;
         }

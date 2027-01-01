@@ -32,15 +32,11 @@ gaming = true
 theme = { default = "aurora", options = [
     "aurora",
     "midnight",
-    "ember",
-    "love",
-    "grove",
-    "amethyst",
-    "paper",
-    "desert",
-    "sakura",
     "nte",
     "silver-palace",
+    "dark",
+    "oled",
+    "light",
 ] }
 font = "Segoe UI Variable Text"
 background = { default = "black-hole", options = ["black-hole"] }

@@ -127,16 +127,16 @@ export global Preferences {
     in-out property <float> windows-notification-duration: 3;
 
     in-out property <int> theme: 0;
-    in-out property <int> font: 1;
+    in-out property <int> font: Theme.font;
     in-out property <int> background: 0;
     in-out property <bool> mac-buttons: false;
     in-out property <bool> mac-real-layout: false;
     in-out property <bool> mac-colours: false;
     in-out property <bool> show-app-version: false;
-    in-out property <float> window-radius: 8;
-    in-out property <float> window-border: 1;
-    in-out property <color> border-colour: Theme.border-top;
-    in-out property <color> icon-colour: Theme.secondary-text;
+    in-out property <float> window-radius: Theme.window-border-radius;
+    in-out property <float> window-border: Theme.window-border-thickness;
+    in-out property <color> border-colour: Theme.window-border;
+    in-out property <color> icon-colour: Theme.icon-colour;
     out property <color> icon-dim: icon-colour.transparentize(0.3);
     out property <color> icon-hover: icon-colour.mix(Theme.primary-text, 0.8);
     in-out property <bool> animations: true;

@@ -9,7 +9,7 @@ use handlers::pages::{
     addons, browser, console, downloads, games, home, lua, mods, modules, settings,
 };
 use handlers::{
-    colors, config, files, fonts, language, links, shortcuts, sounds, toasts, viewer, window,
+    colors, config, files, fonts, language, links, shortcuts, sounds, themes, toasts, viewer, window,
 };
 use library::effects;
 use log::*;
@@ -46,6 +46,7 @@ fn main() -> Result<(), slint::PlatformError> {
     fonts::register_cjk_fallbacks();
     let main_window = MainWindow::new()?;
     config::register(&main_window);
+    themes::register(&main_window);
     if let Some(engine) = engine::active() {
         std::thread::spawn(move || engine::refresh(engine));
     }
