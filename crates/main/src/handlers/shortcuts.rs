@@ -1,4 +1,4 @@
-use crate::{Console, Hotkey, MainWindow, Menu, Preferences, Shortcuts};
+use crate::{Confirm, Console, Hotkey, MainWindow, Menu, Preferences, Shortcuts};
 use shared::config::{self, File, Value, key};
 use slint::winit_030::winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use slint::winit_030::winit::keyboard::{Key, ModifiersState, NamedKey};
@@ -146,8 +146,17 @@ pub fn listen(
             }
             _ => EventResult::Propagate,
         },
+        WindowEvent::MouseInput { button: MouseButton::Left, .. } => {
+            if let Some(w) = main.upgrade() {
+                w.global::<Confirm>().set_shift_click(modifiers.get().shift_key());
+            }
+            EventResult::Propagate
+        }
         WindowEvent::KeyboardInput { event, .. } => {
             main.upgrade().map_or(EventResult::Propagate, |w| {
+                if event.state == ElementState::Pressed && !event.repeat {
+                    w.global::<Confirm>().set_shift_click(false);
+                }
                 handle(&w, event, modifiers.get(), escape_closes(&w))
             })
         }
