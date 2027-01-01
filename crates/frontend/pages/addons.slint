@@ -6,7 +6,7 @@ import { Addons, AddonRow } from "../global/data.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { ActionButton, Toggle, TextField, Badge, Dropdown, ProgressBar } from "../library/controls.slint";
 import { Gate, SectionTitle } from "../library/layout.slint";
-import { Confirm, ConfirmKind } from "../library/dialogs.slint";
+import { Confirm, ConfirmKind, DialogShell } from "../library/dialogs.slint";
 
 component AddonItem inherits Rectangle {
     in property <AddonRow> addon;
@@ -522,6 +522,7 @@ export component AddonsPage inherits Rectangle {
 
     changed answers => {
         if Confirm.answer && Confirm.answer-owner == 41 { Addons.remove(); }
+        if Confirm.answer && Confirm.answer-owner == 53 { Addons.migrate(); }
     }
 
     Text {
@@ -572,5 +573,33 @@ export component AddonsPage inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+export component AddonMigrationDialog inherits DialogShell {
+    open: Addons.migrating;
+    sticky: true;
+    title: Strings.addons-migrate-title;
+    hint: Addons.migrate-name;
+    opened => { root.take-focus(); }
+
+    VerticalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                text: Strings.addons-migrate-addon + " " + Addons.migrate-current + " " + Strings.addons-migrate-of + " " + Addons.migrate-total;
+                color: Theme.secondary-text;
+                font-size: 12px;
+            }
+            Text {
+                text: round(clamp(Addons.migrate-progress, 0, 1) * 100) + "%";
+                color: Theme.accent-strong;
+                font-size: 12px;
+                font-weight: 600;
+            }
+        }
+        ProgressBar { value: Addons.migrate-progress; }
     }
 }

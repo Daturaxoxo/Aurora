@@ -5,8 +5,8 @@ use crate::handlers::toasts;
 use crate::library::helpers::{model, size_text};
 use crate::library::images;
 use crate::{
-    AddonDetail, AddonRow, Addons, DownloadState, MainWindow, MenuOption, Strings, ToastKind,
-    ToastStyle,
+    AddonDetail, AddonRow, Addons, Confirm, ConfirmKind, DownloadState, MainWindow, MenuOption,
+    Navigation, Page, Strings, ToastKind, ToastStyle,
 };
 use anyhow::Context;
 use engine::addons::{self, Addon, Record};
@@ -14,7 +14,7 @@ use log::*;
 use shared::config::{self, File, key};
 use shared::downloads;
 use slint::{ComponentHandle, Image};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,12 +39,17 @@ struct State {
 thread_local! {
     static STATE: RefCell<State> = RefCell::default();
     static BANNERS: RefCell<HashMap<String, Option<Image>>> = RefCell::default();
+    static ASKED: Cell<bool> = const { Cell::new(false) };
 }
 
 // [PUBLIC]
 pub fn register(w: &MainWindow) {
     let addons = w.global::<Addons>();
-    addons.on_refresh(handler!(w, || refresh(w)));
+    addons.on_refresh(handler!(w, || {
+        refresh(w);
+        ask_migrate(w);
+    }));
+    addons.on_migrate(handler!(w, || migrate(w)));
     addons.on_select(handler!(w, |index| {
         STATE.with_borrow_mut(|state| {
             state.selected = usize::try_from(index)
@@ -158,6 +163,79 @@ pub fn finished(w: &MainWindow, addon: &Addon, job: &Job) {
 }
 
 // [PRIVATE]
+fn ask_migrate(w: &MainWindow) {
+    if ASKED.replace(true) {
+        return;
+    }
+
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let Some(names) = addons::v2::pending() else {
+            return;
+        };
+        
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            if names.is_empty() {
+                return migrate(&w);
+            }
+            let confirm = w.global::<Confirm>();
+            if confirm.get_open() || w.global::<Navigation>().get_current() != Page::Addons {
+                ASKED.set(false);
+                return;
+            }
+            let strings = w.global::<Strings>();
+            confirm.invoke_ask(
+                53,
+                ConfirmKind::Info,
+                strings.get_addons_migrate_ask(),
+                strings.get_addons_migrate_ask_text(),
+                strings.get_addons_migrate_ask_button(),
+            );
+            confirm.set_note(names.join(", ").into());
+        });
+    });
+}
+
+fn migrate(w: &MainWindow) {
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let _installing = installer::INSTALLING.lock().unwrap();
+        let result = addons::v2::migrate(|step| {
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                let addons = w.global::<Addons>();
+                addons.set_migrate_current(step.current as i32);
+                addons.set_migrate_total(step.total as i32);
+                addons.set_migrate_name(step.name.into());
+                addons.set_migrate_progress(step.value);
+                addons.set_migrating(true);
+            });
+        });
+        let Some((imported, failed)) = result else {
+            return;
+        };
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            w.global::<Addons>().set_migrating(false);
+            STATE.with_borrow_mut(|state| state.checked = None);
+            refresh(&w);
+
+            let strings = w.global::<Strings>();
+            if imported > 0 {
+                let done = strings.get_addons_migrate_done();
+                toasts::show(&w, ToastKind::Success, ToastStyle::Card, &done, "");
+            }
+            if !failed.is_empty() {
+                toasts::show(
+                    &w,
+                    ToastKind::Warning,
+                    ToastStyle::Card,
+                    &strings.get_addons_migrate_failed(),
+                    &failed.join(", "),
+                );
+            }
+        });
+    });
+}
+
 fn fail(w: &MainWindow, game: &str, addon: &Addon, title: &str, error: &str) {
     error!("addons: {title}: {}: {error}", addon.name);
     toasts::show(

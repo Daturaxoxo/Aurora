@@ -4,8 +4,9 @@ use serde_json::{Map, Value as Json};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-const GAME: &str = "nte";
+pub const GAME: &str = "nte";
 pub const MIGRATED: &str = "v2.migrated";
+pub const ADDONS_MIGRATED: &str = "v2.addons";
 
 // [PUBLIC]
 pub fn from_v2() {
@@ -25,18 +26,34 @@ pub fn from_v2() {
     }
 }
 
+pub fn v2_location() -> Option<PathBuf> {
+    let v2 = read(&config::root().join("UserData")).ok()?;
+    let location = v2.get("app_location")?.as_str()?;
+    (!location.is_empty()).then(|| location.into())
+}
+
+pub fn v2_variant(game: &str) -> Option<String> {
+    let v2 = read(&config::root().join("UserData")).ok()?;
+    let variants = field(&v2, game, "addon_variants")?;
+    Some(variants.get("optsc")?.as_str()?.into())
+}
+
 // [PRIVATE]
-fn migrate(userdata: &Path, root: &Path) -> io::Result<()> {
+fn read(userdata: &Path) -> io::Result<Map<String, Json>> {
     let text = fs::read_to_string(userdata.join("config.json"))?;
-    let v2: Map<String, Json> =
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(io::Error::other)?;
-    let profile = v2
-        .get("games")
-        .and_then(|games| games.get(GAME))
-        .and_then(Json::as_object)
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(io::Error::other)
+}
+
+fn field(v2: &Map<String, Json>, game: &str, name: &str) -> Option<Json> {
+    v2.get("games")
+        .and_then(|games| games.get(game)?.get(name))
+        .or_else(|| v2.get(name).filter(|_| game == GAME))
         .cloned()
-        .unwrap_or_default();
-    let field = |name: &str| profile.get(name).or_else(|| v2.get(name)).cloned();
+}
+
+fn migrate(userdata: &Path, root: &Path) -> io::Result<()> {
+    let v2 = read(userdata)?;
+    let field = |name: &str| field(&v2, GAME, name);
 
     let mut mods = config::snapshot(&File::mods(GAME));
     for (source, slot) in [("mod_display_names", "name"), ("mod_notes", "note")] {
