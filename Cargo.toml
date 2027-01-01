@@ -14,9 +14,16 @@ members = [
     "thirdparty/retoc",
 ]
 default-members = [
-    "crates/main", "crates/backend", "crates/shared", "crates/ui", "crates/helper",
-    "crates/installer", "crates/updater", "crates/model-viewer",
-    "crates/engine", "thirdparty/retoc",
+    "crates/main",
+    "crates/backend",
+    "crates/shared",
+    "crates/ui",
+    "crates/helper",
+    "crates/installer",
+    "crates/updater",
+    "crates/model-viewer",
+    "crates/engine",
+    "thirdparty/retoc",
 ]
 
 [workspace.dependencies]
@@ -29,6 +36,7 @@ slint = { version = "1.19.1", default-features = false, features = [
     "unstable-winit-030",
 ] }
 slint-build = "1.19.1"
+winresource = "0.1"
 open = "5"
 rfd = { version = "0.17", default-features = false, features = [
     "xdg-portal",
@@ -38,8 +46,8 @@ log = "0.4"
 jiff = "1.0"
 anyhow = "1.0"
 rayon = "1.12"
-serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 toml = "1.2.3"
 
 retoc = { path = "thirdparty/retoc" }

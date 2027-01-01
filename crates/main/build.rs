@@ -4,6 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const METADATA: &str = "../METADATA.toml";
 const CHARACTERS: &str = "../frontend/assets/characters";
+#[cfg(windows)]
+const ICON: &str = "../frontend/assets/icons/logo.ico";
 
 fn build_id() -> String {
     let mut hasher = RandomState::new().build_hasher();
@@ -74,6 +76,15 @@ fn main() {
         "cargo:rustc-env=AURORA_NIGHTLY={}",
         !channel.eq_ignore_ascii_case("stable")
     );
+
+    #[cfg(windows)]
+    {
+        println!("cargo:rerun-if-changed={ICON}");
+        winresource::WindowsResource::new()
+            .set_icon(ICON)
+            .compile()
+            .expect("failed to embed the app icon");
+    }
 
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");
