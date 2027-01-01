@@ -10,6 +10,7 @@ use shared::config::{File, key};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) {
@@ -147,13 +148,44 @@ fn launch(window: slint::Weak<MainWindow>, engine: &'static dyn Engine, allow_mi
             return;
         }
         match launcher::launch(engine, false, allow_mismatch) {
-            Ok(None) => {}
+            Ok(None) => {
+                while monitor::status(engine) == GameStatus::Launching {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                if monitor::status(engine) == GameStatus::Idle {
+                    let _ = window.upgrade_in_event_loop(move |w| {
+                        let message = w.global::<Strings>().get_app_launch_timeout();
+                        launch_failed(&w, engine.id(), &message);
+                    });
+                }
+            }
             Ok(Some(file)) => {
                 let file = file.display().to_string();
                 let _ = window.upgrade_in_event_loop(move |w| ask_mismatch(&w, engine.id(), &file));
             }
-            // @daturas display a nice toast error here plz
-            Err(e) => error!("Failed to launch: {e:#}"),
+            Err(e) => {
+                error!("Failed to launch: {e:#}");
+                let message = format!("{e:#}");
+                let _ = window
+                    .upgrade_in_event_loop(move |w| launch_failed(&w, engine.id(), &message));
+            }
+        }
+    });
+}
+
+fn launch_failed(main_window: &MainWindow, id: &'static str, message: &str) {
+    toasts::show(
+        main_window,
+        ToastKind::Danger,
+        ToastStyle::Card,
+        &main_window.global::<Strings>().get_app_launch_failed(),
+        message,
+    );
+    set_state(main_window, id, Some(LaunchState::Idle), LaunchState::Failed);
+    let weak = main_window.as_weak();
+    slint::Timer::single_shot(Duration::from_secs(5), move || {
+        if let Some(w) = weak.upgrade() {
+            set_state(&w, id, Some(LaunchState::Failed), LaunchState::Idle);
         }
     });
 }
@@ -227,12 +259,16 @@ fn apply_status(main_window: &MainWindow, id: &str, status: GameStatus) {
         GameStatus::Running => LaunchState::Running,
         GameStatus::Stopping => LaunchState::Stopping,
     };
+    set_state(main_window, id, None, state);
+}
+
+fn set_state(main_window: &MainWindow, id: &str, from: Option<LaunchState>, state: LaunchState) {
     let games = main_window.global::<Games>();
     for model in [games.get_supported(), games.get_installed()] {
         let rows: Vec<(usize, Game)> = model
             .iter()
             .enumerate()
-            .filter(|(_, game)| game.id == id)
+            .filter(|(_, game)| game.id == id && from.is_none_or(|from| game.launch_state == from))
             .collect();
         for (index, mut game) in rows {
             game.launch_state = state;

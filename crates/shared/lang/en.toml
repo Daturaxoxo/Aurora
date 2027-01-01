@@ -7,6 +7,9 @@ launch = "Launch"
 launching = "Launching…"
 stop = "Stop game"
 stopping = "Stopping…"
+failed = "Failed"
+launch-failed = "Couldn't launch the game"
+launch-timeout = "The game didn't start. Please try again."
 
 [section]
 general = "General"

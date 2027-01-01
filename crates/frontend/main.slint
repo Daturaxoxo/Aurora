@@ -163,7 +163,8 @@ component LaunchButton inherits Rectangle {
     height: 32px;
     border-radius: 8px;
     opacity: root.busy ? 0.6 : 1;
-    background: root.busy ? Theme.accent
+    background: root.state == LaunchState.failed ? (touch.pressed ? Theme.danger-pressed : Theme.danger)
+        : root.busy ? Theme.accent
         : touch.pressed ? Theme.accent-pressed
         : touch.has-hover ? Theme.accent-hover
         : Theme.accent;
@@ -187,13 +188,15 @@ component LaunchButton inherits Rectangle {
         padding-right: 14px;
         spacing: 8px;
 
-        if root.state == LaunchState.idle: Rectangle {
+        if !root.busy: Rectangle {
             width: 12px;
             Image {
                 width: 12px;
                 height: 12px;
                 y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
-                source: Icons.play;
+                source: root.state == LaunchState.running ? Icons.shared-stop
+                    : root.state == LaunchState.failed ? Icons.shared-danger-thick
+                    : Icons.play;
                 colorize: Theme.text-on-accent;
             }
         }
@@ -201,6 +204,7 @@ component LaunchButton inherits Rectangle {
             text: root.state == LaunchState.launching ? Strings.app-launching
                 : root.state == LaunchState.running ? Strings.app-stop
                 : root.state == LaunchState.stopping ? Strings.app-stopping
+                : root.state == LaunchState.failed ? Strings.app-failed
                 : Strings.app-launch;
             color: Theme.text-on-accent;
             font-size: 13px;
