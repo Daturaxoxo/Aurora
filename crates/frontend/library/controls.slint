@@ -194,6 +194,7 @@ export component ActionButton inherits Rectangle {
     in property <bool> busy;
     in property <bool> enabled: true;
     in property <bool> wide;
+    in property <length> label-width;
     in property <string> tooltip;
     callback clicked();
 
@@ -239,17 +240,26 @@ export component ActionButton inherits Rectangle {
 
         if root.has-icon: Rectangle {
             width: 14px;
-            Image {
-                y: floor((parent.height - self.height) / 2 / 1phx) * 1phx;
-                width: 14px;
-                height: 14px;
-                source: root.busy ? Icons.shared-refresh : root.icon;
-                colorize: root.ink;
-                transform-rotation: root.busy ? -mod(animation-tick() / 1ms, 900) / 900 * 360deg : root.icon-rotation;
-                animate colorize { duration: Motion.hover; }
+            Rectangle {
+                x: -4px;
+                width: 22px;
+                height: parent.height;
+                clip: true;
+
+                Image {
+                    x: 4px;
+                    y: floor((parent.height - self.height) / 2 / 1phx) * 1phx;
+                    width: 14px;
+                    height: 14px;
+                    source: root.busy ? Icons.shared-refresh : root.icon;
+                    colorize: root.ink;
+                    transform-rotation: root.busy ? -mod(animation-tick() / 1ms, 900) / 900 * 360deg : root.icon-rotation;
+                    animate colorize { duration: Motion.hover; }
+                }
             }
         }
         if root.text != "": CenteredText {
+            min-width: root.label-width;
             text: root.text;
             color: root.ink;
             font-weight: 600;
