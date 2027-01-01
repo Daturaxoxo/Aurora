@@ -50,6 +50,14 @@ component InstallButton inherits ActionButton {
     icon: root.installed ? Icons.shared-check : Icons.modbrowser-download;
     text: root.status != "" ? root.status : Strings.browser-install;
     busy: root.status != "" && !root.installed;
+    label-width: root.busy ? ceil(widest.preferred-width / 1phx) * 1phx : 0px;
+
+    widest := Text {
+        visible: false;
+        text: "100%";
+        font-size: 12px;
+        font-weight: 600;
+    }
 }
 
 component CancelButton inherits ActionButton {
