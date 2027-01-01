@@ -45,7 +45,6 @@ export enum GameState {
     not-installed,
     installing,
     installed,
-    update-available,
 }
 
 export enum LaunchState {
@@ -114,7 +113,7 @@ export global Games {
             version: "1.0.0",
             cover: @image-url("../assets/games/cover/SP.jpg"),
             art-y: 0.2,
-            state: GameState.update-available,
+            state: GameState.installed,
         },
     ];
     in-out property <[Game]> installed;

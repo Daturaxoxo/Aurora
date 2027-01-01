@@ -11,19 +11,13 @@ global States {
     public pure function color(state: GameState) -> color {
         if state == GameState.installed { return Theme.success; }
         if state == GameState.installing { return Theme.accent-strong; }
-        if state == GameState.update-available { return Theme.warning; }
         return Theme.tertiary-text;
     }
 
     public pure function label(game: Game) -> string {
-        if game.state == GameState.installed { return Strings.games-up-to-date; }
+        if game.state == GameState.installed { return Strings.games-installed; }
         if game.state == GameState.installing { return Strings.games-installing + " " + round(game.progress * 100) + "%"; }
-        if game.state == GameState.update-available { return Strings.games-update-available; }
         return Strings.games-not-installed;
-    }
-
-    public pure function ready(state: GameState) -> bool {
-        return state == GameState.installed || state == GameState.update-available;
     }
 }
 
@@ -171,11 +165,6 @@ component Hero inherits Rectangle {
                         }
                     }
                 }
-                if root.game.state == GameState.update-available: ActionButton {
-                    icon: Icons.sidebar-downloads;
-                    text: Strings.games-update;
-                    clicked => { Games.install(root.shown-index); }
-                }
                 ActionButton {
                     text: Strings.games-verify;
                     clicked => { Games.verify(root.shown-index); }
@@ -235,7 +224,7 @@ component GameRow inherits Rectangle {
 
     property <length> gap: 8px;
     property <length> card-height: 88px;
-    property <bool> ready: States.ready(root.game.state);
+    property <bool> ready: root.game.state == GameState.installed;
 
     height: root.collapsed ? 0px : root.card-height + root.gap;
     clip: true;
@@ -322,11 +311,6 @@ component GameRow inherits Rectangle {
                         icon: Icons.shared-switch;
                         text: Strings.games-switch;
                         clicked => { Games.switch(root.index); }
-                    }
-                    if root.game.state == GameState.update-available: ActionButton {
-                        icon: Icons.sidebar-downloads;
-                        text: Strings.games-update;
-                        clicked => { Games.install(root.index); }
                     }
                     if root.ready: ActionButton {
                         text: Strings.games-verify;
