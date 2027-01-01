@@ -18,11 +18,65 @@ export struct ThemeChoice {
     light: bool,
 }
 
+export struct ThemeColour {
+    key: string,
+    index: int,
+    title: string,
+    value: color,
+    base: color,
+    alpha: bool,
+}
+
+export struct ThemeFeature {
+    key: string,
+    title: string,
+    options: [MenuOption],
+    choice: int,
+    range: bool,
+    value: float,
+    minimum: float,
+    maximum: float,
+    step: float,
+    unit: string,
+}
+
 export global Themes {
     in property <[ThemeChoice]> app;
-    in property <bool> reloadable;
+    in property <[ThemeChoice]> yours;
     callback reload();
     callback pick(int, bool);
+    callback import();
+    callback export();
+    callback open-folder();
+
+    in property <bool> editable;
+    in property <string> current;
+    in-out property <int> page;
+    in-out property <string> name;
+    in-out property <string> author;
+    in property <[MenuOption]> arts;
+    in-out property <int> background;
+    in property <int> theme-background;
+    in-out property <int> art;
+    in property <int> base-art;
+    in property <[MenuOption]> fonts;
+    in-out property <int> font;
+    in property <int> base-font;
+    in-out property <float> radius;
+    in property <float> base-radius;
+    in-out property <float> thickness;
+    in property <float> base-thickness;
+    in-out property <[ThemeColour]> colours;
+    in-out property <[ThemeFeature]> features;
+    callback copy();
+    callback delete();
+    callback show-page(int);
+    callback choose-art();
+    callback set(string, string, string);
+    callback set-colour(string, int, color);
+    callback set-art(int);
+    callback set-background(int);
+    callback set-feature(string, int, float);
 }
 
 export enum ChangeKind {

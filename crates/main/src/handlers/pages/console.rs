@@ -104,7 +104,7 @@ fn mirror_appearance(main: &MainWindow, window: &ConsoleWindow) {
 
     let (from, to) = (main.global::<Theme>(), window.global::<Theme>());
     mirror!(from, to,
-        get_image => set_image,
+        get_art => set_art,
         get_image_frosted => set_image_frosted,
         get_background_top => set_background_top,
         get_background_bottom => set_background_bottom,

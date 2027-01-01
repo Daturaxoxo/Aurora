@@ -807,6 +807,7 @@ export component SettingRow inherits Rectangle {
 }
 
 export component ExpandRow inherits Rectangle {
+    in property <string> search-id;
     in property <string> title;
     in property <string> description;
     in-out property <bool> open;
@@ -866,6 +867,12 @@ export component ExpandRow inherits Rectangle {
             animate x, y, width, height, border-radius, opacity { duration: Motion.toggle; easing: ease-out-quart; }
             animate background { duration: Motion.hover; }
         }
+    }
+
+    Glow {
+        y: 0;
+        height: root.header;
+        target: root.search-id;
     }
 
     if root.divider: Rectangle {

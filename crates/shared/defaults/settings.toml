@@ -39,7 +39,7 @@ theme = { default = "aurora", options = [
     "light",
 ] }
 font = "Segoe UI Variable Text"
-background = { default = "black-hole", options = ["black-hole"] }
+background = ""
 mac_buttons = false
 mac_real_layout = false
 mac_colours = false
@@ -50,6 +50,8 @@ window_border = 1
 background_whole_window = true
 frosted_glass = true
 frost_blur = 3
+blur_background = false
+background_blur = 3
 banner_clock = true
 home_layout = "spacious"
 animations = true

@@ -4,11 +4,11 @@ import { Strings } from "../global/translations.slint";
 import { Icons } from "../global/icons.slint";
 import { Navigation, Page } from "../global/navigation.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
-import { TextField, ActionButton, HotkeyField, Hotkey, Slider, PathPicker, PillSwitch, FontPicker, ThemeGrid } from "../library/controls.slint";
+import { TextField, ActionButton, HotkeyField, Hotkey, Slider, PathPicker, PillSwitch, Dropdown, FontPicker, ThemeGrid } from "../library/controls.slint";
 import { Games, Links, LaunchOptions, Build, Changelog, Console, Languages, AppWindow, ModMigration, Themes, ThemeChoice } from "../global/data.slint";
 import { Confirm, ConfirmKind } from "../library/dialogs.slint";
 import { Toast, ToastKind, ToastStyle } from "../library/overlays.slint";
-import { SettingsCard, SettingRow, InfoKind, PersonRow, LinkGrid, DropdownRow, ToggleRow, CheckRow, SliderRow, ColorRow } from "../library/layout.slint";
+import { SettingsCard, SettingRow, InfoKind, PersonRow, LinkGrid, DropdownRow, ToggleRow, CheckRow, SliderRow, ColorRow, ExpandRow } from "../library/layout.slint";
 
 export struct SearchEntry {
     id: string,
@@ -55,6 +55,7 @@ export global SettingsSearch {
         { id: "settings-compact-sidebar", title: Strings.settings-compact-sidebar, description: Strings.settings-compact-sidebar-hint, tab: 0, section: Strings.settings-preferences, keywords: "collapse sidebar icons" },
         { id: "settings-app-theme", title: Strings.settings-app-theme, description: Strings.settings-app-theme-hint, tab: 1, section: Strings.settings-theme, keywords: "dark light colour color scheme skin" },
         { id: "settings-icon-colours", title: Strings.settings-icon-colours, description: Strings.settings-icon-colours-hint, tab: 1, section: Strings.settings-theme, keywords: "colour color tint" },
+        { id: "settings-theme-editor", title: Strings.theme-editor, description: Strings.theme-editor-hint, tab: 1, section: Strings.settings-theme, keywords: "customise customize create export colours share autheme zip" },
         { id: "settings-font", title: Strings.settings-font, description: Strings.settings-font-hint, tab: 1, section: Strings.settings-theme, keywords: "typeface text letters" },
         { id: "settings-background", title: Strings.settings-background, description: Strings.settings-background-hint, tab: 1, section: Strings.settings-theme, keywords: "wallpaper art image" },
         { id: "settings-mac-buttons", title: Strings.settings-mac-buttons, description: Strings.settings-mac-buttons-hint, tab: 1, section: Strings.settings-title-bar, keywords: "window controls traffic lights" },
@@ -68,6 +69,8 @@ export global SettingsSearch {
         { id: "settings-whole-window", title: Strings.settings-whole-window, description: Strings.settings-whole-window-hint, tab: 1, section: Strings.settings-window-style, keywords: "background wallpaper art image transparency see-through" },
         { id: "settings-frosted", title: Strings.settings-frosted, description: Strings.settings-frosted-hint, tab: 1, section: Strings.settings-window-style, keywords: "blur glass transparency acrylic" },
         { id: "settings-blur", title: Strings.settings-blur, description: Strings.settings-blur-hint, tab: 1, section: Strings.settings-window-style, keywords: "blur glass" },
+        { id: "settings-blur-background", title: Strings.settings-blur-background, description: Strings.settings-blur-background-hint, tab: 1, section: Strings.settings-window-style, keywords: "wallpaper art image" },
+        { id: "settings-background-blur", title: Strings.settings-background-blur, description: Strings.settings-background-blur-hint, tab: 1, section: Strings.settings-window-style, keywords: "wallpaper art image" },
         { id: "settings-home-layout", title: Strings.settings-home-layout, description: Strings.settings-home-layout-hint, tab: 1, section: Strings.settings-home, keywords: "compact spacious dashboard" },
         { id: "settings-banner-clock", title: Strings.settings-banner-clock, description: Strings.settings-banner-clock-hint, tab: 1, section: Strings.settings-home, keywords: "time date" },
         { id: "settings-enable-animations", title: Strings.settings-enable-animations, description: Strings.settings-enable-animations-hint, tab: 1, section: Strings.settings-animations, keywords: "motion reduce" },
@@ -398,6 +401,180 @@ component TabPane inherits Rectangle {
     }
 }
 
+component ThemeEditor inherits VerticalLayout {
+    SettingRow {
+        divider: false;
+        title: Themes.current;
+        description: Themes.editable ? "" : Strings.theme-locked-hint;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            ActionButton {
+                primary: !Themes.editable;
+                icon: Icons.shared-copy;
+                text: Strings.theme-copy;
+                clicked => { Themes.copy(); }
+            }
+            ActionButton {
+                icon: Icons.shared-export;
+                text: Strings.theme-export;
+                clicked => { Themes.export(); }
+            }
+            if Themes.editable: ActionButton {
+                destructive: true;
+                icon: Icons.shared-delete;
+                text: Strings.theme-delete;
+                clicked => {
+                    Confirm.ask(9, ConfirmKind.danger, Strings.theme-delete-title, Strings.theme-delete-text, Strings.theme-delete);
+                }
+            }
+        }
+    }
+
+    if Themes.editable: HorizontalLayout {
+        padding-left: 12px;
+        padding-top: 4px;
+        padding-bottom: 8px;
+        alignment: start;
+
+        PillSwitch {
+            compact: true;
+            options: [
+                { text: Strings.theme-page-general },
+                { text: Strings.theme-page-surfaces },
+                { text: Strings.theme-page-colours },
+                { text: Strings.theme-page-settings },
+            ];
+            selected: Themes.page;
+            selection-changed(index) => { Themes.show-page(index); }
+        }
+    }
+
+    if Themes.editable && Themes.page == 0: VerticalLayout {
+        SettingRow {
+            divider: false;
+            title: Strings.theme-name;
+            TextField {
+                width: 220px;
+                max-length: 40;
+                text <=> Themes.name;
+                accepted(text) => { Themes.set("definition", "name", text); }
+            }
+        }
+        SettingRow {
+            title: Strings.theme-author;
+            description: Strings.theme-author-hint;
+            TextField {
+                width: 220px;
+                max-length: 40;
+                placeholder: Strings.theme-unknown;
+                text <=> Themes.author;
+                accepted(text) => { Themes.set("definition", "author", text); }
+            }
+        }
+        SettingRow {
+            title: Strings.theme-art;
+            description: Strings.theme-art-hint;
+            modified: Themes.art != Themes.base-art;
+            reset => { Themes.set-art(Themes.base-art); }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Dropdown {
+                    options: Themes.arts;
+                    selected <=> Themes.art;
+                    selected-changed(index) => { Themes.set-art(index); }
+                }
+                ActionButton {
+                    icon: Icons.shared-image-add;
+                    text: Strings.theme-choose-art;
+                    clicked => { Themes.choose-art(); }
+                }
+            }
+        }
+        DropdownRow {
+            title: Strings.theme-font;
+            description: Strings.theme-font-hint;
+            options: Themes.fonts;
+            value <=> Themes.font;
+            default-value: Themes.base-font;
+            picked(index) => { Themes.set("theme", "font", Themes.fonts[index].text); }
+        }
+        SliderRow {
+            title: Strings.theme-radius;
+            maximum: 24;
+            unit: " px";
+            value <=> Themes.radius;
+            default-value: Themes.base-radius;
+            changed value => {
+                if self.value != Theme.window-border-radius { Themes.set("theme", "window_border_radius", round(self.value)); }
+            }
+        }
+        SliderRow {
+            title: Strings.theme-thickness;
+            maximum: 4;
+            unit: " px";
+            value <=> Themes.thickness;
+            default-value: Themes.base-thickness;
+            changed value => {
+                if self.value != Theme.window-border-thickness { Themes.set("theme", "window_border_thickness", round(self.value)); }
+            }
+        }
+    }
+
+    if Themes.editable && (Themes.page == 1 || Themes.page == 2): VerticalLayout {
+        for row[index] in Themes.colours: ColorRow {
+            divider: index > 0;
+            title: row.title;
+            alpha: row.alpha;
+            value <=> row.value;
+            default-value: row.base;
+            changed value => { Themes.set-colour(row.key, row.index, self.value); }
+        }
+    }
+
+    if Themes.editable && Themes.page == 3: VerticalLayout {
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-bottom: 6px;
+
+            Text {
+                text: Strings.theme-settings-hint;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        for row[index] in Themes.features: VerticalLayout {
+            DropdownRow {
+                divider: index > 0;
+                title: row.title;
+                options: row.options;
+                value <=> row.choice;
+                default-value: 0;
+                picked(choice) => { Themes.set-feature(row.key, choice, row.value); }
+            }
+            if row.range: SliderRow {
+                nested: true;
+                shown: row.choice == 1;
+                title: row.title;
+                minimum: row.minimum;
+                maximum: row.maximum;
+                step: row.step;
+                unit: row.unit;
+                value <=> row.value;
+                default-value: row.value;
+                changed value => {
+                    if row.choice == 1 { Themes.set-feature(row.key, 1, self.value); }
+                }
+            }
+        }
+    }
+}
+
 export component SettingsPage inherits Rectangle {
     in property <bool> shown;
     property <length> margin: 16px;
@@ -405,6 +582,8 @@ export component SettingsPage inherits Rectangle {
     property <length> tabs-width: 220px;
     property <length> pane-width: root.width - root.margin * 2 - root.tabs-width - 12px;
     property <int> picked-theme;
+    property <bool> editor-open;
+    property <bool> editor-loaded;
 
     function pick-theme(id: int) {
         root.picked-theme = id;
@@ -462,6 +641,7 @@ export component SettingsPage inherits Rectangle {
         if Confirm.answer-owner == 6 { Config.skip-version-checks = true; }
         if Confirm.answer-owner == 7 { Config.loader-proxy = Games.extended-proxy; }
         if Confirm.answer-owner == 8 { Themes.pick(root.picked-theme, true); }
+        if Confirm.answer-owner == 9 { Themes.delete(); }
     }
 
     changed proxy => {
@@ -899,16 +1079,30 @@ export component SettingsPage inherits Rectangle {
                             ThemeGrid {
                                 title: Strings.theme-yours;
                                 actions: true;
+                                themes: Themes.yours;
+                                selected: Preferences.theme;
+                                by-text: Strings.theme-by;
                                 available-width: root.pane-width - 36px;
                                 import-text: Strings.theme-import;
                                 folder-text: Strings.theme-folder;
                                 show-all-text: Strings.theme-show-all;
                                 show-less-text: Strings.theme-show-less;
+                                picked(id) => { root.pick-theme(id); }
+                                import => { Themes.import(); }
+                                open-folder => { Themes.open-folder(); }
                             }
                         }
                     }
+                    ExpandRow {
+                        search-id: "settings-theme-editor";
+                        title: Strings.theme-editor;
+                        description: Strings.theme-editor-hint;
+                        open <=> root.editor-open;
+                        toggled => { root.editor-loaded = true; }
+
+                        if root.editor-loaded: ThemeEditor { }
+                    }
                     SettingRow {
-                        shown: Themes.reloadable;
                         title: Strings.settings-reload-theme;
                         description: Strings.settings-reload-theme-hint;
                         ActionButton {
@@ -954,9 +1148,10 @@ export component SettingsPage inherits Rectangle {
                         search-id: "settings-background";
                         title: Strings.settings-background;
                         description: Strings.settings-background-hint;
-                        options: [{ text: Strings.settings-black-hole }];
-                        value <=> Preferences.background;
-                        default-value: 0;
+                        options: Themes.arts;
+                        value <=> Themes.background;
+                        default-value: Themes.theme-background;
+                        picked(index) => { Themes.set-background(index); }
                     }
                 }
 
@@ -1080,6 +1275,29 @@ export component SettingsPage inherits Rectangle {
                             reset-value: 3;
                             value: Preferences.frost-blur;
                             moved(value) => { Preferences.frost-blur = round(value); }
+                        }
+                    }
+                    ToggleRow {
+                        search-id: "settings-blur-background";
+                        title: Strings.settings-blur-background;
+                        description: Strings.settings-blur-background-hint;
+                        value <=> Preferences.blur-background;
+                        default-value: false;
+                    }
+                    SettingRow {
+                        nested: true;
+                        shown: Preferences.blur-background;
+                        search-id: "settings-background-blur";
+                        title: Strings.settings-background-blur;
+                        description: Strings.settings-background-blur-hint;
+                        modified: Preferences.background-blur != 3;
+                        reset => { Preferences.background-blur = 3; }
+                        Slider {
+                            minimum: 1;
+                            maximum: 10;
+                            reset-value: 3;
+                            value: Preferences.background-blur;
+                            moved(value) => { Preferences.background-blur = round(value); }
                         }
                     }
                 }

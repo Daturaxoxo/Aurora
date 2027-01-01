@@ -47,6 +47,8 @@ pub mod key {
     pub const BACKGROUND_WHOLE_WINDOW: &str = "appearance.background_whole_window";
     pub const FROSTED_GLASS: &str = "appearance.frosted_glass";
     pub const FROST_BLUR: &str = "appearance.frost_blur";
+    pub const BLUR_BACKGROUND: &str = "appearance.blur_background";
+    pub const BACKGROUND_BLUR: &str = "appearance.background_blur";
     pub const BANNER_CLOCK: &str = "appearance.banner_clock";
     pub const HOME_LAYOUT: &str = "appearance.home_layout";
     pub const ANIMATIONS: &str = "appearance.animations";

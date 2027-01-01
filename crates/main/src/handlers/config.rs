@@ -1,4 +1,4 @@
-use crate::handlers::{colors, shortcuts};
+use crate::handlers::{colors, shortcuts, themes};
 use crate::{
     Browser, ColorText, Config, Console, HomeLayout, Hotkey, LANGUAGES, MainWindow, Modules,
     Preferences, Shortcuts, Theme, Typography,
@@ -101,6 +101,8 @@ fn fields() -> Vec<Field> {
             BACKGROUND_WHOLE_WINDOW => background_whole_window,
             FROSTED_GLASS => frosted_glass,
             FROST_BLUR => frost_blur,
+            BLUR_BACKGROUND => blur_background,
+            BACKGROUND_BLUR => background_blur,
             BANNER_CLOCK => banner_clock,
             HOME_LAYOUT => home_layout,
             ANIMATIONS => animations,
@@ -261,6 +263,7 @@ pub fn save(main_window: &MainWindow, game_only: bool) {
 }
 
 pub fn close(main_window: &MainWindow) {
+    themes::flush();
     save(main_window, false);
     config::flush();
 }
@@ -365,6 +368,7 @@ pub fn loader_options(w: &MainWindow) {
 
 fn names(w: &MainWindow, k: &str) -> Option<Vec<SharedString>> {
     let names = match k {
+        key::THEME => return Some(themes::ids().into_iter().map(Into::into).collect()),
         key::FONT => return Some(w.global::<Typography>().get_families().iter().collect()),
         key::HOTKEYS => match config::default::<Value>(&File::Settings, k)? {
             Value::Table(actions) => return Some(actions.keys().map(SharedString::from).collect()),

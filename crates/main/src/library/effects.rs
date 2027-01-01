@@ -14,10 +14,17 @@ pub fn register(main_window: &MainWindow) {
 
 pub fn update_frosted_image(main_window: &MainWindow) {
     let theme = main_window.global::<Theme>();
-    let radius = main_window.global::<Preferences>().get_frost_blur().max(0) as usize;
-    if let Some(image) = frosted(&theme.get_image(), radius) {
+    let preferences = main_window.global::<Preferences>();
+    let mut art = theme.get_image();
+    if preferences.get_blur_background()
+        && let Some(image) = frosted(&art, preferences.get_background_blur().max(0) as usize)
+    {
+        art = image;
+    }
+    if let Some(image) = frosted(&art, preferences.get_frost_blur().max(0) as usize) {
         theme.set_image_frosted(image);
     }
+    theme.set_art(art);
 }
 
 // [PRIVATE]
