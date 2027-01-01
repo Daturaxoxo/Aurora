@@ -6,8 +6,9 @@ use crate::handlers::toasts;
 use crate::library::helpers::{date, model, size_text, update};
 use crate::library::images;
 use crate::{
-    Browser, BrowserComment, BrowserDetail, BrowserFact, BrowserFile, BrowserMod, DownloadState,
-    MainWindow, MenuOption, Strings, ToastKind, ToastStyle,
+    Browser, BrowserComment, BrowserDetail, BrowserFact, BrowserFile, BrowserMod, Confirm, Console,
+    DownloadState, LaunchOptions, MainWindow, Menu, MenuOption, Navigation, Strings, ToastKind,
+    ToastStyle,
 };
 use anyhow::{Context, Error};
 use image::DynamicImage;
@@ -147,6 +148,27 @@ pub fn mark(w: &MainWindow) {
     browser.set_detail(detail);
 }
 
+pub fn navigate(w: &MainWindow, forward: bool) -> bool {
+    let browser = w.global::<Browser>();
+    let console = w.global::<Console>();
+    if w.global::<Navigation>().get_current() != crate::Page::ModBrowser
+        || w.global::<Menu>().get_open()
+        || w.global::<Confirm>().get_open()
+        || w.global::<LaunchOptions>().get_open()
+        || (console.get_open() && !console.get_detached())
+    {
+        return false;
+    }
+    let viewing = browser.get_viewing() != 0;
+    let last = browser.get_detail().item.id;
+    if !forward && viewing {
+        view(w, 0);
+    } else if forward && !viewing && last != 0 {
+        view(w, last);
+    }
+    true
+}
+
 // [PRIVATE]
 fn install(w: &MainWindow, id: i32, file: Option<i32>) {
     let browser = w.global::<Browser>();
@@ -241,6 +263,7 @@ fn enter(w: &MainWindow) {
             state.words.clear();
         });
         view(w, 0);
+        browser.set_detail(BrowserDetail::default());
         browser.set_query("".into());
         browser.set_category(0);
         browser.set_author(0);

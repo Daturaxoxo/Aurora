@@ -138,7 +138,10 @@ pub fn listen(
             button: button @ (MouseButton::Back | MouseButton::Forward),
             ..
         } => match main.upgrade().filter(|w| std::ptr::eq(w.window(), window)) {
-            Some(w) if crate::handlers::pages::mods::navigate(&w, *button == MouseButton::Forward) => {
+            Some(w)
+                if crate::handlers::pages::mods::navigate(&w, *button == MouseButton::Forward)
+                    || crate::handlers::pages::browser::navigate(&w, *button == MouseButton::Forward) =>
+            {
                 EventResult::PreventDefault
             }
             _ => EventResult::Propagate,
