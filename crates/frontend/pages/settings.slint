@@ -2,7 +2,7 @@ import { Theme } from "../global/theme.slint";
 import { Motion, Gestures, Spotlight, Preferences, Config, Typography, HomeLayout, Shortcuts, Sounds } from "../global/global.slint";
 import { Strings } from "../global/translations.slint";
 import { Icons } from "../global/icons.slint";
-import { Navigation } from "../global/navigation.slint";
+import { Navigation, Page } from "../global/navigation.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { TextField, ActionButton, HotkeyField, Hotkey, Slider, PathPicker, PillSwitch, FontPicker, ThemeGrid, ThemeChoice } from "../library/controls.slint";
 import { Games, Links, LaunchOptions, Build, Changelog, Console, Languages, AppWindow, ModMigration } from "../global/data.slint";
@@ -368,7 +368,7 @@ component TabPane inherits Rectangle {
     property <int> jumps: Spotlight.jumps;
 
     changed jumps => {
-        if root.active {
+        if root.active && Navigation.current == Page.settings {
             list.content-y = clamp(list.content-y - (Spotlight.jump-y - list.absolute-position.y) + 24px, min(0px, list.height - list.content-height), 0px);
         }
     }

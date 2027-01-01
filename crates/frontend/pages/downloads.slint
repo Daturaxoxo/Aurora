@@ -231,7 +231,13 @@ component DownloadCard inherits Rectangle {
                     if root.item.state == DownloadState.completed: ActionButton {
                         icon: Kinds.icon(root.item.kind);
                         text: Strings.downloads-show-in + " " + Kinds.page-name(root.item.kind);
-                        clicked => { Navigation.current = Kinds.page(root.item.kind); }
+                        clicked => {
+                            if root.item.kind == DownloadKind.mod {
+                                Downloads.view-mod(root.index);
+                            } else {
+                                Navigation.current = Kinds.page(root.item.kind);
+                            }
+                        }
                     }
                     if root.item.state == DownloadState.completed: ActionButton {
                         icon: Icons.shared-folder;

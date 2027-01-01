@@ -168,6 +168,7 @@ export global Downloads {
     callback cancel(int);
     callback retry(int);
     callback open-folder(int);
+    callback view-mod(int);
     callback remove(int);
     callback clear-finished();
 }
@@ -483,6 +484,7 @@ export global Mods {
     in-out property <bool> everything;
     in-out property <int> total;
     in-out property <int> viewing: -1;
+    in-out property <string> revealed;
     in-out property <int> viewer-tab;
     in-out property <ModDetail> detail;
     in-out property <image> banner;
