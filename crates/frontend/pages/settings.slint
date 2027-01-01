@@ -111,7 +111,6 @@ export global SettingsSearch {
         { id: "settings-telemetry", title: Strings.settings-telemetry, description: Strings.settings-telemetry-hint, tab: 7, section: Strings.settings-logs, keywords: "analytics tracking data privacy" },
         { id: "settings-session-info", title: Strings.settings-session-info, description: "", tab: 7, section: Strings.settings-logs, keywords: "" },
         { id: "settings-critical-errors", title: Strings.settings-critical-errors, description: "", tab: 7, section: Strings.settings-logs, keywords: "" },
-        { id: "settings-app-data", title: Strings.settings-app-data, description: "", tab: 7, section: Strings.settings-logs, keywords: "" },
         { id: "settings-advanced-options", title: Strings.settings-advanced-options, description: Strings.settings-advanced-options-hint, tab: 8, section: Strings.settings-developer, keywords: "developer debug" },
         { id: "settings-update-channel", title: Strings.settings-update-channel, description: Strings.settings-update-channel-hint, tab: 8, section: Strings.settings-developer, keywords: "beta nightly stable" },
         { id: "settings-dev-console", title: Strings.settings-dev-console, description: Strings.settings-dev-console-hint, tab: 8, section: Strings.settings-developer, keywords: "debug console log" },
@@ -1602,18 +1601,6 @@ export component SettingsPage inherits Rectangle {
                         info: [
                             { text: Strings.settings-critical-errors-1 },
                             { text: Strings.settings-critical-errors-2 },
-                        ];
-                    }
-                    CheckRow {
-                        nested: true;
-                        shown: Config.telemetry;
-                        search-id: "settings-app-data";
-                        title: Strings.settings-app-data;
-                        value <=> Config.app-data;
-                        default-value: false;
-                        info: [
-                            { text: Strings.settings-app-data-1 },
-                            { text: Strings.settings-app-data-2 },
                         ];
                     }
                 }

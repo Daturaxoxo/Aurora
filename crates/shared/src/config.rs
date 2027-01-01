@@ -90,7 +90,6 @@ pub mod key {
     pub const TELEMETRY: &str = "privacy.telemetry";
     pub const SESSION_INFO: &str = "privacy.session_info";
     pub const CRITICAL_ERRORS: &str = "privacy.critical_errors";
-    pub const APP_DATA: &str = "privacy.app_data";
     pub const CLEAR_LOGS_ON_EXIT: &str = "advanced.clear_logs_on_exit";
     pub const DELETE_CACHE_ON_EXIT: &str = "advanced.delete_cache_on_exit";
 

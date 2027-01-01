@@ -149,7 +149,6 @@ fn fields() -> Vec<Field> {
             TELEMETRY => telemetry,
             SESSION_INFO => session_info,
             CRITICAL_ERRORS => critical_errors,
-            APP_DATA => app_data,
 
             CLEAR_LOGS_ON_EXIT => clear_logs_on_exit,
             DELETE_CACHE_ON_EXIT => delete_cache_on_exit,

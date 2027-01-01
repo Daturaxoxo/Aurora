@@ -90,7 +90,6 @@ third_party_modules = { default = false, per_game = true }
 telemetry = true
 session_info = true
 critical_errors = true
-app_data = false
 
 [updates]
 auto_update = true
