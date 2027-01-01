@@ -1,5 +1,5 @@
 use crate::handlers::{language, window as app_window};
-use crate::{MainWindow, ModelViewer, ModelViewerWindow, OutfitPart, Strings};
+use crate::{MainWindow, ModelViewerWindow, OutfitPart, OutfitToggle, Strings};
 use anyhow::{Context, Result, anyhow};
 use backend::retoc::AesKeys;
 use engine::Engine;
@@ -30,6 +30,7 @@ thread_local! {
 }
 
 struct Viewer {
+    id: u64,
     window: ModelViewerWindow,
     view: Rc<RefCell<View>>,
     dir: PathBuf,
@@ -40,7 +41,7 @@ struct Viewer {
 enum Request {
     Mod,
     Pak(String),
-    Outfit(String, Outfit),
+    Outfit(String, Box<Outfit>),
 }
 
 struct Loaded {
@@ -55,17 +56,6 @@ struct View {
     camera: OrbitCamera,
     dirty: bool,
     hidden: bool,
-}
-
-pub fn register(main_window: &MainWindow) {
-    let weak = main_window.as_weak();
-    main_window.global::<ModelViewer>().on_open(move || {
-        if let Some(dir) = rfd::FileDialog::new().pick_folder()
-            && let Some(w) = weak.upgrade()
-        {
-            open(&w, dir);
-        }
-    });
 }
 
 pub fn open(main_window: &MainWindow, dir: PathBuf) {
@@ -116,10 +106,11 @@ pub fn open(main_window: &MainWindow, dir: PathBuf) {
     window.on_select_pak(select_pak);
     window.on_select_outfit(select_outfit);
     window.on_select_part(select_part);
+    window.on_select_toggle(select_toggle);
 
     let window_id = NEXT_WINDOW.fetch_add(1, Ordering::SeqCst);
     window.window().on_close_requested(move || {
-        release_mod(window_id);
+        release(window_id);
         CloseRequestResponse::HideWindow
     });
 
@@ -139,6 +130,7 @@ pub fn open(main_window: &MainWindow, dir: PathBuf) {
     OPEN_WINDOW.store(window_id, Ordering::SeqCst);
     CURRENT.with_borrow_mut(|current| {
         *current = Some(Viewer {
+            id: window_id,
             window,
             view,
             dir: dir.clone(),
@@ -149,24 +141,28 @@ pub fn open(main_window: &MainWindow, dir: PathBuf) {
     start_load(dir, Request::Mod);
 }
 
-fn release_mod(window_id: u64) {
+fn release(window_id: u64) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let closed =
+            CURRENT.with_borrow_mut(|current| current.take_if(|viewer| viewer.id == window_id));
+        drop(closed);
+    });
+
     let was_open = OPEN_WINDOW
         .compare_exchange(window_id, NO_WINDOW, Ordering::SeqCst, Ordering::SeqCst)
         .is_ok();
     if was_open {
         std::thread::spawn(|| {
             if let Ok(mut guard) = VFS.lock() {
-                unmount_if_closed(&mut guard);
+                release_if_closed(&mut guard);
             }
         });
     }
 }
 
-fn unmount_if_closed(mounted: &mut Option<(Game, Vfs)>) {
-    if OPEN_WINDOW.load(Ordering::SeqCst) == NO_WINDOW
-        && let Some((_, vfs)) = mounted
-    {
-        vfs.unmount_mod();
+fn release_if_closed(mounted: &mut Option<(Game, Vfs)>) {
+    if OPEN_WINDOW.load(Ordering::SeqCst) == NO_WINDOW {
+        *mounted = None;
     }
 }
 
@@ -178,6 +174,7 @@ fn select_pak(index: i32) {
         window.set_pak_index(index);
         window.set_outfits(ModelRc::default());
         window.set_parts(ModelRc::default());
+        window.set_toggles(ModelRc::default());
         viewer.outfits.clear();
         viewer.parts.clear();
         show_loading(viewer);
@@ -199,7 +196,10 @@ fn select_outfit(index: i32) {
         window.set_outfit_index(index);
         show_parts(viewer);
         show_loading(viewer);
-        Some((viewer.dir.clone(), Request::Outfit(pak.to_string(), outfit)))
+        Some((
+            viewer.dir.clone(),
+            Request::Outfit(pak.to_string(), Box::new(outfit)),
+        ))
     });
     if let Some((dir, request)) = request {
         start_load(dir, request);
@@ -224,6 +224,20 @@ fn select_part(part: i32, option: i32) {
     }
 }
 
+fn select_toggle(toggle: i32, option: i32) {
+    let index = CURRENT.with_borrow_mut(|current| {
+        let viewer = current.as_mut()?;
+        let index = viewer.window.get_outfit_index();
+        let outfit = viewer.outfits.get_mut(usize::try_from(index).ok()?)?;
+        outfit.choose(usize::try_from(toggle).ok()?, usize::try_from(option).ok()?);
+
+        Some(index)
+    });
+    if let Some(index) = index {
+        select_outfit(index);
+    }
+}
+
 fn show_parts(viewer: &Viewer) {
     let index = usize::try_from(viewer.window.get_outfit_index()).unwrap_or_default();
     let parts: Vec<OutfitPart> = viewer
@@ -236,6 +250,23 @@ fn show_parts(viewer: &Viewer) {
         })
         .collect();
     viewer.window.set_parts(ModelRc::new(VecModel::from(parts)));
+
+    let toggles: Vec<OutfitToggle> = viewer
+        .outfits
+        .get(index)
+        .map(Outfit::switches)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| OutfitToggle {
+            id: s.toggle as i32,
+            name: s.name.into(),
+            count: s.count as i32,
+            index: s.index as i32,
+        })
+        .collect();
+    viewer
+        .window
+        .set_toggles(ModelRc::new(VecModel::from(toggles)));
 }
 
 fn show_loading(viewer: &Viewer) {
@@ -287,7 +318,7 @@ fn load(dir: &Path, request: Request) -> Result<Loaded> {
         .lock()
         .map_err(|_| anyhow::anyhow!("the game files lock is poisoned"))?;
     let result = load_mounted(&mut guard, dir, request);
-    unmount_if_closed(&mut guard);
+    release_if_closed(&mut guard);
     result
 }
 

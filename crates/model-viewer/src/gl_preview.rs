@@ -1,4 +1,5 @@
-use crate::preview::{PreviewModel, PreviewVertex};
+use crate::preview::{PreviewModel, PreviewPixels, PreviewTexture, PreviewVertex};
+use crate::texture::{TexFormat, decode_rgba8};
 use anyhow::{Result, anyhow};
 use glow::HasContext;
 use std::num::NonZeroU32;
@@ -125,6 +126,8 @@ pub struct GlPreview {
     u_has_tex: Option<glow::NativeUniformLocation>,
     u_clip: Option<glow::NativeUniformLocation>,
     u_light: Option<glow::NativeUniformLocation>,
+    s3tc: bool,
+    bptc: bool,
     mesh: Option<Mesh>,
     target: Option<Target>,
 }
@@ -165,6 +168,8 @@ impl GlPreview {
                 gl.delete_program(program);
                 return Err(anyhow!("program link failed: {log}"));
             }
+            let has = |extension: &str| gl.supported_extensions().contains(extension);
+            
             Ok(Self {
                 u_mvp: gl.get_uniform_location(program, "u_mvp"),
                 u_tex: gl.get_uniform_location(program, "u_tex"),
@@ -172,6 +177,10 @@ impl GlPreview {
                 u_clip: gl.get_uniform_location(program, "u_clip"),
                 u_light: gl.get_uniform_location(program, "u_light"),
                 program,
+                s3tc: has("GL_EXT_texture_compression_s3tc")
+                    && (has("GL_EXT_texture_sRGB") || has("GL_EXT_texture_compression_s3tc_srgb")),
+                bptc: has("GL_ARB_texture_compression_bptc")
+                    || has("GL_EXT_texture_compression_bptc"),
                 mesh: None,
                 target: None,
             })
@@ -202,23 +211,7 @@ impl GlPreview {
             for t in &model.textures {
                 let tex = gl.create_texture().map_err(|e| anyhow!(e))?;
                 gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-                let internal = if t.srgb {
-                    glow::SRGB8_ALPHA8
-                } else {
-                    glow::RGBA8
-                };
-                gl.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    internal as i32,
-                    t.width as i32,
-                    t.height as i32,
-                    0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(Some(&t.rgba)),
-                );
-                gl.generate_mipmap(glow::TEXTURE_2D);
+                self.upload_pixels(gl, t)?;
                 gl.tex_parameter_i32(
                     glow::TEXTURE_2D,
                     glow::TEXTURE_MIN_FILTER,
@@ -293,6 +286,69 @@ impl GlPreview {
                 radius,
             });
         }
+        Ok(())
+    }
+
+    fn block_format(&self, format: TexFormat, srgb: bool) -> Option<u32> {
+        match (format, srgb) {
+            (TexFormat::Bc1, true) if self.s3tc => Some(glow::COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT),
+            (TexFormat::Bc1, false) if self.s3tc => Some(glow::COMPRESSED_RGBA_S3TC_DXT1_EXT),
+            (TexFormat::Bc3, true) if self.s3tc => Some(glow::COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT),
+            (TexFormat::Bc3, false) if self.s3tc => Some(glow::COMPRESSED_RGBA_S3TC_DXT5_EXT),
+            (TexFormat::Bc7, true) if self.bptc => Some(glow::COMPRESSED_SRGB_ALPHA_BPTC_UNORM),
+            (TexFormat::Bc7, false) if self.bptc => Some(glow::COMPRESSED_RGBA_BPTC_UNORM),
+            _ => None,
+        }
+    }
+
+    fn upload_pixels(&self, gl: &glow::Context, t: &PreviewTexture) -> Result<()> {
+        let decoded;
+        let rgba = match &t.pixels {
+            PreviewPixels::Rgba8(rgba) => rgba,
+            PreviewPixels::Blocks(format, mips) => {
+                if let Some(internal) = self.block_format(*format, t.srgb) {
+                    for (level, m) in mips.iter().enumerate() {
+                        unsafe {
+                            gl.compressed_tex_image_2d(
+                                glow::TEXTURE_2D,
+                                level as i32,
+                                internal as i32,
+                                m.width as i32,
+                                m.height as i32,
+                                0,
+                                m.data.len() as i32,
+                                &m.data,
+                            );
+                        }
+                    }
+                    return Ok(());
+                }
+                
+                decoded = decode_rgba8(*format, &mips[0])?;
+                &decoded
+            }
+        };
+        
+        let internal = if t.srgb {
+            glow::SRGB8_ALPHA8
+        } else {
+            glow::RGBA8
+        };
+        unsafe {
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                internal as i32,
+                t.width as i32,
+                t.height as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(rgba)),
+            );
+            gl.generate_mipmap(glow::TEXTURE_2D);
+        }
+        
         Ok(())
     }
 

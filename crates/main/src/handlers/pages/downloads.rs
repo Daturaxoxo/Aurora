@@ -1,4 +1,4 @@
-use super::mods::open_folder;
+use super::mods::{self, open_folder};
 use crate::handlers::browser::api;
 use crate::handlers::browser::installer::{self, Job, Target};
 use crate::library::helpers::{model, size_text, update};
@@ -27,6 +27,12 @@ pub fn register(w: &MainWindow) {
         let job = installer::jobs().into_iter().find(|job| job.id == id);
         if let Some(path) = job.and_then(|job| job.path) {
             open_folder(w, &path);
+        }
+    })));
+    downloads.on_view_mod(handler!(w, |index| edit(w, index, |id| {
+        let job = installer::jobs().into_iter().find(|job| job.id == id);
+        if let Some((game, path)) = job.and_then(|job| Some((job.game, job.path?))) {
+            mods::view(w, game, path);
         }
     })));
 }

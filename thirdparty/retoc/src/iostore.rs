@@ -371,6 +371,7 @@ impl IoStoreContainer {
             match FIoContainerHeader::deserialize(
                 &mut std::io::Cursor::new(&data),
                 config.container_header_version_override,
+                &config.store_entries,
             ) {
                 Ok(header) => {
                     container.container_header = Some(header);

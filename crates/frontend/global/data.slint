@@ -65,7 +65,6 @@ export enum GameState {
     not-installed,
     installing,
     installed,
-    update-available,
 }
 
 export enum LaunchState {
@@ -134,7 +133,7 @@ export global Games {
             version: "1.0.0",
             cover: @image-url("../assets/games/cover/SP.jpg"),
             art-y: 0.2,
-            state: GameState.update-available,
+            state: GameState.installed,
         },
     ];
     in-out property <[Game]> installed;
@@ -189,6 +188,7 @@ export global Downloads {
     callback cancel(int);
     callback retry(int);
     callback open-folder(int);
+    callback view-mod(int);
     callback remove(int);
     callback clear-finished();
 }
@@ -504,6 +504,7 @@ export global Mods {
     in-out property <bool> everything;
     in-out property <int> total;
     in-out property <int> viewing: -1;
+    in-out property <string> revealed;
     in-out property <int> viewer-tab;
     in-out property <ModDetail> detail;
     in-out property <image> banner;
@@ -642,6 +643,7 @@ export struct BrowserMod {
     pictures: int,
     status: string,
     installed: bool,
+    cancellable: bool,
 }
 
 export struct BrowserFact {
@@ -662,6 +664,7 @@ export struct BrowserFile {
     archived: bool,
     status: string,
     installed: bool,
+    cancellable: bool,
 }
 
 export struct BrowserComment {
@@ -711,6 +714,8 @@ export global Browser {
     callback more-comments();
     callback show-replies(int);
     callback install-file(int);
+    callback cancel(int);
+    callback cancel-file(int);
 
     in-out property <[BrowserMod]> items;
     in-out property <string> query;

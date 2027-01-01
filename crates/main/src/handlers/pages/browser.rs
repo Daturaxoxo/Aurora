@@ -1,13 +1,14 @@
 use super::mods::{COVER, OPTION, character_named};
 use crate::handlers::browser::api::{self, Change, Comment, Details, Page, Query, Sort};
-use crate::handlers::browser::installer::{self, Source};
+use crate::handlers::browser::installer::{self, Job, Source};
 use crate::handlers::browser::text::{blocks, changes, load_pictures};
 use crate::handlers::toasts;
 use crate::library::helpers::{date, model, size_text, update};
 use crate::library::images;
 use crate::{
-    Browser, BrowserComment, BrowserDetail, BrowserFact, BrowserFile, BrowserMod, DownloadState,
-    MainWindow, MenuOption, Strings, ToastKind, ToastStyle,
+    Browser, BrowserComment, BrowserDetail, BrowserFact, BrowserFile, BrowserMod, Confirm, Console,
+    DownloadState, LaunchOptions, MainWindow, Menu, MenuOption, Navigation, Strings, ToastKind,
+    ToastStyle,
 };
 use anyhow::{Context, Error};
 use image::DynamicImage;
@@ -92,6 +93,11 @@ pub fn register(w: &MainWindow) {
         w.global::<Browser>().get_viewing(),
         Some(file)
     )));
+    browser.on_cancel(|id| cancel(id, None));
+    browser.on_cancel_file(handler!(w, |file| cancel(
+        w.global::<Browser>().get_viewing(),
+        Some(file)
+    )));
     browser.on_look(handler!(w, |first, count| {
         STATE.with_borrow_mut(|state| state.seen = (first as usize, count as usize));
         draw(w);
@@ -135,16 +141,41 @@ pub fn mark(w: &MainWindow) {
             None => Default::default(),
         }
     };
+    let cancellable =
+        |id: i32, file: Option<i32>| jobs.iter().any(|job| is_cancellable(job, id, file));
     update(&browser.get_items(), |_, item| {
         (item.status, item.installed) = status(item.id, None)
     });
     let mut detail = browser.get_detail();
     let id = detail.item.id;
     update(&detail.files, |_, file| {
-        (file.status, file.installed) = status(id, Some(file.id))
+        (file.status, file.installed) = status(id, Some(file.id));
+        file.cancellable = cancellable(id, Some(file.id));
     });
     (detail.item.status, detail.item.installed) = status(id, None);
+    detail.item.cancellable = cancellable(id, None);
     browser.set_detail(detail);
+}
+
+pub fn navigate(w: &MainWindow, forward: bool) -> bool {
+    let browser = w.global::<Browser>();
+    let console = w.global::<Console>();
+    if w.global::<Navigation>().get_current() != crate::Page::ModBrowser
+        || w.global::<Menu>().get_open()
+        || w.global::<Confirm>().get_open()
+        || w.global::<LaunchOptions>().get_open()
+        || (console.get_open() && !console.get_detached())
+    {
+        return false;
+    }
+    let viewing = browser.get_viewing() != 0;
+    let last = browser.get_detail().item.id;
+    if !forward && viewing {
+        view(w, 0);
+    } else if forward && !viewing && last != 0 {
+        view(w, last);
+    }
+    true
 }
 
 // [PRIVATE]
@@ -207,6 +238,23 @@ fn install(w: &MainWindow, id: i32, file: Option<i32>) {
     });
 }
 
+fn cancel(id: i32, file: Option<i32>) {
+    for job in installer::jobs().iter().rev() {
+        if is_cancellable(job, id, file) {
+            installer::cancel(job.id);
+        }
+    }
+}
+
+fn is_cancellable(job: &Job, id: i32, file: Option<i32>) -> bool {
+    job.source.mod_id as i32 == id
+        && file.is_none_or(|file| job.source.file_id as i32 == file)
+        && matches!(
+            job.state,
+            DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused
+        )
+}
+
 fn show_files(w: &MainWindow, id: i32) {
     if w.global::<Browser>().get_viewing() != id {
         view(w, id);
@@ -241,6 +289,7 @@ fn enter(w: &MainWindow) {
             state.words.clear();
         });
         view(w, 0);
+        browser.set_detail(BrowserDetail::default());
         browser.set_query("".into());
         browser.set_category(0);
         browser.set_author(0);

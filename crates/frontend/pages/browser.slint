@@ -52,6 +52,11 @@ component InstallButton inherits ActionButton {
     busy: root.status != "" && !root.installed;
 }
 
+component CancelButton inherits ActionButton {
+    destructive: true;
+    icon: Icons.close;
+}
+
 component AuthorLink inherits Rectangle {
     in property <BrowserMod> item;
     in property <length> font-size: 12px;
@@ -430,11 +435,18 @@ component RemoteFileRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
 
-            InstallButton {
-                status: root.file.status;
-                installed: root.file.installed;
-                enabled: root.file.installable && !root.file.installed;
-                clicked => { Browser.install-file(root.file.id); }
+            HorizontalLayout {
+                spacing: 8px;
+
+                InstallButton {
+                    status: root.file.status;
+                    installed: root.file.installed;
+                    enabled: root.file.installable && !root.file.installed;
+                    clicked => { Browser.install-file(root.file.id); }
+                }
+                if root.file.cancellable: CancelButton {
+                    clicked => { Browser.cancel-file(root.file.id); }
+                }
             }
         }
     }
@@ -544,13 +556,21 @@ component RemoteViewer inherits Rectangle {
                             height: 36px;
 
                             InstallButton {
-                                width: parent.width;
+                                x: 0;
+                                width: parent.width - (root.detail.item.cancellable ? parent.height + 8px : 0px);
                                 height: parent.height;
                                 wide: true;
                                 primary: true;
                                 status: root.detail.item.status;
                                 installed: root.detail.item.installed;
                                 clicked => { Browser.install(root.detail.item.id); }
+                            }
+                            if root.detail.item.cancellable: CancelButton {
+                                x: parent.width - self.width;
+                                width: parent.height;
+                                height: parent.height;
+                                wide: true;
+                                clicked => { Browser.cancel(root.detail.item.id); }
                             }
                         }
                     }

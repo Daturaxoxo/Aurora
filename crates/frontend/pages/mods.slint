@@ -1,5 +1,5 @@
 import { Theme } from "../global/theme.slint";
-import { Motion, Preferences, Sounds, Gestures } from "../global/global.slint";
+import { Motion, Preferences, Sounds, Gestures, Spotlight } from "../global/global.slint";
 import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Mods, ModMigration, ModRow, ModStatus, ModGroup, ModFile, ModCharacter, ModProfile, ModIconSource, ModPick, ModIssue, ModIssueState, Files, PathKind } from "../global/data.slint";
@@ -7,7 +7,7 @@ import { Navigation, Page } from "../global/navigation.slint";
 import { FrostedPanel, Frost, Reveal } from "../library/effects.slint";
 import { TextField, Dropdown, Toggle, ActionButton, PillSwitch, Checkbox, Badge, CenteredText, ProgressBar, Glyph, TextLink, Tag } from "../library/controls.slint";
 import { Menu, MenuOption, TipArea } from "../library/overlays.slint";
-import { SectionTitle, Gate, Fact, DetailLine, ChangeEntry, RichText } from "../library/layout.slint";
+import { SectionTitle, Gate, Fact, DetailLine, ChangeEntry, RichText, Glow } from "../library/layout.slint";
 import { Confirm, ConfirmKind, Prompt, DialogShell } from "../library/dialogs.slint";
 
 global ModDialogs {
@@ -1163,6 +1163,11 @@ component ModItem inherits Frost {
             }
         }
     }
+
+    Glow {
+        target: root.mod.id;
+        border-radius: root.border-radius;
+    }
 }
 
 component ToolButton inherits Rectangle {
@@ -1340,6 +1345,11 @@ component ModCard inherits Frost {
                 }
             }
         }
+    }
+
+    Glow {
+        target: root.mod.id;
+        border-radius: root.border-radius;
     }
 }
 
@@ -3731,6 +3741,7 @@ export component ModsPage inherits Rectangle {
     property <bool> accepting: (root.shown || Navigation.current == Page.home) && !ModDialogs.busy;
     property <bool> dragging: Drag.active;
     property <int> order: Mods.sort;
+    property <int> jumps: Spotlight.jumps;
 
     init => {
         RowMenu.owner = Menu.next-owner;
@@ -3741,6 +3752,22 @@ export component ModsPage inherits Rectangle {
     changed accepting => { Mods.droppable = root.accepting; }
 
     changed order => { Mods.filter(); }
+
+    changed jumps => {
+        if root.browsing {
+            list.content-y = clamp(list.content-y - (Spotlight.jump-y - list.absolute-position.y) + 24px, min(0px, list.height - list.content-height), 0px);
+        }
+    }
+
+    Timer {
+        interval: Motion.hover + Motion.toggle + 50ms;
+        running: root.browsing && Mods.revealed != "";
+        triggered => {
+            Spotlight.target = Mods.revealed;
+            Mods.revealed = "";
+            Spotlight.pulses += 1;
+        }
+    }
 
     changed dragging => {
         Mods.dragging = root.dragging;

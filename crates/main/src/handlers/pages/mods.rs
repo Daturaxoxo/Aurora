@@ -6,9 +6,9 @@ use crate::handlers::{toasts, viewer};
 use crate::library::helpers::{date, model, size_text, update, when};
 use crate::library::images;
 use crate::{
-    Config, Console, DownloadState, Files, Icons, LaunchOptions, MainWindow, Menu, MenuOption,
-    ModCharacter, ModDetail, ModFile, ModGroup, ModIcon, ModIconSource, ModMigration, ModPick,
-    ModProfile, ModRow, ModStatus, Mods, Navigation, Page, Strings, ToastKind, ToastStyle,
+    Config, Console, DownloadState, Files, Games, Icons, LaunchOptions, MainWindow, Menu,
+    MenuOption, ModCharacter, ModDetail, ModFile, ModGroup, ModIcon, ModIconSource, ModMigration,
+    ModPick, ModProfile, ModRow, ModStatus, Mods, Navigation, Page, Strings, ToastKind, ToastStyle,
 };
 use anyhow::{Context, Error, Result};
 use engine::ModManager;
@@ -93,6 +93,7 @@ thread_local! {
     static HELD: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     static DROPPED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     static LAST: RefCell<(SharedString, SharedString)> = RefCell::default();
+    static TARGET: RefCell<Option<(&'static str, PathBuf)>> = const { RefCell::new(None) };
 }
 
 // [PUBLIC]
@@ -201,7 +202,78 @@ pub fn navigate(w: &MainWindow, forward: bool) -> bool {
     true
 }
 
+pub(super) fn view(w: &MainWindow, game: &'static str, path: PathBuf) {
+    TARGET.set(Some((game, path)));
+    reveal(w);
+    w.global::<Navigation>().set_current(Page::ModManager);
+    if engine::active_id() != Some(game) {
+        let games = w.global::<Games>();
+        if let Some(index) = games.get_supported().iter().position(|row| row.id == game) {
+            games.invoke_switch(index as i32);
+        }
+    }
+}
+
 // [PRIVATE]
+fn reveal(w: &MainWindow) {
+    let Some((game, path)) = TARGET.with_borrow(Clone::clone) else {
+        return;
+    };
+    
+    let id = STATE.with_borrow(|state| {
+        let list = state.mods.as_ref().filter(|_| state.game == game)?;
+        find(list, &path)
+    });
+    let mods = w.global::<Mods>();
+    let row = || {
+        mods.get_rows()
+            .iter()
+            .find(|row| Some(row.id.as_str()) == id.as_deref())
+    };
+    let Some(found) = row() else {
+        return;
+    };
+
+    mods.set_viewing(-1);
+    enter(w, slug_or_unknown(&found));
+    if row().is_some_and(|row| !row.shown) {
+        mods.invoke_reset_filters();
+        render(w);
+    }
+    let group = mods.get_groups().row_data(found.group as usize);
+    if group.is_none_or(|group| !group.collapsed) {
+        TARGET.take();
+        mods.set_revealed(found.id);
+    }
+}
+
+fn find(list: &PakMods, path: &Path) -> Option<String> {
+    mods::list(&list.entries)
+        .into_iter()
+        .find(|found| found.path.as_deref() == Some(path))
+        .map(|found| found.id.clone())
+}
+
+fn expand(game: &str, manager: &dyn ModManager, path: &Path) -> Result<()> {
+    let mut list = PakMods::load(game, manager)?;
+    let Some(id) = find(&list, path) else {
+        return Ok(());
+    };
+    
+    let index = list.groups().position(|group| {
+        group.collapsed
+            && mods::list(&group.entries)
+                .iter()
+                .any(|found| found.id == id)
+    });
+    if let Some(group) = index.and_then(|index| list.group_mut(index)) {
+        group.collapsed = false;
+        list.save(game, manager);
+    }
+    
+    Ok(())
+}
+
 fn accept_dropped(w: &MainWindow) {
     hover(w, None);
 
@@ -418,7 +490,7 @@ fn bind_details(w: &MainWindow) {
     }));
     mods.on_open_folder(handler!(w, || {
         let game = STATE.with_borrow(|state| state.game.clone());
-        match manager(&game).and_then(|manager| PakMods::folder(manager)) {
+        match manager(&game).and_then(PakMods::folder) {
             Ok(dir) => open_folder(w, &dir),
             Err(e) => fail(w, &e),
         }
@@ -640,7 +712,7 @@ fn bind_remote(w: &MainWindow) {
                     if let Target::Addon(addon, _) = &job.target {
                         return addons::finished(&w, addon, &job);
                     }
-                    
+
                     if job.state == DownloadState::Completed {
                         browser::add_installed(&job.source);
                         toasts::show(
@@ -978,8 +1050,13 @@ fn background(
             if first && shared::downloads::online() {
                 check_updates(&w, false);
             }
+            reveal(&w);
             if STALE.take() {
                 load(&w);
+            } else {
+                TARGET.with_borrow_mut(|target| {
+                    target.take_if(|(target, _)| *target == game);
+                });
             }
         });
     });
@@ -1062,7 +1139,7 @@ fn read(game: &str, manager: &dyn ModManager) -> Result<Loaded> {
         }
         sources.insert(found.id.clone(), source);
     }
-    
+
     for found in mods::list(&list.entries) {
         let key = format!("{}.character", found.id);
         if config::get::<String>(&File::mods(game), &key).is_some() {
@@ -1078,7 +1155,7 @@ fn read(game: &str, manager: &dyn ModManager) -> Result<Loaded> {
             details.save(game, &found.id);
         }
     }
-    
+
     let profiles = Profiles::load(game, manager)?;
     let names = (0..profiles.list.len())
         .map(|i| -> Result<Vec<SharedString>> {
@@ -1601,9 +1678,13 @@ pub fn load(w: &MainWindow) {
         render(w);
     }
 
+    let target = TARGET.with_borrow(Clone::clone);
     background(w, None, move |game, manager| {
         if first {
             mods::migrate_v2(game, manager)?;
+        }
+        if let Some((_, path)) = target.filter(|(target, _)| *target == game) {
+            expand(game, manager, &path)?;
         }
         Ok(())
     });

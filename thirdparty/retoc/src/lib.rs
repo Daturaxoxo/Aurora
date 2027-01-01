@@ -186,6 +186,7 @@ pub struct Config {
     pub aes_keys: HashMap<FGuid, AesKey>,
     pub container_header_version_override: Option<EIoContainerHeaderVersion>,
     pub toc_version_override: Option<EIoStoreTocVersion>,
+    pub store_entries: container_header::StoreEntryPool,
 }
 
 #[derive(Debug, Clone)]
@@ -744,11 +745,11 @@ impl FromStr for FPackageId {
 }
 
 fn lower_utf16_cityhash(s: &str) -> u64 {
-    let bytes = s
-        .to_ascii_lowercase()
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect::<Vec<u8>>();
+    let mut bytes = Vec::with_capacity(s.len() * 2);
+    for unit in s.encode_utf16() {
+        let lower = u8::try_from(unit).map_or(unit, |b| b.to_ascii_lowercase().into());
+        bytes.extend_from_slice(&lower.to_le_bytes());
+    }
     cityhasher::hash(bytes)
 }
 

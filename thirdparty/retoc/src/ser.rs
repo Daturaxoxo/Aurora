@@ -260,6 +260,7 @@ where
     for _ in 0..len {
         array.push(f(stream)?);
     }
+    array.shrink_to_fit();
     Ok(array)
 }
 

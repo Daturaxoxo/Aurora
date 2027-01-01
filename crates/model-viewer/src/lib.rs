@@ -3,7 +3,9 @@ mod blueprint;
 mod bulk;
 mod character;
 mod gl_preview;
+mod layers;
 mod material;
+mod menu;
 mod mesh;
 mod package;
 mod pak;
@@ -29,7 +31,10 @@ pub use texture::{Mip, TexFormat, TextureData};
 pub use gl_preview::{GlPreview, OrbitCamera};
 pub use glow;
 use mesh::MeshDetail;
-pub use preview::{Outfit, Outfits, PreviewDraw, PreviewModel, PreviewTexture, PreviewVertex};
+pub use preview::{
+    Outfit, Outfits, PreviewDraw, PreviewModel, PreviewPixels, PreviewTexture, PreviewVertex,
+    Switch,
+};
 
 pub use package::{ObjectRef, Package};
 pub use properties::{Native, Property, Value};

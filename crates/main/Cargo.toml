@@ -45,3 +45,6 @@ windows-sys = { workspace = true, features = [
 
 [build-dependencies]
 toml = { workspace = true }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = { workspace = true }

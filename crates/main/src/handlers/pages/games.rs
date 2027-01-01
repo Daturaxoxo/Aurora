@@ -307,17 +307,13 @@ fn heads_up(main_window: &MainWindow, id: &str) {
     );
 }
 
-fn ready(state: GameState) -> bool {
-    matches!(state, GameState::Installed | GameState::UpdateAvailable)
-}
-
 fn selectable(game: &Game) -> bool {
-    ready(game.state) && engine::get(&game.id).is_some()
+    game.state == GameState::Installed && engine::get(&game.id).is_some()
 }
 
 fn sync(main_window: &MainWindow, model: &Rc<VecModel<Game>>) {
     let games = main_window.global::<Games>();
-    let installed: VecModel<Game> = model.iter().filter(|game| ready(game.state)).collect();
+    let installed: VecModel<Game> = model.iter().filter(|game| game.state == GameState::Installed).collect();
     games.set_installed(ModelRc::new(installed));
 
     let stored = engine::active_id();
