@@ -8,9 +8,7 @@ use clap::Parser;
 use handlers::pages::{
     addons, browser, console, downloads, games, home, lua, mods, modules, settings,
 };
-use handlers::{
-    colors, config, files, fonts, language, links, shortcuts, sounds, toasts, viewer, window,
-};
+use handlers::{colors, config, files, fonts, language, links, shortcuts, sounds, toasts, window};
 use library::effects;
 use log::*;
 use shared::config::{File, key};
@@ -81,7 +79,6 @@ fn main() -> Result<(), slint::PlatformError> {
     browser::register(&main_window);
     downloads::register(&main_window);
     effects::register(&main_window);
-    viewer::register(&main_window);
 
     let result = main_window.run();
     config::close(&main_window);

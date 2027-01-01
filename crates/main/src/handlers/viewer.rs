@@ -1,5 +1,5 @@
 use crate::handlers::{language, window as app_window};
-use crate::{MainWindow, ModelViewer, ModelViewerWindow, OutfitPart, OutfitToggle, Strings};
+use crate::{MainWindow, ModelViewerWindow, OutfitPart, OutfitToggle, Strings};
 use anyhow::{Context, Result, anyhow};
 use backend::retoc::AesKeys;
 use engine::Engine;
@@ -56,17 +56,6 @@ struct View {
     camera: OrbitCamera,
     dirty: bool,
     hidden: bool,
-}
-
-pub fn register(main_window: &MainWindow) {
-    let weak = main_window.as_weak();
-    main_window.global::<ModelViewer>().on_open(move || {
-        if let Some(dir) = rfd::FileDialog::new().pick_folder()
-            && let Some(w) = weak.upgrade()
-        {
-            open(&w, dir);
-        }
-    });
 }
 
 pub fn open(main_window: &MainWindow, dir: PathBuf) {
