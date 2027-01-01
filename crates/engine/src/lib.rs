@@ -279,6 +279,17 @@ pub trait Launcher: Engine {
     fn game_processes(&self, region: Region) -> Vec<&'static str>;
     fn after_game_stopped(&self) -> Result<()>;
 
+    /// For games whose launcher can be installed outside the game folder
+    fn find_launcher(&self, _root: &Path) -> Option<PathBuf> {
+        None
+    }
+    fn is_launcher(&self, _file: &Path) -> bool {
+        false
+    }
+    fn missing_launcher(&self) -> bool {
+        false
+    }
+
     /// Where the wrapper should reside
     fn get_inject_destinations(&self) -> Option<Vec<PathBuf>>;
     fn add_injected_file(&self, file: PathBuf) {

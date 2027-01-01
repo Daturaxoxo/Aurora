@@ -23,14 +23,20 @@ static CHANNEL: Mutex<Option<File>> = Mutex::new(None);
 
 #[derive(Serialize, Deserialize)]
 pub enum Action {
-    Launch { direct: bool },
+    Launch {
+        direct: bool,
+        launcher: Option<PathBuf>,
+    },
     Write(PathBuf),
     Directory(PathBuf),
     RemoveFile(PathBuf),
     RemoveFolder(PathBuf),
     Rename { from: PathBuf, to: PathBuf },
     Link { from: PathBuf, to: PathBuf },
-    Stop(Vec<u32>),
+    Stop {
+        pids: Vec<u32>,
+        launcher: Option<PathBuf>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]

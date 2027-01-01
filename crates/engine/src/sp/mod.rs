@@ -203,7 +203,7 @@ impl Engine for Sp {
         if nearby.any(has_cn_launcher) {
             return Region::China;
         }
-        let picked = config::get::<PathBuf>(&File::Game(self.id().into()), "launcher_path");
+        let picked = config::get::<PathBuf>(&File::Game(self.id().into()), key::LAUNCHER_PATH);
         let picked_cn = picked
             .as_deref()
             .and_then(Path::parent)
@@ -278,25 +278,68 @@ impl Launcher for Sp {
             _ => bail!("Unknown Silver Palace distribution"),
         }
 
-        let client = self
-            .client_dir(&install.root)
-            .context("Missing Silver Palace client")?;
-        let dir = if client == bilibili_client(&install.root) {
-            Some(install.root.as_path()).filter(|dir| dir.join(LAUNCHER).is_file())
-        } else {
-            client
-                .ancestors()
-                .take(2)
-                .find(|dir| dir.join(LAUNCHER).is_file())
-        }
-        .context("Silver Palace Launcher.exe not found")?;
+        let launcher = self
+            .find_launcher(&install.root)
+            .context("Silver Palace Launcher.exe not found")?;
         Ok(LaunchInfo::Process(ProcessLaunch {
-            executable_path: dir.join(LAUNCHER),
-            working_directory: dir.to_owned(),
+            working_directory: launcher.parent().map(Path::to_owned).unwrap_or_default(),
+            executable_path: launcher,
             environment: vec![],
             arguments: vec![],
             compat: CompatInfo::new(CompatLayer::None, vec![]),
         }))
+    }
+
+    fn find_launcher(&self, root: &Path) -> Option<PathBuf> {
+        if self.detect_distribution(root) != Distribution::Standalone {
+            return None;
+        }
+        let client = self.client_dir(root)?;
+        let suffixes = if self.detect_region(root) == Region::China {
+            ["CN", "Bilibili", "Global"]
+        } else {
+            ["Global", "CN", "Bilibili"]
+        };
+        client
+            .ancestors()
+            .take(3)
+            .map(|dir| dir.join(LAUNCHER))
+            .chain(
+                suffixes
+                    .into_iter()
+                    .filter_map(registered_dir)
+                    .map(|dir| dir.join(LAUNCHER)),
+            )
+            .chain(config::get(&File::Game(self.id().into()), key::LAUNCHER_PATH))
+            .find(|file| self.is_launcher(file))
+    }
+
+    fn missing_launcher(&self) -> bool {
+        self.install_dir().is_some_and(|root| {
+            self.detect_distribution(&root) == Distribution::Standalone
+                && self.find_launcher(&root).is_none()
+        })
+    }
+
+    fn is_launcher(&self, file: &Path) -> bool {
+        let has_process = |dir: &Path| {
+            dir.read_dir().is_ok_and(|entries| {
+                entries.flatten().any(|entry| {
+                    let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                    name.starts_with("silverpalacelauncher") && name.ends_with(".exe")
+                })
+            })
+        };
+        file.is_file()
+            && file
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case(LAUNCHER))
+            && file.parent().is_some_and(|dir| {
+                has_process(dir)
+                    || dir.read_dir().is_ok_and(|entries| {
+                        entries.flatten().any(|entry| has_process(&entry.path()))
+                    })
+            })
     }
 
     fn get_inject_destinations(&self) -> Option<Vec<PathBuf>> {

@@ -112,6 +112,7 @@ pub mod key {
     pub const HOTKEYS: &str = "hotkeys";
 
     pub const GAME_DIRECTORY: &str = "path";
+    pub const LAUNCHER_PATH: &str = "launcher_path";
     pub const LUA_ENABLED: &str = "lua.enabled";
     pub const MODS_LAYOUT: &str = "mods.layout";
     pub const MODULES_ENABLED: &str = "modules.enabled";

@@ -103,10 +103,13 @@ fn inject(
 }
 
 #[cfg(windows)]
-fn start(engine: &dyn Engine, _: &dyn Launcher) -> Result<()> {
+fn start(engine: &dyn Engine, launcher: &dyn Launcher) -> Result<()> {
     info!("Launching {engine} through AuroraEngine");
     let direct = direct(engine);
-    crate::deployment::request(engine.id(), ipc::Action::Launch { direct }, &[])
+    let launcher = engine
+        .install_dir()
+        .and_then(|root| launcher.find_launcher(&root));
+    crate::deployment::request(engine.id(), ipc::Action::Launch { direct, launcher }, &[])
 }
 
 #[cfg(not(windows))]

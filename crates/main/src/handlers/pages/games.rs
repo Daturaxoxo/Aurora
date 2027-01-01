@@ -1,7 +1,7 @@
-use crate::handlers::config;
+use crate::handlers::{config, toasts};
 use crate::{
     Confirm, ConfirmKind, Game, GameState, Games, LaunchState, MainWindow, Navigation, Page,
-    Strings,
+    Strings, ToastKind, ToastStyle,
 };
 use engine::monitor::{self, GameStatus};
 use engine::{Engine, launcher};
@@ -86,6 +86,12 @@ pub fn register(main_window: &MainWindow) {
             launch(weak.clone(), engine, true);
         }
     });
+    let weak = main_window.as_weak();
+    games.on_pick_launcher(move |id| {
+        if let Some(engine) = engine::get(&id) {
+            pick_launcher(weak.clone(), engine);
+        }
+    });
     games.on_stop(|id| {
         if let Some(engine) = engine::get(&id) {
             stop(engine);
@@ -136,6 +142,10 @@ fn load_art(window: slint::Weak<MainWindow>) {
 
 fn launch(window: slint::Weak<MainWindow>, engine: &'static dyn Engine, allow_mismatch: bool) {
     std::thread::spawn(move || {
+        if engine.launcher().is_some_and(|l| l.missing_launcher()) {
+            let _ = window.upgrade_in_event_loop(move |w| ask_launcher(&w, engine.id()));
+            return;
+        }
         match launcher::launch(engine, false, allow_mismatch) {
             Ok(None) => {}
             Ok(Some(file)) => {
@@ -160,6 +170,46 @@ fn ask_mismatch(main_window: &MainWindow, id: &str, file: &str) {
         strings.get_confirm_mismatch_button(),
     );
     confirm.set_note(file.into());
+}
+
+fn ask_launcher(main_window: &MainWindow, id: &str) {
+    let strings = main_window.global::<Strings>();
+    main_window.global::<Games>().set_launcherless(id.into());
+    main_window.global::<Confirm>().invoke_ask(
+        52,
+        ConfirmKind::Warning,
+        strings.get_confirm_launcher(),
+        strings.get_confirm_launcher_text(),
+        strings.get_confirm_launcher_button(),
+    );
+}
+
+fn pick_launcher(window: slint::Weak<MainWindow>, engine: &'static dyn Engine) {
+    std::thread::spawn(move || {
+        let Some(file) = rfd::FileDialog::new()
+            .add_filter("Launcher.exe", &["exe"])
+            .pick_file()
+        else {
+            return;
+        };
+        if !engine.launcher().is_some_and(|l| l.is_launcher(&file)) {
+            warn!("{} is not the {engine} launcher", file.display());
+            let _ = window.upgrade_in_event_loop(|w| {
+                let strings = w.global::<Strings>();
+                toasts::show(
+                    &w,
+                    ToastKind::Danger,
+                    ToastStyle::Card,
+                    &strings.get_confirm_launcher_wrong(),
+                    &strings.get_confirm_launcher_wrong_text(),
+                );
+            });
+            return;
+        }
+        info!("Using {} to launch {engine}", file.display());
+        shared::config::set(&File::game(engine.id()), key::LAUNCHER_PATH, file);
+        launch(window, engine, false);
+    });
 }
 
 fn stop(engine: &'static dyn Engine) {

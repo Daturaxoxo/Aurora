@@ -170,8 +170,12 @@ fn apply(Request { game, root, action }: Request, data: &mut dyn Read) -> Result
     let _bin = pin(&bin, false)?;
 
     let (source, path) = match &action {
-        Action::Launch { direct } => return launch(engine, &root, *direct).map(drop),
-        Action::Stop(pids) => return stop(engine, &root, pids),
+        Action::Launch { direct, launcher } => {
+            return launch(engine, &root, *direct, launcher.as_deref()).map(drop);
+        }
+        Action::Stop { pids, launcher } => {
+            return stop(engine, &root, pids, launcher.as_deref());
+        }
         Action::Directory(p)
         | Action::Write(p)
         | Action::RemoveFile(p)
@@ -269,7 +273,12 @@ fn epic_launcher() -> Result<std::path::PathBuf> {
     Ok(path)
 }
 
-fn launch(engine: &dyn Engine, root: &Path, direct: bool) -> Result<std::process::Child> {
+fn launch(
+    engine: &dyn Engine,
+    root: &Path,
+    direct: bool,
+    found: Option<&Path>,
+) -> Result<std::process::Child> {
     let launcher = engine
         .launcher()
         .context("Game does not have support for launching")?;
@@ -279,14 +288,23 @@ fn launch(engine: &dyn Engine, root: &Path, direct: bool) -> Result<std::process
     } else {
         StartMethod::Manual
     };
-    let (exe, args) = match launcher.launch(&engine.scan_root(root), method)? {
-        LaunchInfo::Uri(uri) => (epic_launcher()?, vec![uri.to_owned()]),
-        LaunchInfo::Process(process) => {
-            ensure!(
-                process.executable_path.starts_with(root),
-                "Launcher outside game directory"
-            );
-            (process.executable_path, process.arguments)
+    let (exe, args) = if let Some(file) = found {
+        ensure!(
+            local(file) && launcher.is_launcher(file),
+            "Unrecognized launcher found: {}", // aye brah i aint know you 😂😂😂😂-d
+            file.display()
+        );
+        (file.to_owned(), Vec::new())
+    } else {
+        match launcher.launch(&engine.scan_root(root), method)? {
+            LaunchInfo::Uri(uri) => (epic_launcher()?, vec![uri.to_owned()]),
+            LaunchInfo::Process(process) => {
+                ensure!(
+                    process.executable_path.starts_with(root),
+                    "Launcher outside game directory"
+                );
+                (process.executable_path, process.arguments)
+            }
         }
     };
     ensure!(local(&exe), "Invalid launcher path");
@@ -307,14 +325,18 @@ fn launch(engine: &dyn Engine, root: &Path, direct: bool) -> Result<std::process
         .with_context(|| format!("Failed to launch {}", exe.display()))
 }
 
-fn stop(engine: &dyn Engine, root: &Path, pids: &[u32]) -> Result<()> {
+fn stop(engine: &dyn Engine, root: &Path, pids: &[u32], found: Option<&Path>) -> Result<()> {
     unsafe {
-        let names = engine
-            .launcher()
-            .context("Unsupported game")?
-            .game_processes(engine.detect_region(root));
+        let launcher = engine.launcher().context("Unsupported game")?;
+        let names = launcher.game_processes(engine.detect_region(root));
 
-        let root = root.canonicalize()?;
+        let mut dirs = vec![root.canonicalize()?];
+        if let Some(dir) = found
+            .filter(|file| local(file) && launcher.is_launcher(file))
+            .and_then(Path::parent)
+        {
+            dirs.push(dir.canonicalize()?);
+        }
         let mut stopped = false;
         for &pid in pids {
             let raw = OpenProcess(
@@ -328,7 +350,7 @@ fn stop(engine: &dyn Engine, root: &Path, pids: &[u32]) -> Result<()> {
 
             let process = OwnedHandle::from_raw_handle(raw);
             let exe = ipc::image(&process)?.canonicalize()?;
-            if !exe.starts_with(&root)
+            if !dirs.iter().any(|dir| exe.starts_with(dir))
                 || !names.iter().any(|name| {
                     exe.file_name()
                         .is_some_and(|s| s.eq_ignore_ascii_case(name))

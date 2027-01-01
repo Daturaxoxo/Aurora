@@ -90,8 +90,12 @@ pub fn stop(engine: &dyn Engine) -> Result<()> {
         let pids = matching(&system, &names)
             .map(|p| p.pid().as_u32())
             .collect();
+        let launcher = engine
+            .install_dir()
+            .and_then(|root| launcher.find_launcher(&root));
 
-        if let Err(e) = crate::deployment::request(engine.id(), ipc::Action::Stop(pids), &[]) {
+        let action = ipc::Action::Stop { pids, launcher };
+        if let Err(e) = crate::deployment::request(engine.id(), action, &[]) {
             update(engine.id(), |t| {
                 (t.status == GameStatus::Stopping).then_some(GameStatus::Running)
             });

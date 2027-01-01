@@ -664,6 +664,11 @@ new-game-button = "Open Settings"
 mismatch = "Launch anyway?"
 mismatch-text = "A file in the game's folders doesn't match Aurora's files. It may be from another tool or have been modified. If you decide to launch, it might get replaced."
 mismatch-button = "Launch anyway"
+launcher = "Launcher folder not found"
+launcher-text = "Aurora couldn't find this game's launcher. Choose Launcher.exe from the folder you installed it in."
+launcher-button = "Choose file"
+launcher-wrong = "Invalid Launcher"
+launcher-wrong-text = "Choose the Launcher.exe that came with this game."
 
 [font]
 add = "Add"
