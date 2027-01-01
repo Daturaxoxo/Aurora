@@ -16,5 +16,9 @@ recent = []
 [browser]
 hide_nsfw = true
 
+[downloads]
+servers = []
+tested = 0
+
 [notices]
 ual_modules = true

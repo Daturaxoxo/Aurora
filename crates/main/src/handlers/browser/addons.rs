@@ -70,7 +70,7 @@ fn hosted(addon: &Addon, variant: &str, url: &str) -> Result<Latest> {
         file_name: name.rsplit('/').next().unwrap_or(name).into(),
         version: addon.version.clone(),
         variant: variant.into(),
-        hash: downloads::etag(url)?,
+        hash: downloads::get_etag(url)?,
         size: 0,
     })
 }

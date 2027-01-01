@@ -72,9 +72,12 @@ pub mod key {
     pub const CONNECTION_TIMEOUT: &str = "network.connection_timeout";
     pub const DOWNLOAD_ROUTING: &str = "network.download_routing";
     pub const SPLIT_CONNECTION: &str = "network.split_connection";
+    pub const SPLIT_MULTISERVER: &str = "network.split_multiserver";
     pub const SPLIT_OVERRIDE: &str = "network.split_override";
     pub const SPLIT_CHUNKS: &str = "network.split_chunks";
     pub const SPLIT_TRIGGER: &str = "network.split_trigger";
+    pub const DOWNLOAD_SERVERS: &str = "downloads.servers";
+    pub const DOWNLOAD_SERVERS_TESTED: &str = "downloads.tested";
     pub const PATH_FINDING: &str = "engine.path_finding";
     pub const LOADER_PROVIDER: &str = "engine.loader_provider";
     pub const LOADER_PROXY: &str = "engine.loader_proxy";

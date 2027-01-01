@@ -74,8 +74,9 @@ use_proxies = true
 retry_on_failure = true
 retry_count = 3
 connection_timeout = 5
-download_routing = { default = "standard", options = ["standard", "alternate"] }
-split_connection = true
+download_routing = { default = "fastest", options = ["fastest", "standard"] }
+split_connection = false
+split_multiserver = true
 split_override = false
 split_chunks = 4
 split_trigger = 8

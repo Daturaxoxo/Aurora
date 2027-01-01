@@ -132,6 +132,7 @@ fn fields() -> Vec<Field> {
             CONNECTION_TIMEOUT => connection_timeout,
             DOWNLOAD_ROUTING => download_routing,
             SPLIT_CONNECTION => split_connection,
+            SPLIT_MULTISERVER => split_multiserver,
             SPLIT_OVERRIDE => split_override,
             SPLIT_CHUNKS => split_chunks,
             SPLIT_TRIGGER => split_trigger,

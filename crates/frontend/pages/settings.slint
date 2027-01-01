@@ -102,6 +102,7 @@ export global SettingsSearch {
         { id: "settings-timeout", title: Strings.settings-timeout, description: Strings.settings-timeout-hint, tab: 5, section: Strings.settings-connection, keywords: "timeout wait seconds slow" },
         { id: "settings-download-routing", title: Strings.settings-download-routing, description: Strings.settings-download-routing-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "gamebanana api mirror server download" },
         { id: "settings-split-connection", title: Strings.settings-split-connection, description: Strings.settings-split-connection-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "threads parallel speed multi download experimental" },
+        { id: "settings-split-multiserver", title: Strings.settings-split-multiserver, description: Strings.settings-split-multiserver-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "split connection servers mirrors gamebanana parallel speed" },
         { id: "settings-split-override", title: Strings.settings-split-override, description: Strings.settings-split-override-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "split connection manual custom advanced" },
         { id: "settings-split-chunks", title: Strings.settings-split-chunks, description: Strings.settings-split-chunks-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "split connection chunks parts threads parallel" },
         { id: "settings-split-trigger", title: Strings.settings-split-trigger, description: Strings.settings-split-trigger-hint, tab: 5, section: Strings.settings-mod-browser, keywords: "split connection size threshold minimum mb" },
@@ -1435,8 +1436,8 @@ export component SettingsPage inherits Rectangle {
                         title: Strings.settings-download-routing;
                         description: Strings.settings-download-routing-hint;
                         options: [
+                            { text: Strings.settings-fastest-server },
                             { text: Strings.settings-standard-api },
-                            { text: Strings.settings-alternate-api },
                         ];
                         value <=> Config.download-routing;
                         default-value: 0;
@@ -1454,6 +1455,15 @@ export component SettingsPage inherits Rectangle {
                     }
                     ToggleRow {
                         nested: true;
+                        shown: Config.split-connection && Config.download-routing == 0;
+                        search-id: "settings-split-multiserver";
+                        title: Strings.settings-split-multiserver;
+                        description: Strings.settings-split-multiserver-hint;
+                        value <=> Config.split-multiserver;
+                        default-value: true;
+                    }
+                    ToggleRow {
+                        nested: true;
                         shown: Config.split-connection;
                         search-id: "settings-split-override";
                         title: Strings.settings-split-override;
@@ -1468,12 +1478,12 @@ export component SettingsPage inherits Rectangle {
                         title: Strings.settings-split-chunks;
                         description: Strings.settings-split-chunks-hint;
                         minimum: 2;
-                        maximum: 16;
+                        maximum: 8;
                         step: 1;
                         value <=> Config.split-chunks;
                         default-value: 4;
                         info-kind: InfoKind.warning;
-                        info-shown: Config.split-chunks > 8;
+                        info-shown: Config.split-chunks >= 6;
                         info: [{ text: Strings.settings-split-chunks-warning }];
                     }
                     SliderRow {

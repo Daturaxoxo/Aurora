@@ -74,7 +74,7 @@ pub fn check_update(engine: &dyn Engine) -> Result<bool> {
     if !downloads::online() {
         return Err(anyhow!("offline, can't check the package for {engine}"));
     }
-    let remote = downloads::etag(&package_url(engine))
+    let remote = downloads::get_etag(&package_url(engine))
         .with_context(|| format!("failed to get the package hash for {engine}"))?;
     let local = md5(&archive).with_context(|| format!("failed to hash {}", archive.display()))?;
     Ok(local != remote)
