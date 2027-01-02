@@ -13,7 +13,7 @@ import { LaunchPage } from "pages/launch.slint";
 import { LuaPage } from "pages/lua.slint";
 import { ModulesPage } from "pages/modules.slint";
 import { BrowserPage } from "pages/browser.slint";
-import { AddonsPage } from "pages/addons.slint";
+import { AddonsPage, AddonMigrationDialog } from "pages/addons.slint";
 import { ModsPage, ProfilesDialog, MoveDialog, AddModsDialog, IconDialog, ImportDialog, ExportDialog, AnalyseDialog, MigrationDialog } from "pages/mods.slint";
 import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint";
 import { ConsolePage, ConsoleWindow } from "pages/console.slint";
@@ -729,6 +729,7 @@ export component MainWindow inherits Window {
     ExportDialog { }
     AnalyseDialog { }
     MigrationDialog { }
+    AddonMigrationDialog { }
     PromptDialog { }
     ConfirmDialog { }
     DropdownMenu { }

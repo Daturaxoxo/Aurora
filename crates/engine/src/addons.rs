@@ -12,6 +12,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+pub mod v2;
+
 const CATALOG_DIR: &str = "Addons";
 const PLUGINS_DIR: &str = "Plugins";
 const MANIFEST_EXTENSION: &str = "auadd";
@@ -106,21 +108,7 @@ impl Addon {
 pub fn catalog(engine: &dyn Engine) -> Vec<Addon> {
     let mut list: Vec<Addon> = mods::folders(&engine.bin_dir().join(CATALOG_DIR))
         .iter()
-        .filter_map(|folder| {
-            let manifest = fs::read_dir(folder)
-                .ok()?
-                .flatten()
-                .map(|entry| entry.path())
-                .find(|path| {
-                    path.extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case(MANIFEST_EXTENSION))
-                })?;
-            let text = fs::read_to_string(&manifest)
-                .inspect_err(|e| warn!("could not read {}: {e}", manifest.display()))
-                .ok()?;
-    
-            Some(Addon::parse(mods::name(folder), &text))
-        })
+        .filter_map(|folder| manifest(folder))
         .filter(|addon| !addon.name.is_empty())
         .collect();
 
@@ -264,6 +252,22 @@ pub(crate) fn save_settings(id: &str) {
             }
         }
     }
+}
+
+fn manifest(folder: &Path) -> Option<Addon> {
+    let manifest = fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(MANIFEST_EXTENSION))
+        })?;
+    let text = fs::read_to_string(&manifest)
+        .inspect_err(|e| warn!("could not read {}: {e}", manifest.display()))
+        .ok()?;
+
+    Some(Addon::parse(mods::name(folder), &text))
 }
 
 fn record_key(folder: &str) -> String {

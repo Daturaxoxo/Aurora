@@ -827,6 +827,12 @@ export global Addons {
     in-out property <float> progress;
     in-out property <string> received;
     in-out property <string> error;
+    in-out property <bool> migrating;
+    in-out property <int> migrate-current;
+    in-out property <int> migrate-total;
+    in-out property <string> migrate-name;
+    in-out property <float> migrate-progress;
+    callback migrate();
     callback refresh();
     callback select(int);
     callback search(string);

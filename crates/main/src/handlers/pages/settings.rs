@@ -11,7 +11,7 @@ use std::rc::Rc;
 // [PUBLIC]
 pub fn register(main_window: &MainWindow) {
     main_window.global::<AppWindow>().on_reset_data(|| {
-        if !config::reset_data(&[migrate::MIGRATED]) {
+        if !config::reset_data(&[migrate::MIGRATED, migrate::ADDONS_MIGRATED]) {
             warn!("some of Aurora's data could not be deleted");
         }
         restart();
