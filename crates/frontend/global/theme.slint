@@ -20,7 +20,6 @@ export global Theme {
     in-out property <image> image: blackhole;
     in-out property <image> art: image;
     in-out property <image> image-frosted;
-    in-out property <image> banner: @image-url("../assets/banners/banner.svg");
     in-out property <color> surface: background-bottom.with-alpha(1).mix(primary-text, 0.95);
     in-out property <color> backdrop: background-bottom.with-alpha(1).darker(0.35);
     in-out property <color> scrim-top: shadow.with-alpha(0.08); // OVERLAY[0]
@@ -51,9 +50,6 @@ export global Theme {
     in-out property <color> code-comment: secondary-text.with-alpha(0.5);
     in-out property <color> code-function: accent-strong;
     in-out property <color> code-constant: adjustment;
-    in-out property <color> banner-glow-left: #7445d4;
-    in-out property <color> banner-glow-center: #2d72ad;
-    in-out property <color> banner-glow-right: #b75e42;
     in-out property <color> window-border: border-top;
     in-out property <float> window-border-radius: 8;
     in-out property <float> window-border-thickness: 1;

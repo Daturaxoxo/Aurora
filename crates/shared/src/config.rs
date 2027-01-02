@@ -50,6 +50,7 @@ pub mod key {
     pub const BLUR_BACKGROUND: &str = "appearance.blur_background";
     pub const BACKGROUND_BLUR: &str = "appearance.background_blur";
     pub const BANNER_CLOCK: &str = "appearance.banner_clock";
+    pub const ISLAND_TITLEBAR: &str = "appearance.island_titlebar";
     pub const HOME_LAYOUT: &str = "appearance.home_layout";
     pub const ANIMATIONS: &str = "appearance.animations";
     pub const ANIMATION_SPEED: &str = "appearance.animation_speed";

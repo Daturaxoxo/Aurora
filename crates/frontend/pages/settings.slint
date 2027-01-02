@@ -73,6 +73,7 @@ export global SettingsSearch {
         { id: "settings-background-blur", title: Strings.settings-background-blur, description: Strings.settings-background-blur-hint, tab: 1, section: Strings.settings-window-style, keywords: "wallpaper art image" },
         { id: "settings-home-layout", title: Strings.settings-home-layout, description: Strings.settings-home-layout-hint, tab: 1, section: Strings.settings-home, keywords: "compact spacious dashboard" },
         { id: "settings-banner-clock", title: Strings.settings-banner-clock, description: Strings.settings-banner-clock-hint, tab: 1, section: Strings.settings-home, keywords: "time date" },
+        { id: "settings-island-titlebar", title: Strings.settings-island-titlebar, description: Strings.settings-island-titlebar-hint, tab: 1, section: Strings.settings-home, keywords: "announcement status" },
         { id: "settings-enable-animations", title: Strings.settings-enable-animations, description: Strings.settings-enable-animations-hint, tab: 1, section: Strings.settings-animations, keywords: "motion reduce" },
         { id: "settings-animation-speed", title: Strings.settings-animation-speed, description: Strings.settings-animation-speed-hint, tab: 1, section: Strings.settings-animations, keywords: "motion fast slow" },
         { id: "settings-button-sound", title: Strings.settings-button-sound, description: Strings.settings-button-sound-hint, tab: 1, section: Strings.settings-sounds, keywords: "audio click" },
@@ -1330,6 +1331,13 @@ export component SettingsPage inherits Rectangle {
                         description: Strings.settings-banner-clock-hint;
                         value <=> Preferences.banner-clock;
                         default-value: true;
+                    }
+                    ToggleRow {
+                        search-id: "settings-island-titlebar";
+                        title: Strings.settings-island-titlebar;
+                        description: Strings.settings-island-titlebar-hint;
+                        value <=> Preferences.island-titlebar;
+                        default-value: false;
                     }
                 }
 

@@ -104,6 +104,7 @@ fn fields() -> Vec<Field> {
             BLUR_BACKGROUND => blur_background,
             BACKGROUND_BLUR => background_blur,
             BANNER_CLOCK => banner_clock,
+            ISLAND_TITLEBAR => island_titlebar,
             HOME_LAYOUT => home_layout,
             ANIMATIONS => animations,
             ANIMATION_SPEED => animation_speed,

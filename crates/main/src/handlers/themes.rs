@@ -46,7 +46,7 @@ const PICTURES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 type Label = fn(&Strings) -> SharedString;
 type Range = (f32, f32, f32, &'static str);
 
-const SURFACES: [(&str, usize, Label); 12] = [
+const SURFACES: [(&str, usize, Label); 9] = [
     ("background", 0, |s| s.get_theme_background_top()),
     ("background", 1, |s| s.get_theme_background_bottom()),
     ("surface", 0, |s| s.get_theme_surface()),
@@ -56,9 +56,6 @@ const SURFACES: [(&str, usize, Label); 12] = [
     ("border", 0, |s| s.get_theme_border_top()),
     ("border", 1, |s| s.get_theme_border_bottom()),
     ("window_border", 0, |s| s.get_theme_window_border()),
-    ("banner_glow", 0, |s| s.get_theme_glow_left()),
-    ("banner_glow", 1, |s| s.get_theme_glow_center()),
-    ("banner_glow", 2, |s| s.get_theme_glow_right()),
 ];
 const COLOURS: [(&str, usize, Label); 12] = [
     ("primary_text", 0, |s| s.get_theme_primary_text()),
@@ -323,9 +320,6 @@ pub fn apply(main_window: &MainWindow) {
     theme.set_favorite(get("favorite", 0));
     theme.set_overhaul(get("overhaul", 0));
     theme.set_adjustment(get("adjustment", 0));
-    theme.set_banner_glow_left(get("banner_glow", 0));
-    theme.set_banner_glow_center(get("banner_glow", 1));
-    theme.set_banner_glow_right(get("banner_glow", 2));
 
     theme.set_surface(get("surface", 0));
     theme.set_backdrop(get("backdrop", 0));
@@ -540,7 +534,6 @@ fn set_colour(main_window: &MainWindow, key: &str, index: i32, colour: Color) {
     }
     let count = match key {
         "background" | "border" | "overlay" => 2,
-        "banner_glow" => 3,
         _ => 1,
     };
     let mut colours: Vec<_> = (0..count).map(|i| read(&file, key, i)).collect();
@@ -639,11 +632,11 @@ fn refresh(main_window: &MainWindow) {
     themes.set_base_thickness(thickness);
 
     let table = if themes.get_page() == 1 {
-        SURFACES
+        SURFACES.to_vec()
     } else {
-        COLOURS
+        COLOURS.to_vec()
     };
-    let rows = table.map(|(key, index, label)| ThemeColour {
+    let rows = table.into_iter().map(|(key, index, label)| ThemeColour {
         key: key.into(),
         index: index as i32,
         title: label(&strings),
@@ -651,10 +644,10 @@ fn refresh(main_window: &MainWindow) {
         base: read(&base, key, index),
         alpha: matches!(
             key,
-            "background" | "border" | "overlay" | "window_border" | "banner_glow" | "shadow"
+            "background" | "border" | "overlay" | "window_border" | "shadow"
         ),
     });
-    themes.set_colours(update(themes.get_colours(), rows));
+    themes.set_colours(update(themes.get_colours(), rows.collect()));
 
     let preferences = main_window.global::<Preferences>();
     let rows = FEATURES.map(|(key, label, range)| {
@@ -692,12 +685,12 @@ fn refresh(main_window: &MainWindow) {
         row.options = options(names);
         row
     });
-    themes.set_features(update(themes.get_features(), rows));
+    themes.set_features(update(themes.get_features(), rows.to_vec()));
 }
 
-fn update<T: Clone + 'static, const N: usize>(model: ModelRc<T>, rows: [T; N]) -> ModelRc<T> {
-    if model.row_count() != N {
-        return ModelRc::new(VecModel::from(rows.to_vec()));
+fn update<T: Clone + 'static>(model: ModelRc<T>, rows: Vec<T>) -> ModelRc<T> {
+    if model.row_count() != rows.len() {
+        return ModelRc::new(VecModel::from(rows));
     }
     for (index, row) in rows.into_iter().enumerate() {
         model.set_row_data(index, row);

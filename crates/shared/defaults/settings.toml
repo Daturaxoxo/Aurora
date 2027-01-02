@@ -53,6 +53,7 @@ frost_blur = 3
 blur_background = false
 background_blur = 3
 banner_clock = true
+island_titlebar = false
 home_layout = "spacious"
 animations = true
 animation_speed = 1

@@ -161,11 +161,15 @@ fn launch(window: slint::Weak<MainWindow>, engine: &'static dyn Engine, allow_mi
         }
         match launcher::launch(engine, false, allow_mismatch) {
             Ok(None) => {
+                let _ = window.upgrade_in_event_loop(move |w| {
+                    w.global::<Games>().set_waiting(engine.id().into())
+                });
                 while monitor::status(engine) == GameStatus::Launching {
                     std::thread::sleep(Duration::from_millis(250));
                 }
                 if monitor::status(engine) == GameStatus::Idle {
                     let _ = window.upgrade_in_event_loop(move |w| {
+                        w.global::<Games>().set_waiting("".into());
                         let message = w.global::<Strings>().get_app_launch_timeout();
                         launch_failed(&w, engine.id(), &message);
                     });
@@ -174,9 +178,13 @@ fn launch(window: slint::Weak<MainWindow>, engine: &'static dyn Engine, allow_mi
                 while !monitor::game_opened(engine) && monitor::status(engine) != GameStatus::Idle {
                     std::thread::sleep(Duration::from_millis(250));
                 }
-                if monitor::game_opened(engine) {
-                    let _ = window.upgrade_in_event_loop(|w| super::home::record_launch(&w));
-                }
+                let opened = monitor::game_opened(engine);
+                let _ = window.upgrade_in_event_loop(move |w| {
+                    w.global::<Games>().set_waiting("".into());
+                    if opened {
+                        super::home::record_launch(&w);
+                    }
+                });
             }
             Ok(Some(file)) => {
                 let file = file.display().to_string();

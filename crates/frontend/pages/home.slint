@@ -4,7 +4,7 @@ import { Icons } from "../global/icons.slint";
 import { Strings, Greeting } from "../global/translations.slint";
 import { Changelog, Links, Release, ChangeKind, Session, Activity, Games, Game, LaunchState } from "../global/data.slint";
 import { Navigation, Page } from "../global/navigation.slint";
-import { PillSwitch } from "../library/controls.slint";
+import { PillSwitch, CenteredText } from "../library/controls.slint";
 import { FileDrop } from "mods.slint";
 import { FrostedPanel, Reveal } from "../library/effects.slint";
 import { Tooltip } from "../library/overlays.slint";
@@ -280,21 +280,42 @@ struct LinkItem {
     url: string,
 }
 
-component Banner inherits Rectangle {
-    in property <bool> running;
-    property <length> drift-range: 160px;
-    property <int> drift-period: 60;
-    property <int> tick;
-    property <length> drift: round((1 - cos(root.tick * 360deg / root.drift-period)) / 2 * root.drift-range / 1px) * 1px;
+enum IslandState {
+    hidden,
+    greeting,
+    clock,
+    launching,
+    waiting,
+    running,
+    stopping,
+    failed,
+}
+
+export component Island inherits Rectangle {
+    in property <bool> active: true;
+    in property <length> limit: 480px;
+
+    property <Game> game: Games.supported[Games.active];
     property <[Greeting]> greetings: Session.period == 0 ? Strings.greetings-morning
         : Session.period == 1 ? Strings.greetings-afternoon
         : Session.period == 2 ? Strings.greetings-evening
         : Strings.greetings-late;
     property <Greeting> greeting: root.greetings[Session.greeting];
     property <string> name: Preferences.preferred-name;
-    property <bool> show-name: root.greeting.named && root.name != "";
+    property <bool> greeted;
+    property <IslandState> state: root.game.launch-state == LaunchState.launching ? IslandState.launching
+        : root.game.launch-state == LaunchState.running ? (Games.waiting == root.game.id ? IslandState.waiting : IslandState.running)
+        : root.game.launch-state == LaunchState.stopping ? IslandState.stopping
+        : root.game.launch-state == LaunchState.failed ? IslandState.failed
+        : !root.greeted ? IslandState.greeting
+        : Preferences.banner-clock ? IslandState.clock
+        : IslandState.hidden;
+    property <IslandState> shown-state;
+    property <bool> live: root.shown-state != IslandState.hidden && root.shown-state != IslandState.greeting && root.shown-state != IslandState.clock;
+    property <length> extent: root.shown-state == IslandState.hidden ? root.height : content.width;
 
     changed name => { Session.pick-greeting(); }
+    init => { root.shown-state = root.state; }
 
     pure function pad(value: int) -> string {
         return value < 10 ? "0" + value : "" + value;
@@ -334,139 +355,81 @@ component Banner inherits Rectangle {
         return (mod(Session.hour, 12) == 0 ? 12 : mod(Session.hour, 12)) + ":" + root.pad(Session.minute) + " " + (Session.hour < 12 ? Strings.time-am : Strings.time-pm);
     }
 
-    height: 88px;
-    border-radius: 12px;
+    pure function title() -> string {
+        if root.live { return root.game.name; }
+        if root.shown-state == IslandState.greeting {
+            return root.greeting.before + (root.greeting.named ? root.name + root.greeting.after : "");
+        }
+        return root.weekday-text() + ", " + root.date-text();
+    }
+
+    pure function detail() -> string {
+        if root.shown-state == IslandState.clock { return root.time-text(); }
+        if root.shown-state == IslandState.launching { return Strings.app-launching; }
+        if root.shown-state == IslandState.waiting { return Strings.app-waiting; }
+        if root.shown-state == IslandState.running { return Strings.app-running; }
+        if root.shown-state == IslandState.stopping { return Strings.app-stopping; }
+        if root.shown-state == IslandState.failed { return Strings.app-failed; }
+        return "";
+    }
+
+    width: round(root.extent / 2phx) * 2phx;
+    height: 34px;
+    border-radius: self.height / 2;
     background: Theme.backdrop;
+    border-width: 1px;
+    border-color: Theme.glass-border;
     clip: true;
+    opacity: root.shown-state == IslandState.hidden ? 0 : 1;
+    animate extent { duration: Motion.toggle * 2; easing: ease-out-back; }
+    animate opacity { duration: Motion.toggle; }
 
     Timer {
-        interval: 100ms;
-        running: root.running && Preferences.animations;
-        triggered => { root.tick = mod(root.tick + 1, root.drift-period); }
+        interval: 6s;
+        running: root.active && !root.greeted;
+        triggered => { root.greeted = true; }
     }
 
-    Image {
-        x: -root.drift;
-        y: 0;
-        width: root.width + root.drift-range;
-        height: root.height;
-        source: Theme.banner;
-        image-fit: fill;
+    Timer {
+        interval: max(Motion.hover, 1ms);
+        running: root.shown-state != root.state;
+        triggered => { root.shown-state = root.state; }
     }
 
-    Rectangle {
-        background: Theme.background-bottom.with-alpha(0.62);
-    }
+    content := HorizontalLayout {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        width: min(ceil(self.preferred-width / 1phx) * 1phx, root.limit);
+        height: parent.height;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        opacity: root.shown-state == root.state ? 1 : 0;
+        animate opacity { duration: Motion.hover; delay: root.shown-state == root.state ? Motion.hover : 0ms; }
 
-    Rectangle {
-        background: @radial-gradient(
-            ellipse 420px 125px at root.width * 0.28 root.height * 0.48,
-            Theme.banner-glow-left.with-alpha(0.50) 0%,
-            Theme.banner-glow-left.with-alpha(0.24) 46%,
-            Theme.banner-glow-left.with-alpha(0) 100%
-        );
-    }
-
-    Rectangle {
-        background: @radial-gradient(
-            ellipse 340px 110px at root.width * 0.55 root.height * 0.5,
-            Theme.banner-glow-center.with-alpha(0.36) 0%,
-            Theme.banner-glow-center.with-alpha(0.15) 48%,
-            Theme.banner-glow-center.with-alpha(0) 100%
-        );
-    }
-
-    Rectangle {
-        background: @radial-gradient(
-            ellipse 260px 110px at root.width * 0.73 root.height * 0.5,
-            Theme.banner-glow-right.with-alpha(0.28) 0%,
-            Theme.banner-glow-right.with-alpha(0.12) 48%,
-            Theme.banner-glow-right.with-alpha(0) 100%
-        );
-    }
-
-    Rectangle {
-        background: @linear-gradient(
-            90deg,
-            Theme.background-bottom.with-alpha(0.04) 0%,
-            Theme.background-bottom.with-alpha(0.03) 56%,
-            Theme.background-bottom.with-alpha(0.38) 100%
-        );
-    }
-
-    HorizontalLayout {
-        padding-left: 24px;
-        padding-right: 24px;
-
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-
-            HorizontalLayout {
-                alignment: start;
-
-                Text {
-                    text: root.greeting.before;
-                    color: Theme.primary-text;
-                    font-size: 24px;
-                }
-                if root.show-name: Text {
-                    text: root.name;
-                    color: Theme.primary-text;
-                    font-size: 24px;
-                    font-weight: 700;
-                    max-width: 320px;
-                    overflow: elide;
-                }
-                if root.show-name && root.greeting.after != "": Text {
-                    text: root.greeting.after;
-                    color: Theme.primary-text;
-                    font-size: 24px;
-                }
-            }
-            Text {
-                text: Strings.home-motto;
-                color: Theme.primary-text.with-alpha(0.82);
-                font-size: 13px;
-                font-weight: 350;
+        if root.live: Rectangle {
+            width: 16px;
+            Image {
+                y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+                width: 16px;
+                height: 16px;
+                source: root.shown-state == IslandState.failed ? Icons.shared-warning : Icons.sidebar-games;
+                colorize: root.shown-state == IslandState.failed ? Theme.danger : Theme.accent;
             }
         }
-
-        Rectangle { horizontal-stretch: 1; }
-
-        if Preferences.banner-clock: VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-
-            Text {
-                text: root.date-text();
-                color: Theme.primary-text;
-                font-size: 15px;
-                font-weight: 600;
-                horizontal-alignment: right;
-            }
-            Text {
-                text: root.weekday-text() + " · " + root.time-text();
-                color: Theme.primary-text.with-alpha(0.7);
-                font-size: 12px;
-                font-weight: 350;
-                horizontal-alignment: right;
-            }
+        CenteredText {
+            text: root.title();
+            color: Theme.primary-text;
+            font-size: 13px;
+            font-weight: 600;
+            overflow: elide;
         }
-    }
-
-    Rectangle {
-        x: root.border-radius;
-        y: 1px;
-        width: root.width - root.border-radius * 2;
-        height: 1px;
-        background: @linear-gradient(90deg, Theme.border-top.with-alpha(0) 0%, Theme.border-top 50%, Theme.border-top.with-alpha(0) 100%);
-    }
-
-    Rectangle {
-        border-radius: root.border-radius;
-        border-width: 1px;
-        border-color: Theme.border-top;
+        if root.detail() != "": CenteredText {
+            text: root.detail();
+            color: Theme.secondary-text;
+            font-size: 13px;
+            font-weight: 500;
+            overflow: elide;
+        }
     }
 }
 
@@ -868,12 +831,18 @@ export component HomePage inherits Rectangle {
         animate background { duration: Motion.toggle * 2; easing: ease-out-quart; }
     }
 
-    PillSwitch {
+    if !Preferences.island-titlebar: Island {
         x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
         y: 16px;
+        active: root.shown;
+    }
+
+    PillSwitch {
+        x: root.width - self.width - root.margin;
+        y: 16px;
         options: [
-            { icon: Icons.home-compact, text: Strings.home-compact },
-            { icon: Icons.home-spacious, text: Strings.home-spacious },
+            { icon: Icons.home-compact },
+            { icon: Icons.home-spacious },
         ];
         selected: root.spacious ? 1 : 0;
         selection-changed(index) => {
@@ -954,7 +923,7 @@ export component HomePage inherits Rectangle {
         width: root.width;
         height: root.height - root.content-top;
         content-height: grid.height;
-        visible: !root.spacious || banner-row.fade > 0;
+        visible: !root.spacious || games-row.fade > 0;
 
         grid := VerticalLayout {
             width: compact.width;
@@ -964,20 +933,10 @@ export component HomePage inherits Rectangle {
             padding-bottom: root.margin;
             spacing: 12px;
 
-            banner-row := Reveal {
-                vertical-stretch: 0;
-                shown: root.compact-shown;
-                delay: root.enter-delay;
-
-                Banner {
-                    running: root.compact-shown;
-                }
-            }
-
-            Reveal {
+            games-row := Reveal {
                 vertical-stretch: 1;
                 shown: root.compact-shown;
-                delay: root.enter-delay + 50ms;
+                delay: root.enter-delay;
 
                 HorizontalLayout {
                     spacing: 12px;
@@ -995,7 +954,7 @@ export component HomePage inherits Rectangle {
             Reveal {
                 vertical-stretch: 0;
                 shown: root.compact-shown;
-                delay: root.enter-delay + 100ms;
+                delay: root.enter-delay + 50ms;
 
                 HorizontalLayout {
                     spacing: 12px;
