@@ -356,6 +356,10 @@ impl Launcher for Sp {
         self.processes().to_vec()
     }
 
+    fn client_processes(&self) -> &[&'static str] {
+        &[CLIENT, "SilverPalaceClient-Win64-Shipping.exe"]
+    }
+
     fn after_game_stopped(&self) -> Result<()> {
         self.cleanup()
     }

@@ -25,6 +25,7 @@ pub enum GameStatus {
 struct Tracked {
     status: GameStatus,
     ours: bool,
+    opened: bool,
     since: Option<Instant>,
 }
 
@@ -56,6 +57,10 @@ pub fn status(engine: &dyn Engine) -> GameStatus {
         .get(engine.id())
         .map(|t| t.status)
         .unwrap_or_default()
+}
+
+pub fn game_opened(engine: &dyn Engine) -> bool {
+    tracked().get(engine.id()).is_some_and(|t| t.opened)
 }
 
 pub fn is_running(engine: &dyn Engine) -> Result<bool> {
@@ -120,6 +125,7 @@ pub(crate) fn begin_launch(engine: &dyn Engine) -> bool {
     update(engine.id(), |t| {
         (t.status == GameStatus::Idle).then(|| {
             t.ours = true;
+            t.opened = false;
             t.since = None;
             GameStatus::Launching
         })
@@ -166,6 +172,12 @@ fn watch() {
             };
             let names = launcher.game_processes(region(engine));
             let alive = matching(&system, &names).next().is_some();
+            if matching(&system, launcher.client_processes())
+                .next()
+                .is_some()
+            {
+                tracked().entry(engine.id()).or_default().opened = true;
+            }
             tick(engine, launcher, alive);
         }
         thread::sleep(POLL_INTERVAL);

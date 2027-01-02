@@ -277,6 +277,7 @@ pub enum Injected {
 pub trait Launcher: Engine {
     fn launch(&self, install: &InstallInfo, start_method: StartMethod) -> Result<LaunchInfo>;
     fn game_processes(&self, region: Region) -> Vec<&'static str>;
+    fn client_processes(&self) -> &[&'static str];
     fn after_game_stopped(&self) -> Result<()>;
 
     /// For games whose launcher can be installed outside the game folder

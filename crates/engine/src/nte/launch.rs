@@ -69,6 +69,10 @@ impl Launcher for Nte {
             .collect()
     }
 
+    fn client_processes(&self) -> &[&'static str] {
+        &[super::GAME_EXE]
+    }
+
     fn after_game_stopped(&self) -> Result<()> {
         self.cleanup()
     }
