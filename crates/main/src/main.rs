@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod cli;
 mod handlers;
 #[cfg(windows)]
@@ -18,7 +20,13 @@ use shared::logging::Logger;
 pub use ui::*;
 
 fn main() -> Result<(), slint::PlatformError> {
-    let cli = (std::env::args_os().len() > 1).then(cli::Cli::parse);
+    let has_args = std::env::args_os().len() > 1;
+    #[cfg(all(windows, not(debug_assertions)))]
+    if has_args {
+        use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    }
+    let cli = has_args.then(cli::Cli::parse);
 
     let (silent, out) = cli
         .as_ref()
