@@ -484,8 +484,14 @@ pub trait Addons: Engine {
 pub trait GameBanana {
     fn game_id(&self) -> u32;
 }
-pub trait LuaScripting {
-    fn runtime_url(&self) -> &'static str;
-    fn marker(&self) -> &'static str;
-    fn deploy_dir(&self) -> Option<PathBuf>;
+pub trait LuaScripting: Engine {
+    fn runtime_url(&self) -> String {
+        package::url(self.id(), "Lua.zip")
+    }
+    fn marker(&self) -> &'static str {
+        "ScriptingAPI-x64-86.dll"
+    }
+    fn deploy_dir(&self) -> Option<PathBuf> {
+        self.package_install_dir()
+    }
 }

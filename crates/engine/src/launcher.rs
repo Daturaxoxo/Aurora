@@ -78,7 +78,8 @@ fn inject(
 
     let modules_allowed =
         config::setting::<bool>(engine.id(), key::THIRD_PARTY_MODULES).unwrap_or(false);
-    let installed = package::install(engine, modules_allowed)?;
+    let lua_enabled = lua::enabled(engine);
+    let installed = package::install(engine, modules_allowed, lua_enabled)?;
 
     #[cfg(not(windows))]
     launcher.add_injected_folder(installed.clone());
@@ -87,7 +88,9 @@ fn inject(
     }
     addons::deploy(engine, &installed)?;
 
-    lua::deploy(engine, wrapper_name)?;
+    if lua_enabled {
+        lua::deploy(engine, &installed)?;
+    }
     for dest in destinations {
         launcher.add_injected_file(dest.clone());
 

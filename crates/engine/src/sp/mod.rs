@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     Addons, CompatInfo, CompatLayer, Distribution, Engine, GameBanana, InstallInfo, LaunchInfo,
-    Launcher, ModelViewer, ProcessLaunch, Region, StartMethod, pathfind,
+    Launcher, LuaScripting, ModelViewer, ProcessLaunch, Region, StartMethod, pathfind,
 };
 use anyhow::{Context, Result, bail};
 use shared::config::{self, File, key};
@@ -260,9 +260,15 @@ impl Engine for Sp {
     fn gamebanana(&self) -> Option<&dyn GameBanana> {
         Some(self)
     }
+
+    fn lua(&self) -> Option<&dyn LuaScripting> {
+        Some(self)
+    }
 }
 
 impl Addons for Sp {}
+
+impl LuaScripting for Sp {}
 
 impl GameBanana for Sp {
     fn game_id(&self) -> u32 {

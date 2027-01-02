@@ -25,11 +25,10 @@ fn channel() -> &'static str {
     }
 }
 
-fn package_url(engine: &dyn Engine) -> String {
+pub(crate) fn url(id: &str, file: &str) -> String {
     format!(
-        "https://host.getaurora.moe/files/v3/games/{}/{}/Package.zip",
-        channel(),
-        engine.id()
+        "https://host.getaurora.moe/files/v3/games/{}/{id}/{file}",
+        channel()
     )
 }
 
@@ -57,7 +56,9 @@ pub(crate) fn is_foreign_proxy(id: &str, file: &Path) -> io::Result<bool> {
     }
 
     let hash = md5(file)?;
-    for source in [wrapper, crate::lua::runtime_dir(id).join(name)] {
+    // older versions put the Lua loader next to the game as dwmapi.dll
+    let lua = crate::lua::runtime_dir(id);
+    for source in [wrapper, lua.join(name), lua.join("ScriptingAPI-x64-86.dll")] {
         if source.exists() && md5(&source)? == hash {
             return Ok(false);
         }
@@ -74,7 +75,7 @@ pub fn check_update(engine: &dyn Engine) -> Result<bool> {
     if !downloads::online() {
         return Err(anyhow!("offline, can't check the package for {engine}"));
     }
-    let remote = downloads::get_etag(&package_url(engine))
+    let remote = downloads::get_etag(&url(engine.id(), "Package.zip"))
         .with_context(|| format!("failed to get the package hash for {engine}"))?;
     let local = md5(&archive).with_context(|| format!("failed to hash {}", archive.display()))?;
     Ok(local != remote)
@@ -112,7 +113,7 @@ fn prepare(engine: &dyn Engine, validate: bool) -> Result<()> {
     let mut fresh = false;
     if outdated {
         info!("Downloading the {} package for {engine}", channel());
-        match downloads::fetch(&package_url(engine), &archive, |_, _| {}) {
+        match downloads::fetch(&url(engine.id(), "Package.zip"), &archive, |_, _| {}) {
             Ok(()) => {
                 info!("Downloaded the package for {engine}");
                 fresh = true;
@@ -176,7 +177,7 @@ fn prepare(engine: &dyn Engine, validate: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn install(engine: &dyn Engine, modules_allowed: bool) -> Result<PathBuf> {
+pub fn install(engine: &dyn Engine, modules_allowed: bool, lua: bool) -> Result<PathBuf> {
     let target = engine
         .package_install_dir()
         .with_context(|| format!("{engine} has no package directory"))?
@@ -184,6 +185,7 @@ pub fn install(engine: &dyn Engine, modules_allowed: bool) -> Result<PathBuf> {
     let package = game_dir(engine.id()).join("package");
     let mut everlight = cfg::EverlightConfig::load(&package.join(CONFIG_PATH))?;
     everlight.security.third_party_modules = modules_allowed;
+    everlight.security.lua_scripting = lua;
     let mut changed = vec![(CONFIG_PATH, toml::to_string(&everlight)?)];
     if crate::storage::asset_loader(engine.id()) {
         let sig = cfg::asset_loader_sig(&package.join(SIG_PATH))?;

@@ -135,7 +135,7 @@ fn fetch_size(main_window: &MainWindow, id: &str) {
     let weak = main_window.as_weak();
     let id = id.to_string();
     std::thread::spawn(move || {
-        let size = downloads::size(url);
+        let size = downloads::size(&url);
         let _ = slint::invoke_from_event_loop(move || match size {
             Ok(size) => {
                 SIZES.with_borrow_mut(|sizes| sizes.insert(id.clone(), Some(size)));
@@ -182,9 +182,7 @@ fn install(main_window: &MainWindow) {
         return;
     }
     let lua = main_window.global::<Lua>();
-    let Some((url, marker)) =
-        scripting(id).map(|scripting| (scripting.runtime_url(), scripting.marker()))
-    else {
+    let Some(url) = scripting(id).map(LuaScripting::runtime_url) else {
         lua.set_error(strings.get_lua_unavailable());
         return;
     };
@@ -199,14 +197,13 @@ fn install(main_window: &MainWindow) {
     let weak = main_window.as_weak();
     let of = strings.get_lua_of().to_string();
     std::thread::spawn(move || {
-        let result = download(url, marker, id, &weak, &of);
+        let result = download(&url, id, &weak, &of);
         let _ = slint::invoke_from_event_loop(move || finish(&weak, id, result));
     });
 }
 
 fn download(
     url: &str,
-    marker: &str,
     id: &str,
     weak: &Weak<MainWindow>,
     of: &str,
@@ -234,14 +231,13 @@ fn download(
     let extracted = downloads::extract(&archive, &staging);
     let _ = fs::remove_file(&archive);
     extracted?;
-    if !staging.join(marker).exists() {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(std::io::Error::other(format!(
-            "the download has no {marker}"
-        )));
-    }
+    // the runtime can be in a Lua folder inside the archive
+    let folder = staging.join("Lua");
+    let source = if folder.is_dir() { &folder } else { &staging };
     let _ = fs::remove_dir_all(&target);
-    fs::rename(&staging, &target)
+    fs::rename(source, &target)?;
+    let _ = fs::remove_dir_all(&staging);
+    Ok(())
 }
 
 fn finish(weak: &Weak<MainWindow>, id: &str, result: std::io::Result<()>) {

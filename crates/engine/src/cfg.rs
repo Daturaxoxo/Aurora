@@ -15,6 +15,8 @@ pub struct EverlightConfig {
 pub struct Security {
     #[serde(default)]
     pub third_party_modules: bool,
+    #[serde(default)]
+    pub lua_scripting: bool,
     #[serde(flatten)]
     other: Table,
 }

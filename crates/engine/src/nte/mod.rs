@@ -273,19 +273,7 @@ impl GameBanana for Nte {
     }
 }
 
-impl LuaScripting for Nte {
-    fn runtime_url(&self) -> &'static str {
-        "https://host.getaurora.moe/files/addons/lua/core.zip"
-    }
-
-    fn marker(&self) -> &'static str {
-        "ue4ss/UE4SS.dll"
-    }
-
-    fn deploy_dir(&self) -> Option<PathBuf> {
-        Some(self.client_dir()?.join(WIN64_PATH))
-    }
-}
+impl LuaScripting for Nte {}
 
 impl ModelViewer for Nte {
     fn content_path(&self) -> Option<PathBuf> {
