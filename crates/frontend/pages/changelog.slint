@@ -4,7 +4,7 @@ import { Icons } from "../global/icons.slint";
 import { Strings } from "../global/translations.slint";
 import { Changelog, Links, Release, Section, Change, ChangeKind } from "../global/data.slint";
 import { Navigation, Page } from "../global/navigation.slint";
-import { FrostedPanel, Reveal } from "../library/effects.slint";
+import { FrostedPanel, Frost, Reveal } from "../library/effects.slint";
 import { Kinds } from "../library/layout.slint";
 import { Gestures } from "../global/global.slint";
 
@@ -43,16 +43,15 @@ component MixBar inherits HorizontalLayout {
     }
 }
 
-component BackButton inherits Rectangle {
+component BackButton inherits Frost {
     callback clicked();
 
     width: ceil(label.preferred-width / 1phx) * 1phx + 44px;
-    height: 32px;
-    border-radius: 8px;
-    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
-    border-width: 1px;
-    border-color: Theme.glass-border;
-    animate background { duration: Motion.hover; }
+
+    Rectangle {
+        background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+        animate background { duration: Motion.hover; }
+    }
 
     touch := TouchArea {
         mouse-cursor: pointer;
