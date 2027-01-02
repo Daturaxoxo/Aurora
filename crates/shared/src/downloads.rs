@@ -17,8 +17,37 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const BACKOFF: Duration = Duration::from_millis(500);
 const SLOW_SPEED: u64 = 100 * 1024;
 const SLOW_RETRIES: u32 = 3;
-const SERVERS: [u32; 17] = [
-    20, 31, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 52, 53, 54,
+const SERVERS: [&str; 30] = [
+    "filecache20",
+    "filecache31",
+    "filecache35",
+    "filecache36",
+    "filecache37",
+    "filecache38",
+    "filecache39",
+    "filecache40",
+    "filecache41",
+    "filecache42",
+    "filecache43",
+    "filecache44",
+    "filecache45",
+    "filecache47",
+    "filecache52",
+    "filecache53",
+    "filecache54",
+    "hfc1",
+    "hfc2",
+    "hfc3",
+    "hfc4",
+    "hfc5",
+    "hfc6",
+    "hfc7",
+    "hfc9",
+    "hfc10",
+    "hfc-eu1",
+    "hfc-eu2",
+    "hfc-eu3",
+    "hfc-eu4",
 ];
 
 pub fn online() -> bool {
@@ -379,7 +408,7 @@ impl Source {
         let Some((assigned, path)) = server(&self.urls[0]) else {
             return;
         };
-        let url = |server: &u32| format!("https://filecache{server}.gamebanana.com/{path}");
+        let url = |server: &str| format!("https://{server}.gamebanana.com/{path}");
         let mut servers = {
             let _testing = TESTING.lock().unwrap_or_else(PoisonError::into_inner);
             let mut servers = cached_servers();
@@ -396,19 +425,19 @@ impl Source {
         if !servers.contains(&assigned) {
             servers.push(assigned);
         }
-        self.urls = servers.iter().map(url).collect();
+        self.urls = servers.iter().map(|server| url(server)).collect();
     }
 
     fn test_servers(
         &self,
         agent: &ureq::Agent,
-        url: &(impl Fn(&u32) -> String + Sync),
-    ) -> Vec<u32> {
+        url: &(impl Fn(&str) -> String + Sync),
+    ) -> Vec<String> {
         let limit = Duration::from_secs(3);
         let answered = AtomicUsize::new(0);
         let speeds = Mutex::new(Vec::new());
         std::thread::scope(|scope| {
-            for server in &SERVERS {
+            for server in SERVERS {
                 let (answered, speeds) = (&answered, &speeds);
                 scope.spawn(move || {
                     let end = self.total.min(2 * MEGABYTE);
@@ -429,21 +458,25 @@ impl Source {
                         }
                     }
                     let speed = received as f64 / started.elapsed().as_secs_f64();
-                    speeds.lock().unwrap().push((speed as u64, *server));
+                    speeds.lock().unwrap().push((speed as u64, server));
                 });
             }
         });
         let mut speeds = speeds.into_inner().unwrap();
         speeds.sort_unstable_by(|a, b| b.cmp(a));
-        speeds.into_iter().map(|(_, server)| server).collect()
+        speeds
+            .into_iter()
+            .map(|(_, server)| server.to_string())
+            .collect()
     }
 }
 
-fn server(url: &str) -> Option<(u32, String)> {
+fn server(url: &str) -> Option<(String, String)> {
     let (server, path) = url
-        .strip_prefix("https://filecache")?
+        .strip_prefix("https://")?
         .split_once(".gamebanana.com/")?;
-    Some((server.parse().ok()?, path.to_string()))
+    (server.starts_with("filecache") || server.starts_with("hfc"))
+        .then(|| (server.to_string(), path.to_string()))
 }
 
 fn now() -> u64 {
@@ -464,7 +497,7 @@ fn demote(url: &str) {
     }
 }
 
-fn cached_servers() -> Vec<u32> {
+fn cached_servers() -> Vec<String> {
     let tested: u64 = crate::config::get_or(&File::State, key::DOWNLOAD_SERVERS_TESTED, 0);
     if now().abs_diff(tested) >= 6 * 60 * 60 {
         return Vec::new();
