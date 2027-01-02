@@ -19,7 +19,7 @@ import { SettingsPage, SettingsSearch, SearchEntry } from "pages/settings.slint"
 import { ConsolePage, ConsoleWindow } from "pages/console.slint";
 import { Tooltip, DropdownMenu, Menu, MenuOption, HintLayer, ToastHost, Toast, ToastItem, ToastKind, ToastStyle } from "library/overlays.slint";
 import { ModelViewerWindow, OutfitPart, OutfitToggle } from "pages/viewer.slint";
-import { WindowButton, MacButtons } from "library/controls.slint";
+import { WindowButton, MacButtons, CenteredText } from "library/controls.slint";
 export { Icons, Confirm, ConfirmKind, SettingsSearch, SearchEntry, LaunchOptions, LaunchOption, LaunchKey, LaunchConfig, OptionKind, AppWindow, Sounds, ColorText, Files, PathKind, Theme, Preferences, Config, HomeLayout, Typography, Navigation, Page, Build, Changelog, Links, Session, Languages, Activity, Games, Game, GameState, LaunchState, Downloads, Download, DownloadKind, DownloadState, Lua, LuaScript, LuaEdit, Modules, ModuleRow, ModuleImport, ModuleWarning, ModuleDetail, Mods, ModMigration, ModRow, ModStatus, ModGroup, ModProfile, ModCharacter, ModIcon, ModIconSource, ModDetail, ModFile, ModChange, ModChangeLine, TextBlock, TextKind, ChangeKind, Browser, BrowserMod, BrowserDetail, BrowserComment, BrowserFact, BrowserFile, Addons, AddonRow, AddonDetail, Strings, Greeting, ConsoleWindow, Console, LogLevel, LogRow, Shortcuts, Hotkey, Menu, MenuOption, Toast, ToastItem, ToastKind, ToastStyle, ModelViewerWindow, OutfitPart, OutfitToggle, Themes, ThemeChoice, ThemeColour, ThemeFeature }
 
 component SectionLabel inherits Rectangle {
@@ -56,6 +56,7 @@ component NavItem inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     in property <bool> compact;
+    in property <int> count;
     in property <angle> icon-rotation: 0deg;
     callback clicked();
 
@@ -120,6 +121,28 @@ component NavItem inherits Rectangle {
         animate transform-rotation { duration: Motion.toggle; easing: ease-out-quart; }
         colorize: root.selected || touch.has-hover ? Preferences.icon-hover : Preferences.icon-colour;
         animate colorize { duration: Motion.hover; }
+    }
+
+    Rectangle {
+        x: min(22px, 38px - self.width);
+        y: 4px;
+        width: max(14px, count-label.preferred-width + 6px);
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.accent;
+        opacity: root.count > 0 ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: Motion.toggle; easing: ease-out-quart; }
+
+        count-label := CenteredText {
+            width: parent.width;
+            height: parent.height;
+            text: root.count > 99 ? "99+" : root.count > 0 ? root.count : "";
+            color: Theme.text-on-accent;
+            font-size: 10px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
     }
 
     Text {
@@ -488,6 +511,7 @@ export component MainWindow inherits Window {
                             text: Strings.nav-downloads;
                             compact: sidebar.compact;
                             selected: Navigation.current == Page.downloads;
+                            count: Downloads.working;
                             clicked => { Navigation.current = Page.downloads; }
                         }
 

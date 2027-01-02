@@ -236,6 +236,7 @@ export struct Download {
 
 export global Downloads {
     in-out property <int> finished;
+    in-out property <int> working;
     in-out property <[Download]> items: [];
     callback pause(int);
     callback resume(int);

@@ -47,6 +47,9 @@ pub fn refresh(w: &MainWindow) {
     let finished =
         |row: &&Download| matches!(row.state, DownloadState::Completed | DownloadState::Failed);
     downloads.set_finished(rows.iter().filter(finished).count() as i32);
+    let working =
+        |row: &&Download| matches!(row.state, DownloadState::Downloading | DownloadState::Installing);
+    downloads.set_working(rows.iter().filter(working).count() as i32);
     let items = downloads.get_items();
     if items
         .iter()
