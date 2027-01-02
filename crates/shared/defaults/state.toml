@@ -7,6 +7,10 @@ maximized = false
 active = "nte"
 seen = []
 
+[activity]
+week = ""
+launches = [0, 0, 0, 0, 0, 0, 0]
+
 [console]
 levels = [true, true, true, true, true]
 

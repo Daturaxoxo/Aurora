@@ -169,6 +169,8 @@ fn launch(window: slint::Weak<MainWindow>, engine: &'static dyn Engine, allow_mi
                         let message = w.global::<Strings>().get_app_launch_timeout();
                         launch_failed(&w, engine.id(), &message);
                     });
+                } else {
+                    let _ = window.upgrade_in_event_loop(|w| super::home::record_launch(&w));
                 }
             }
             Ok(Some(file)) => {

@@ -498,7 +498,7 @@ component ActivityBox inherits FrostedPanel {
             title: Strings.home-activity;
         }
 
-        if Activity.preview: HorizontalLayout {
+        if Activity.total > 0: HorizontalLayout {
             padding-left: 4px;
             padding-right: 4px;
             spacing: 6px;
@@ -522,7 +522,7 @@ component ActivityBox inherits FrostedPanel {
             Rectangle { horizontal-stretch: 1; }
         }
 
-        if Activity.preview: HorizontalLayout {
+        if Activity.total > 0: HorizontalLayout {
             vertical-stretch: 1;
             min-height: 110px;
             padding-left: 4px;
@@ -603,7 +603,7 @@ component ActivityBox inherits FrostedPanel {
             }
         }
 
-        if !Activity.preview: Text {
+        if Activity.total == 0: Text {
             vertical-stretch: 1;
             min-height: 150px;
             text: Strings.home-no-activity;
